@@ -20,7 +20,7 @@ Version 0.1 · Status legend: `[x]` done · `[~]` in progress · `[ ]` planned
 
 Acceptance: repo green under `pnpm verify`; docs committed; dev server serves scene.
 
-### Milestone 2 — Hill system `[ ]`
+### Milestone 2 — Hill system `[x]`
 
 Parametric hill definitions + builder (inrun/table/landing/outrun), geometry query API,
 4 catalog hills (HS20, HS100-proto, HS240-style, HS5000 synthetic).

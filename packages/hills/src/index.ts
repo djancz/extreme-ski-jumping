@@ -1,5 +1,5 @@
-/**
- * @esj/hills — parametric hill definitions and geometry queries.
- * Implemented in Milestone 2 (hill system). See docs/roadmap.md.
- */
-export const HILLS_PACKAGE_VERSION = '0.0.1';
+export * from './types.ts';
+export * from './polyline.ts';
+export * from './build.ts';
+export * from './validate.ts';
+export * from './catalog/index.ts';

@@ -1,0 +1,42 @@
+import type { HillDefinition } from '../types.ts';
+
+/**
+ * Vikersundbakken HS240 — the prototype's ski-flying representative.
+ * HS/K are real [V]; profile geometry is an approximation [~] pending the Phase-2
+ * research pass (inrun drop/length tuned to hit the 27.5–29.5 m/s exit-speed anchor).
+ */
+export const vikersund240: HillDefinition = {
+  id: 'vikersund-240',
+  name: 'Vikersundbakken (proto profile)',
+  country: 'NOR',
+  category: 'flying',
+  hsM: 240,
+  kM: 200,
+  geometry: {
+    inrunAngleDeg: 28,
+    inrunLengthM: 55,
+    inrunFrictionMu: 0.11, // [seed]
+    transitionRadiusM: 150, // ≈0.73·K [~]
+    tableAngleDeg: 10.7,
+    tableLengthM: 6.8,
+    landingAngleAtKDeg: 34, // [~] ski-flying landing angles are steep (~35°+ region)
+    landingEndAngleDeg: 36,
+    outrunArcRadiusM: 450,
+    outrunFlatLengthM: 180,
+  },
+  environment: {
+    altitudeM: 200,
+    temperatureC: -3,
+    defaultWind: { baseHeadwindMs: 0.4, crosswindMs: 0.6, gustiness: 1.2 },
+  },
+  provenance: {
+    hs: 'verified',
+    k: 'verified',
+    geometry: 'approximated',
+    environment: 'approximated',
+  },
+  notes: [
+    'HS 240 / K 200 verified from published World Cup specifications.',
+    'Profile parameters are game-side approximations for the prototype phase.',
+  ],
+};
