@@ -36,6 +36,7 @@ export class GameScene {
   private readonly jumper = new JumperRig();
   private hillGroup: THREE.Group | null = null;
   private windsock: Windsock | null = null;
+  private targetMarker: THREE.LineSegments | null = null;
   private built: BuiltHill | null = null;
 
   private readonly smoothPos = new THREE.Vector3(40, 60, 140);
@@ -106,6 +107,7 @@ export class GameScene {
       this.windsock = null;
     }
     this.built = built;
+    this.setTargetMarker(null); // old hill's ghost must not float over new terrain
     this.hillGroup = buildHillGroup(built);
     this.scene.add(this.hillGroup);
 
@@ -147,6 +149,35 @@ export class GameScene {
     this.jumper.reset();
     this.overlay.clearTrail();
     this.windsock?.reset();
+  }
+
+  /**
+   * Training ghost: a bright band across the landing hill at `distanceM`
+   * from the table edge (null removes it). Purely visual drill guidance.
+   */
+  setTargetMarker(distanceM: number | null): void {
+    if (this.targetMarker) {
+      this.scene.remove(this.targetMarker);
+      this.targetMarker.geometry.dispose();
+      (this.targetMarker.material as THREE.Material).dispose();
+      this.targetMarker = null;
+    }
+    if (!this.built || distanceM === null) return;
+    const built = this.built;
+    const edgeS = built.poly.marks.tableEdgeS;
+    const s0 = edgeS + distanceM;
+    if (s0 > built.poly.marks.endS) return;
+    const pts: number[] = [];
+    for (let s = s0 - 0.8; s <= s0 + 0.8; s += 0.4) {
+      const p = built.poly.atS(s);
+      const hw = halfWidth(built, s);
+      pts.push(p.x, p.y + 0.12, -hw, p.x, p.y + 0.12, hw);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const mat = new THREE.LineBasicMaterial({ color: 0xff7f27, transparent: true, opacity: 0.85 });
+    this.targetMarker = new THREE.LineSegments(geo, mat);
+    this.scene.add(this.targetMarker);
   }
 
   update(

@@ -217,11 +217,26 @@ test.describe('playable prototype — full jump loop', () => {
         `fps=${last?.fps.toFixed(0)} headless-swiftshader`,
     );
 
-    // Restart must be instant (< 1 s to a fresh inrun).
+    // Restart must be instant (< 1 s to a fresh inrun). The timestamp is
+    // captured when the poll observes inrun — an extra roundtrip after the
+    // observation alone can exceed the budget under software rendering.
     const t0 = Date.now();
+    let inrunAt = 0;
     await page.keyboard.press('r');
-    await expect.poll(async () => (await probe(page))?.phase, { timeout: 1_000 }).toBe('inrun');
-    expect(Date.now() - t0).toBeLessThan(1_000);
+    await expect
+      .poll(
+        () =>
+          probe(page).then((p) => {
+            if (p?.phase === 'inrun') {
+              inrunAt = Date.now();
+              return true;
+            }
+            return false;
+          }),
+        { timeout: 2_000 },
+      )
+      .toBe(true);
+    expect(inrunAt - t0).toBeLessThan(1_000);
     const fresh = await probe(page);
     expect(fresh?.takeoffAgeS).toBeNull();
     expect(fresh?.distanceM).toBe(0);
@@ -345,6 +360,33 @@ test.describe('playable prototype — full jump loop', () => {
       });
       await expect(cam).toContainText(label);
     }
+  });
+
+  test('training mode: drill verdict instead of points, no rival board', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await page.getByTestId('hud-mode-select').selectOption('training');
+    await waitForRun(page);
+
+    const train = page.getByTestId('hud-training');
+    await expect(train).toContainText('Takeoff on K');
+    await expect(train).toContainText('Target 90 m');
+
+    // Switch the drill through the UI: stability has no ghost target.
+    await page.getByTestId('hud-drill-select').selectOption('stability');
+    await waitForRun(page);
+    await expect(train).toContainText('Quiet flight');
+    await page.getByTestId('hud-drill-select').selectOption('takeoff-k');
+    await waitForRun(page);
+
+    await flyJump(page, { shots: false });
+    const verdict = await page.getByTestId('hud-drill-verdict').innerText();
+    expect(verdict).toMatch(/(✓ PASS|✗ MISS)/);
+    expect(verdict).toContain('vs K');
+    // Training measures, never ranks: no FIS points panel, no standings.
+    await expect(page.getByTestId('hud-points')).toHaveCount(0);
+    await expect(page.getByTestId('hud-meet')).toHaveCount(0);
+    await page.screenshot({ path: '/tmp/esj/m5-shots/08-training.png' });
   });
 
   test('profile switch relabels and changes physics honestly', async ({ page }) => {

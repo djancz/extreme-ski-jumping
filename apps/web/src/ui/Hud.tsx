@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { ProfileId } from '@esj/sim';
+import { DRILLS, type DrillId } from '../game/drills.ts';
 import type { GameEngine, HudCue, HudSnapshot } from '../game/engine.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
@@ -129,15 +130,36 @@ function Hud({ engine }: { engine: GameEngine }) {
           Mode
           <select
             data-testid="hud-mode-select"
-            value={s.meeting ? (s.meetRounds > 1 ? 'comp' : 'meet') : 'quick'}
-            onChange={(e) => engine.setMode(e.target.value as 'quick' | 'meet' | 'comp')}
+            value={
+              s.training ? 'training' : s.meeting ? (s.meetRounds > 1 ? 'comp' : 'meet') : 'quick'
+            }
+            onChange={(e) =>
+              engine.setMode(e.target.value as 'quick' | 'meet' | 'comp' | 'training')
+            }
           >
             <option value="quick">Quick Jump</option>
+            <option value="training">Training</option>
             <option value="meet">5-Bot Meet</option>
             <option value="comp">2-Round Competition</option>
           </select>
         </label>
-        {s.pb && (
+        {s.training && (
+          <label>
+            Drill
+            <select
+              data-testid="hud-drill-select"
+              value={s.training.id}
+              onChange={(e) => engine.setDrill(e.target.value as DrillId)}
+            >
+              {DRILLS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {s.pb && !s.training && (
           <p className="pb" data-testid="hud-pb">
             ★ PB {s.pb.points.toFixed(1)} pts · {s.pb.distanceM.toFixed(1)} m
           </p>
@@ -241,6 +263,35 @@ function Hud({ engine }: { engine: GameEngine }) {
             <div className="retry" data-testid="hud-retry">
               {s.retryHint}
             </div>
+          )}
+        </div>
+      )}
+
+      {s.training && (
+        <div className="training" data-testid="hud-training">
+          <h3>Training — {s.training.label}</h3>
+          <p className="drill-instr">{s.training.instruction}</p>
+          {s.training.targetM !== null && (
+            <p className="dim">
+              Target {s.training.targetM.toFixed(0)} m · band ±{s.training.passBandM} m
+            </p>
+          )}
+          {s.phase === 'flight' && s.predDistanceM !== null && s.training.targetM !== null && (
+            <p data-testid="hud-drill-live">
+              ≈ {s.predDistanceM.toFixed(1)} m ·{' '}
+              {Math.abs(s.predDistanceM - s.training.targetM) <= (s.training.passBandM ?? 0)
+                ? 'on target'
+                : `${(s.predDistanceM - s.training.targetM > 0 ? '+' : '−') + Math.abs(s.predDistanceM - s.training.targetM).toFixed(1)} m`}
+            </p>
+          )}
+          {s.training.verdict && (
+            <p
+              className={s.training.verdict.pass ? 'drill-pass' : 'drill-fail'}
+              data-testid="hud-drill-verdict"
+            >
+              {s.training.verdict.pass ? '✓ PASS' : '✗ MISS'} · {s.training.verdict.metricText}
+              {s.training.streak > 1 ? ` · streak ${s.training.streak}` : ''}
+            </p>
           )}
         </div>
       )}

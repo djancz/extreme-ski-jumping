@@ -31,6 +31,7 @@ import {
   type MeetState,
 } from './meet.ts';
 import { InputController } from './input.ts';
+import { drillById, evaluateDrill, kBandM, type DrillId, type DrillVerdict } from './drills.ts';
 import {
   CAMERA_LABELS,
   CAMERA_MODES,
@@ -97,6 +98,8 @@ export interface HudSnapshot {
   rank: number | null;
   /** What pressing R does right now, in the athlete's words. */
   retryHint: string;
+  /** Training mode: active drill and last verdict (null outside training). */
+  training: TrainingView | null;
   fps: number;
   cameraMode: CameraMode;
   cameraLabel: string;
@@ -127,7 +130,21 @@ interface LandingEvent {
   normalImpactMs: number;
   outcome: LandingOutcome;
   crashed: boolean;
+  telemarkQuality: number;
   timeS: number;
+}
+
+/** Training-mode surface: drill framing + the verdict of the last attempt. */
+export interface TrainingView {
+  id: DrillId;
+  label: string;
+  instruction: string;
+  /** Ghost target distance from the table edge (landing-precision drills). */
+  targetM: number | null;
+  passBandM: number | null;
+  verdict: DrillVerdict | null;
+  /** Consecutive passed attempts this session (resets on a miss). */
+  streak: number;
 }
 
 /**
@@ -165,7 +182,10 @@ export class GameEngine {
   private records = createRecordStore();
   private pbEntry: JumpRecordEntry | null = null;
   private newRecord = false;
-  private mode: 'quick' | 'meet' | 'comp' = 'quick';
+  private mode: 'quick' | 'meet' | 'comp' | 'training' = 'quick';
+  private drill: DrillId = 'takeoff-k';
+  private drillVerdict: DrillVerdict | null = null;
+  private drillStreak = 0;
   private comp: MeetState | null = null;
   private flightWindSum = 0;
   private flightWindTicks = 0;
@@ -250,6 +270,7 @@ export class GameEngine {
     this.landing = null;
     this.attribution = null;
     this.score = null;
+    this.drillVerdict = null;
     this.newRecord = false;
     this.refreshPb();
     this.updateComp(roundDone);
@@ -259,10 +280,17 @@ export class GameEngine {
     this.wasStance = false;
     this.teleLockedT = null;
     this.scene.resetVisual();
+    this.syncGhostTarget();
     this.notify();
   }
 
   // ── selection ─────────────────────────────────────────────────────────────
+
+  /** Ghost band for landing-precision drills; hidden otherwise. */
+  private syncGhostTarget(): void {
+    const uses = this.mode === 'training' && drillById(this.drill).usesTarget;
+    this.scene.setTargetMarker(uses ? this.hillDef().kM : null);
+  }
 
   setHill(id: string): void {
     this.hillId = id;
@@ -275,8 +303,17 @@ export class GameEngine {
     this.restart();
   }
 
-  setMode(mode: 'quick' | 'meet' | 'comp'): void {
+  setMode(mode: 'quick' | 'meet' | 'comp' | 'training'): void {
     this.mode = mode;
+    this.drillVerdict = null;
+    this.drillStreak = 0;
+    this.restart();
+  }
+
+  setDrill(id: DrillId): void {
+    this.drill = id;
+    this.drillVerdict = null;
+    this.drillStreak = 0;
     this.restart();
   }
 
@@ -288,7 +325,7 @@ export class GameEngine {
    * hill+profile+jumpIndex+round.
    */
   private updateComp(roundDone: boolean): void {
-    if (this.mode === 'quick') {
+    if (this.mode === 'quick' || this.mode === 'training') {
       this.comp = null;
       return;
     }
@@ -310,6 +347,7 @@ export class GameEngine {
 
   /** What pressing R does right now. */
   private retryHint(): string {
+    if (this.mode === 'training') return 'R — next attempt';
     const c = this.comp;
     if (!c || this.score === null) return 'Press R to jump again';
     if (c.rounds > 1 && c.roundIdx === c.rounds - 1) return 'R starts a new competition';
@@ -446,10 +484,12 @@ export class GameEngine {
           normalImpactMs: e.normalImpactMs,
           outcome: e.outcome,
           crashed: e.outcome === 'fall' || e.outcome === 'crash',
+          telemarkQuality: e.telemarkQuality,
           timeS: e.timeS,
         };
         this.computeAttribution(e);
-        this.computeScore(e);
+        if (this.mode === 'training') this.computeDrillVerdict(e);
+        else this.computeScore(e);
         this.notify();
       } else if (e.kind === 'finish') {
         this.notify();
@@ -494,6 +534,24 @@ export class GameEngine {
       this.comp.playerPts[r] = this.score.totalPoints;
       this.comp.playerDist[r] = e.distanceM;
     }
+  }
+
+  /**
+   * Training verdict: judge this attempt against the drill's observable.
+   * No records, no FIS points — training measures, it does not rank.
+   */
+  private computeDrillVerdict(e: SimEvent & { kind: 'landing' }): void {
+    const flight = this.frames.filter((f) => f.phase === 'flight');
+    const meanWobble =
+      flight.length > 0 ? flight.reduce((a, f) => a + f.wobble, 0) / flight.length : 0;
+    this.drillVerdict = evaluateDrill(this.drill, {
+      distanceM: e.distanceM,
+      kM: this.hillDef().kM,
+      outcome: e.outcome,
+      telemarkQuality: e.telemarkQuality,
+      meanWobble,
+    });
+    this.drillStreak = this.drillVerdict.pass ? this.drillStreak + 1 : 0;
   }
 
   private refreshPb(): void {
@@ -623,6 +681,18 @@ export class GameEngine {
         : [],
       rank: this.comp && this.score !== null ? compPlayerRank(meetEntries(this.comp)) : null,
       retryHint: this.retryHint(),
+      training:
+        this.mode === 'training'
+          ? {
+              id: this.drill,
+              label: drillById(this.drill).label,
+              instruction: drillById(this.drill).instruction,
+              targetM: drillById(this.drill).usesTarget ? def.kM : null,
+              passBandM: drillById(this.drill).usesTarget ? kBandM(def.kM) : null,
+              verdict: this.drillVerdict,
+              streak: this.drillStreak,
+            }
+          : null,
       fps: this.fps,
       cameraMode: this.cameraMode,
       cameraLabel: CAMERA_LABELS[this.cameraMode],

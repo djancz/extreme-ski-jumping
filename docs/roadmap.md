@@ -144,9 +144,16 @@ broadcast long-lens crane, fan POV below the hill, static overview), rig math ex
 a pure, unit-tested module (`apps/web/src/scene/camera.ts`), hill-size-scaled so flying
 hills stay framed; keys 1–6 + C, HUD names the live rig; overview doubles as the opening
 establishing shot; mid-flight screenshots checked for every broadcast rig.
-Remaining Phase 2 scope: visual identity, cameras,
-Training mode, difficulty-axes UI, stats/records screens, per-hill wind-factor sheets
-from FIS jury PDFs (interpolations currently [~]).
+**M13 (2026-12-07):** ✅ Training mode — four drills (Takeoff on K, Telemark
+landing, Quiet flight, All-in-one) as pure measured judgements of the jump's own
+observables (drills.ts + tests): verdict in physical units, pass streak, live
+target read against the projection, and an orange ghost band drawn across the
+landing hill at the drill target. Training deliberately measures, never ranks:
+no records, no FIS points, no rivals — while the causal-feedback spine
+(projection + attribution card) stays on, because that is the training tool.
+Remaining Phase 2 scope: visual identity, difficulty-axes UI, stats/records
+screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
+currently [~]).
 
 ## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
 

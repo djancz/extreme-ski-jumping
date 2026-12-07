@@ -281,6 +281,40 @@ body {
   padding: 10px 14px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Training drill panel: instruction, live target read, verdict. */
+.training {
+  position: absolute;
+  right: 16px;
+  top: 96px;
+  width: 240px;
+  background: var(--esj-panel);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.training h3 {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.8;
+  margin-bottom: 6px;
+}
+.training p {
+  font-size: 13px;
+  padding: 2px 0;
+}
+.training .drill-instr {
+  opacity: 0.9;
+}
+.training .drill-pass {
+  color: var(--esj-good);
+  font-weight: 700;
+}
+.training .drill-fail {
+  color: #ff9d95;
+  font-weight: 700;
+}
 .meet h3 {
   font-size: 13px;
   letter-spacing: 0.08em;

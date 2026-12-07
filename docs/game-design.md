@@ -96,6 +96,9 @@ takeoff, milder gusts), `extreme` (fictional-hill physics with optional labeled 
 
 1. **Quick Jump / Training** (Phase 1–2): hill + conditions picker → jump → instant retry;
    detailed feedback panels in Training.
+   Implemented (M13): Training mode with four drills (land-on-K, telemark, quiet-flight,
+   all-in-one). Drills judge the real jump's observables — never a separate minigame, in
+   keeping with the "minigame-free progression" principle; no records/points in training.
 2. **Competition vs. AI** (Phase 2): bots run the same sim with policy-driven inputs
    (never random distances); difficulty controls skill/consistency/risk.
 3. **Replays** (Phase 3), **Extreme Mode** and **Sandbox** (Phase 3): Extreme = curated
