@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @esj/web dev",
+    "dev:lan": "pnpm --filter @esj/web exec vite --host",
     "build": "pnpm -r --if-present run build",
     "typecheck": "pnpm -r run typecheck && tsc -p tsconfig.e2e.json",
     "lint": "eslint .",

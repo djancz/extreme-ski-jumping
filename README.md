@@ -30,7 +30,8 @@ are selectable in the HUD.
 
 | Command                               | Purpose                                                                  |
 | ------------------------------------- | ------------------------------------------------------------------------ |
-| `pnpm dev`                            | Run the game client (Vite dev server)                                    |
+| `pnpm dev`                            | Run the game client (Vite dev server, localhost only)                    |
+| `pnpm dev:lan`                        | Same, exposed on the LAN — open `http://<this-machine-ip>:5173` remotely |
 | `pnpm test`                           | Run all unit/simulation tests (Vitest)                                   |
 | `pnpm test:e2e`                       | Playwright E2E in headless Chromium (`playwright install chromium` once) |
 | `pnpm typecheck`                      | TypeScript strict check across all packages                              |

@@ -14,6 +14,7 @@ not implement future-phase features early.
 ```bash
 pnpm install        # once
 pnpm dev            # game client on :5173
+pnpm dev:lan        # same, exposed on the LAN for testing from other devices
 pnpm verify         # typecheck + lint + format:check + test — run before every commit
 pnpm test           # Vitest
 pnpm test:e2e       # Playwright E2E in headless Chromium (once: pnpm exec playwright install chromium)
