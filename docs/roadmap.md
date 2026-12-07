@@ -70,9 +70,10 @@ sub-gate **closed 2026-12-07**: ≥ 50 FPS at medium tier on real hardware.
 **Phase 1 exit gate: a playtest finds the jump loop fun enough to continue.** Attempted
 2026-12-07: **FAILED**. Landing outcome unreadable, telemark press feels dead, no
 input→distance link, flights read as "dying" short of K; target feel: _realistic
-ski-jumping broadcast_. Phase 2 blocked pending a fun-repair spike.
+ski-jumping broadcast_. Phase 2 blocked pending a fun-repair spike. → Re-gate same day
+after Phase 1R below: **PASSED** (causal feedback must stay central). Phase 2 unblocked.
 
-## Phase 1R — Fun repair `[~]` (2026-12-07, awaiting re-gate)
+## Phase 1R — Fun repair `[x]` (2026-12-07, re-gate PASSED)
 
 Scope: causal-feedback spine + broadcast landing read, built on the root-cause defect pack
 (telemark reachability, positional jump-out) and the hill re-author that lets an ideal
@@ -97,6 +98,7 @@ jump land near HS. Implemented:
 Gates: `pnpm verify` 61 tests green; calibration anchors unchanged (96.4/239.4); E2E 3/3
 extended to assert projection + attribution card in the live browser. Exit: re-playtest —
 the loop must now read as broadcast-shaped fun.
+**Result 2026-12-07: PASSED.**
 
 
 ## Phase 2 — Core single-player game `[ ]`
@@ -155,3 +157,6 @@ recorded as ADRs or dated notes at the bottom of this file.
   as load-based jump-outs, so the reward outcome was unreachable for every player. Fixed
   with regression tests + `KEYBOARD_HUMAN` tuning model. Realistic-profile detune question
   still open.
+- 2026-12-07: **Phase-1R re-gate PASSED** (LAN playtest of the causal-feedback build).
+  Phase 1 closed; the causal-feedback spine is mandatory going forward. Phase 2 starts
+  with M7 (FIS rules + scoring).
