@@ -14,10 +14,12 @@ import {
 } from '@esj/sim';
 import {
   TELEMETRY_CONTRACT_VERSION,
+  runJumpOnHill,
   type TelemetryFrame,
   type TelemetryStream,
 } from '@esj/headless';
 import { interpSimState } from './interp.ts';
+import { buildAttribution, predictLandingM, type Attribution } from './analysis.ts';
 import { InputController } from './input.ts';
 import { CAMERA_MODES, type CameraMode, GameScene, type QualityTier } from '../scene/scene.ts';
 
@@ -48,6 +50,12 @@ export interface HudSnapshot {
   takeoffAgeS: number | null;
   takeoff: { qualityPct: number; timeS: number } | null;
   landing: { distanceM: number; outcome: LandingOutcome; crashed: boolean; timeS: number } | null;
+  /** Projected landing distance if current style is held (flight only). */
+  predDistanceM: number | null;
+  /** Telemark stance registered — the press landed (lock-in feedback). */
+  telemarkLocked: boolean;
+  /** Post-jump causal-feedback attribution (set once the jump is scored). */
+  attribution: Attribution | null;
   fps: number;
   cameraMode: CameraMode;
   overlayOn: boolean;
@@ -110,6 +118,12 @@ export class GameEngine {
   private takeoffT: number | null = null;
   private takeoff: HudSnapshot['takeoff'] = null;
   private landing: LandingEvent | null = null;
+  private attribution: Attribution | null = null;
+  private takeoffExitV = 25;
+  private takeoffTimingErrS = 0;
+  private predSmoothed: number | null = null;
+  private wasStance = false;
+  private teleLockedT: number | null = null;
   private overlayOn = false;
   private cameraMode: CameraMode = 'side';
 
@@ -182,6 +196,10 @@ export class GameEngine {
     this.takeoffT = null;
     this.takeoff = null;
     this.landing = null;
+    this.attribution = null;
+    this.predSmoothed = null;
+    this.wasStance = false;
+    this.teleLockedT = null;
     this.scene.resetVisual();
     this.notify();
   }
@@ -319,6 +337,8 @@ export class GameEngine {
       if (e.kind === 'takeoff') {
         this.takeoffT = e.timeS;
         this.takeoff = { qualityPct: Math.round(e.quality * 100), timeS: e.timeS };
+        this.takeoffExitV = this.curr.speed;
+        this.takeoffTimingErrS = e.timingErrorS;
         this.notify();
       } else if (e.kind === 'landing') {
         this.landing = {
@@ -328,11 +348,47 @@ export class GameEngine {
           crashed: e.outcome === 'fall' || e.outcome === 'crash',
           timeS: e.timeS,
         };
+        this.computeAttribution(e);
         this.notify();
       } else if (e.kind === 'finish') {
         this.notify();
       }
     }
+  }
+
+  /**
+   * Counterfactual analysis against a reference jump on this exact hill,
+   * profile and wind seed (three deterministic headless runs, ~1 ms each).
+   * Runs once per jump at the landing event.
+   */
+  private computeAttribution(e: SimEvent & { kind: 'landing' }): void {
+    const hill = this.hillDef();
+    const windSeed = 1000 + this.jumpIndex;
+    const timingErrM = this.takeoffTimingErrS * Math.max(1, this.takeoffExitV);
+    const r1 = runJumpOnHill(hill, {
+      hillId: hill.id,
+      profileId: this.profileId,
+      windSeed,
+      timingOffsetM: timingErrM,
+    });
+    const ref = runJumpOnHill(hill, { hillId: hill.id, profileId: this.profileId, windSeed });
+    const calm = runJumpOnHill(hill, {
+      hillId: hill.id,
+      profileId: this.profileId,
+      windSeed,
+      windOverride: { baseHeadwindMs: 0, crosswindMs: 0, gustiness: 0 },
+    });
+    this.attribution = buildAttribution(
+      {
+        distanceM: e.distanceM,
+        outcome: e.outcome,
+        telemarkQuality: e.telemarkQuality,
+        takeoffQualityPct: this.takeoff?.qualityPct ?? 0,
+      },
+      r1.distanceM,
+      ref.distanceM,
+      calm.distanceM,
+    );
   }
 
   private recordFrame(): void {
@@ -396,6 +452,9 @@ export class GameEngine {
       takeoffAgeS: this.takeoffT === null ? null : s.timeS - this.takeoffT,
       takeoff: this.takeoff,
       landing: this.landing,
+      predDistanceM: this.curr.phase === 'flight' ? this.predSmoothed : null,
+      telemarkLocked: this.teleLockedT !== null && s.timeS - this.teleLockedT < 1.2,
+      attribution: this.attribution,
       fps: this.fps,
       cameraMode: this.cameraMode,
       overlayOn: this.overlayOn,
@@ -452,8 +511,21 @@ export class GameEngine {
     }
     if (this.acc > 0.5) this.acc = 0.5; // after long stalls: don't replay time
 
-    const view = interpSimState(this.prev, this.curr, this.acc / SIM_DT);
     const wind = this.sim.sampleWind();
+    // Causal-feedback projections (pure sims of the current state).
+    if (this.curr.phase === 'flight') {
+      const raw = predictLandingM(this.curr, this.hillDef(), this.built(), this.profile(), wind);
+      if (raw !== null) {
+        this.predSmoothed =
+          this.predSmoothed === null ? raw : this.predSmoothed + (raw - this.predSmoothed) * 0.18;
+      }
+      if (this.curr.telemarkStance && !this.wasStance) this.teleLockedT = this.curr.timeS;
+      this.wasStance = this.curr.telemarkStance;
+    } else {
+      this.predSmoothed = null;
+    }
+
+    const view = interpSimState(this.prev, this.curr, this.acc / SIM_DT);
     this.scene.update(view, dt, this.cameraMode, this.overlayOn, wind);
     if (this.frames.length > this.trailSent) {
       this.scene.extendTrail(this.frames, this.trailSent);

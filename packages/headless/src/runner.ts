@@ -1,4 +1,4 @@
-import { buildHill, getHill, type HillDefinition } from '@esj/hills';
+import { buildHill, getHill, type HillDefinition, type WindRegime } from '@esj/hills';
 import { clamp, createRng, type Rng } from '@esj/shared';
 import {
   createSimulation,
@@ -64,6 +64,8 @@ export interface RunOptions {
   /** Full profile object for calibration/sandbox runs. */
   profile?: TuningProfile;
   windSeed?: number;
+  /** Calm-air or custom-wind counterfactuals (see sim SimConfig.windOverride). */
+  windOverride?: Partial<WindRegime>;
   gravityScale?: number;
   assist?: 'off' | 'standard' | 'beginner';
   skill?: Partial<PolicySkill>;
@@ -147,6 +149,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
     profileId: opts.profileId ?? 'realistic',
     profile: opts.profile,
     windSeed: opts.windSeed ?? 42,
+    windOverride: opts.windOverride,
     physicsOverrides: opts.gravityScale ? { gravityScale: opts.gravityScale } : undefined,
     assist: opts.assist,
   });

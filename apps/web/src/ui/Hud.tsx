@@ -28,6 +28,21 @@ function windText(s: HudSnapshot): string {
   return `${dir} ${Math.abs(v).toFixed(1)} m/s`;
 }
 
+/** Broadcast read of the landing position — what the distance means. */
+function outcomeNote(distM: number, kM: number, hsM: number): string {
+  const dK = distM - kM;
+  if (distM >= hsM) return `${(distM - hsM).toFixed(1)} m past HS`;
+  if (dK >= 0) return `over K by ${dK.toFixed(1)} m`;
+  return `${Math.abs(dK).toFixed(1)} m short of K`;
+}
+
+/** Signed meters with a causal label (attribution card rows). */
+function meterText(m: number): string {
+  if (Math.abs(m) < 0.05) return '±0 m';
+  const sign = m > 0 ? '+' : '−';
+  return `${sign}${Math.abs(m).toFixed(1)} m`;
+}
+
 function Hud({ engine }: { engine: GameEngine }) {
   const s = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const fresh = (tS: number): boolean => s.timeS - tS < 4;
@@ -115,14 +130,71 @@ function Hud({ engine }: { engine: GameEngine }) {
         <div className="toast">Takeoff {s.takeoff.qualityPct}%</div>
       )}
 
+      {s.phase === 'flight' && s.predDistanceM !== null && (
+        <div className="projection" data-testid="hud-projection">
+          <span className="big">≈ {s.predDistanceM.toFixed(0)}</span>
+          <span className="unit">m</span>
+          <span
+            className={`delta ${s.predDistanceM >= s.kM ? 'plus' : 'minus'}`}
+            data-testid="hud-kdelta"
+          >
+            {s.predDistanceM >= s.kM ? '+' : '−'}
+            {Math.abs(s.predDistanceM - s.kM).toFixed(0)} vs K
+          </span>
+        </div>
+      )}
+
+      {s.telemarkLocked && (
+        <div className="toast toast-lock" data-testid="hud-telelock">
+          ✓ TELEMARK LOCKED
+        </div>
+      )}
+
       {s.landing && (
-        <div className={`distance ${landingFresh ? 'show' : 'final'}`} data-testid="hud-distance">
+        <div
+          className={`distance outcome-${s.landing.outcome} ${landingFresh ? 'show' : 'final'}`}
+          data-testid="hud-distance"
+        >
           <span className="big">{s.landing.distanceM.toFixed(1)}</span>
           <span className="unit">m</span>
           <div className="outcome" data-testid="hud-outcome">
             {OUTCOME_TEXT[s.landing.outcome] ?? s.landing.outcome}
           </div>
+          <div className="outcome-note">{outcomeNote(s.landing.distanceM, s.kM, s.hsM)}</div>
           {s.phase === 'stopped' && <div className="retry">Press R to jump again</div>}
+        </div>
+      )}
+
+      {s.phase === 'stopped' && s.attribution && (
+        <div className="attrib" data-testid="hud-attrib">
+          <h3>Where did the meters go?</h3>
+          <p className="attrib-ref">
+            Same-wind perfect pilot: <b>{s.attribution.refDistanceM.toFixed(1)} m</b>
+          </p>
+          <ul>
+            <li>
+              <span>Takeoff timing</span>
+              <b className={-s.attribution.timingM < -0.05 ? 'minus' : 'plus'}>
+                {meterText(-s.attribution.timingM)}
+              </b>
+            </li>
+            <li>
+              <span>Flight &amp; landing</span>
+              <b className={-s.attribution.controlM < -0.05 ? 'minus' : 'plus'}>
+                {meterText(-s.attribution.controlM)}
+              </b>
+            </li>
+            <li>
+              <span>Wind today</span>
+              <b className={s.attribution.windM < -0.05 ? 'minus' : 'plus'}>
+                {meterText(s.attribution.windM)}
+              </b>
+            </li>
+          </ul>
+          <p className="dim">
+            {s.takeoff ? `Takeoff ${s.takeoff.qualityPct}%` : ''}
+            {s.landing && s.landing.outcome === 'telemark' ? ' · telemark stuck' : ''}
+          </p>
         </div>
       )}
 

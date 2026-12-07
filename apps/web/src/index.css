@@ -186,10 +186,111 @@ body {
   letter-spacing: 0.12em;
   margin-top: 2px;
 }
+.distance .outcome-note {
+  font-size: 14px;
+  opacity: 0.9;
+  margin-top: 4px;
+}
+/* Broadcast read: outcome color carries the verdict at a glance. */
+.outcome-telemark .big,
+.outcome-telemark .outcome {
+  color: var(--esj-good);
+}
+.outcome-jump-out .big,
+.outcome-jump-out .outcome {
+  color: var(--esj-warn);
+}
+.outcome-fall .big,
+.outcome-fall .outcome,
+.outcome-crash .big,
+.outcome-crash .outcome {
+  color: #ff6b60;
+}
+.distance.show .big {
+  animation: dist-pop 0.45s ease-out;
+}
+@keyframes dist-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
 .distance .retry {
   margin-top: 10px;
   font-size: 14px;
   opacity: 0.85;
+}
+
+/* Live landing projection (flight) — causal feedback while it still matters. */
+.projection {
+  position: absolute;
+  top: 13%;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  background: var(--esj-panel);
+  border-radius: 12px;
+  padding: 6px 18px;
+}
+.projection .big {
+  font-size: 30px;
+  font-weight: 600;
+}
+.projection .delta {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+.delta.plus,
+b.plus {
+  color: var(--esj-good);
+}
+.delta.minus,
+b.minus {
+  color: #ff9d95;
+}
+
+.toast-lock {
+  top: 23%;
+  font-weight: 700;
+  animation: dist-pop 0.3s ease-out;
+}
+
+/* Post-jump causal-feedback attribution card. */
+.attrib {
+  position: absolute;
+  right: 16px;
+  top: 34%;
+  width: 250px;
+  background: var(--esj-panel);
+  border-radius: 12px;
+  padding: 12px 16px;
+  animation: dist-pop 0.4s ease-out;
+}
+.attrib h3 {
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+.attrib-ref {
+  font-size: 13px;
+  opacity: 0.85;
+  margin-bottom: 8px;
+}
+.attrib ul {
+  list-style: none;
+}
+.attrib li {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 2px 0;
+}
+.attrib p {
+  margin-top: 8px;
 }
 
 .dim {

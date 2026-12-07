@@ -72,6 +72,33 @@ sub-gate **closed 2026-12-07**: ≥ 50 FPS at medium tier on real hardware.
 input→distance link, flights read as "dying" short of K; target feel: _realistic
 ski-jumping broadcast_. Phase 2 blocked pending a fun-repair spike.
 
+## Phase 1R — Fun repair `[~]` (2026-12-07, awaiting re-gate)
+
+Scope: causal-feedback spine + broadcast landing read, built on the root-cause defect pack
+(telemark reachability, positional jump-out) and the hill re-author that lets an ideal
+jump land near HS. Implemented:
+
+- **Live landing projection** (`apps/web/src/game/analysis.ts`): every frame integrates
+  the sim's own aero model forward from the current state — projected landing distance
+  + meters vs K during flight ("≈ 94 m · +4 vs K"). Error against the actual landing
+  measured ≤ 3.8 m early flight, ≤ 0.6 m late flight (unit-tested). This is the
+  broadcast "virtual KG line" analog.
+- **Telemark lock-in stamp**: the press visibly registers ("✓ TELEMARK LOCKED") the
+  moment the stance enters the scoring window — the input→outcome link that felt dead.
+- **Broadcast landing read**: outcome-colored distance card (telemark green, jump-out
+  amber, fall red) + K/HS sentence ("over K by 5.9 m").
+- **Post-jump meter attribution** ("Where did the meters go?"): three deterministic
+  counterfactual headless runs on the *same hill, profile and wind seed* decompose the
+  gap to a perfect-pilot reference into takeoff timing / flight & landing / wind, with
+  exact closure (timing+control = ref−own, unit-tested). Real-broadcast analog: coaches
+  and FIS wind-compensation points explain results in meters, not vibes.
+- `@esj/headless`: `RunOptions.windOverride` passthrough for calm-air counterfactuals.
+
+Gates: `pnpm verify` 61 tests green; calibration anchors unchanged (96.4/239.4); E2E 3/3
+extended to assert projection + attribution card in the live browser. Exit: re-playtest —
+the loop must now read as broadcast-shaped fun.
+
+
 ## Phase 2 — Core single-player game `[ ]`
 
 ≥ 10 real hills (research pass w/ provenance) + fictional set; visual identity pass

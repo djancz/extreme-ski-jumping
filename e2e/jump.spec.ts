@@ -74,6 +74,8 @@ test.describe('playable prototype — full jump loop', () => {
     let telemarked = false;
     let shotTakeoff = false;
     let shotFlight = false;
+    let projectionSeen = false;
+    let projectionText = '';
     const deadline = Date.now() + 90_000;
     let last: Probe | undefined;
 
@@ -108,6 +110,12 @@ test.describe('playable prototype — full jump loop', () => {
           shotTakeoff = true;
           await page.screenshot({ path: '/tmp/esj/m5-shots/01-takeoff.png' });
         }
+        if (!projectionSeen) {
+          // Causal feedback spine: live landing projection during flight.
+          projectionSeen = true;
+          await expect(page.getByTestId('hud-projection')).toBeVisible({ timeout: 3_000 });
+          projectionText = await page.getByTestId('hud-kdelta').innerText();
+        }
         if (p.alphaDeg < 30 && !pitchUp) {
           await page.keyboard.down('ArrowUp');
           pitchUp = true;
@@ -141,6 +149,18 @@ test.describe('playable prototype — full jump loop', () => {
     expect(parseFloat(distanceText)).toBeGreaterThan(50);
     const outcomeText = await page.getByTestId('hud-outcome').innerText();
     expect(['TELEMARK', 'LANDED', 'JUMP-OUT', 'FALL', 'CRASH']).toContain(outcomeText.trim());
+
+    // The projection actually ran during this flight and spoke K-relative.
+    expect(projectionSeen, 'landing projection never appeared in flight').toBe(true);
+    expect(projectionText).toMatch(/\d+ vs K/);
+
+    // Causal-feedback attribution card after the jump.
+    const attrib = page.getByTestId('hud-attrib');
+    await expect(attrib).toBeVisible({ timeout: 3_000 });
+    const attribText = await attrib.innerText();
+    expect(attribText).toContain('Where did the meters go?');
+    expect(attribText).toContain('Takeoff timing');
+    expect(attribText).toContain('Wind today');
 
     // Telemetry overlay contract v1 recorded the whole flight.
     const s = await stream(page);
