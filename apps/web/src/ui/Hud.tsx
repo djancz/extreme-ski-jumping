@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { ProfileId } from '@esj/sim';
 import { DRILLS, type DrillId } from '../game/drills.ts';
 import type { GameEngine, HudCue, HudSnapshot } from '../game/engine.ts';
+import type { FlightControlMode } from '../game/flight-control.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
 
@@ -162,6 +163,18 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="comp">2-Round Competition</option>
           </select>
         </label>
+        <label>
+          Fly
+          <select
+            data-testid="hud-control-select"
+            value={s.flightControl}
+            onChange={(e) => engine.setFlightControl(e.target.value as FlightControlMode)}
+          >
+            <option value="keyboard">Keys (↑↓)</option>
+            <option value="follow">Mouse: follow</option>
+            <option value="drag">Mouse: drag</option>
+          </select>
+        </label>
         {s.training && (
           <label>
             Drill
@@ -192,7 +205,8 @@ function Hud({ engine }: { engine: GameEngine }) {
 
       <div className="panel panel-tr">
         <p data-testid="hud-wind">Wind: {windText(s)}</p>
-        {s.phase === 'flight' &&
+        {(s.flightControl === 'keyboard' || s.overlayOn) &&
+          s.phase === 'flight' &&
           (() => {
             // Style corridor gauge (M16): α needle, the rising efficiency
             // band, the stall edge, and a wobble column — the flight meter
@@ -246,7 +260,9 @@ function Hud({ engine }: { engine: GameEngine }) {
         }`}
         data-testid="hud-cue"
       >
-        {CUE_TEXT[s.cue]}
+        {s.cue === 'flight' && s.flightControl !== 'keyboard'
+          ? 'Steady the skis: ride inside the ribbon · V opens the style'
+          : CUE_TEXT[s.cue]}
       </div>
 
       {s.takeoff && fresh(s.takeoff.timeS) && (
@@ -393,8 +409,12 @@ function Hud({ engine }: { engine: GameEngine }) {
       )}
 
       <div className="panel panel-br dim" data-testid="hud-keys">
-        SPACE crouch/takeoff · ↑↓ pitch · V style · L telemark · R restart · C camera · O debug · M
-        sound{s.muted ? ' MUTED' : ''}
+        {s.flightControl === 'keyboard'
+          ? 'SPACE crouch/takeoff · ↑↓ pitch · V style · L telemark · R restart · C camera · O debug · M sound'
+          : s.flightControl === 'follow'
+            ? 'SPACE crouch/takeoff · mouse height = ski line (ride the ribbon) · V style · L telemark · R restart'
+            : 'SPACE crouch/takeoff · mouse up/down = pitch rate · V style · L telemark · R restart'}
+        {s.muted ? ' · MUTED' : ''}
         <br />
         cameras 1–{CAMERA_MODES.length}: side · chase · cockpit · TV · fan POV · overview
       </div>

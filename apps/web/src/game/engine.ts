@@ -21,7 +21,15 @@ import {
 import { computeJumpScore, type JumpScore } from '@esj/scoring';
 import { GameAudio } from './audio.ts';
 import { interpSimState } from './interp.ts';
-import { buildAttribution, predictLandingM, type Attribution } from './analysis.ts';
+import { buildAttribution, corridorPaths, predictLandingM, type Attribution } from './analysis.ts';
+import {
+  alphaFromPointer,
+  dragPitchCmd,
+  followPitchCmd,
+  isFlightControlMode,
+  PointerVelocityEstimator,
+  type FlightControlMode,
+} from './flight-control.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
 import {
   compPlayerRank,
@@ -65,6 +73,8 @@ export interface HudSnapshot {
   bandDeg: number;
   bandHalfDeg: number;
   stallDeg: number;
+  /** Flight steering device (M17 mouse flight control). */
+  flightControl: FlightControlMode;
   wobble: number;
   charge: number;
   cue: HudCue;
@@ -128,6 +138,7 @@ export interface E2eProbe {
   vyMs: number;
   alphaDeg: number;
   bandDeg: number;
+  ribbonOn: boolean;
   speedMs: number;
   charge: number;
   timeS: number;
@@ -221,6 +232,12 @@ export class GameEngine {
   private teleLockedT: number | null = null;
   private overlayOn = false;
   private cameraMode: CameraMode = 'side';
+  // Mouse flight control (M17): pointer state, velocity estimate, guide flag.
+  private flightControl: FlightControlMode = 'keyboard';
+  private pointerNy = 0.5;
+  private pointerPrevY: number | null = null;
+  private readonly pointerVel = new PointerVelocityEstimator();
+  private ribbonShown = false;
 
   constructor(mount: HTMLElement, hillId = 'proto-100') {
     this.hillId = hillId;
@@ -243,6 +260,8 @@ export class GameEngine {
       onToggleOverlay: () => this.toggleOverlay(),
     });
     this.input.attach();
+    window.addEventListener('pointermove', this.onPointerMove);
+    this.flightControl = this.readFlightControl();
     this.sim = this.createSim();
     this.joinInrun();
     this.audio.reset();
@@ -286,6 +305,9 @@ export class GameEngine {
             });
           }
         },
+        setFlightControl: (mode: string) => {
+          if (isFlightControlMode(mode)) this.setFlightControl(mode);
+        },
       };
     }
   }
@@ -293,6 +315,7 @@ export class GameEngine {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     this.input.detach();
+    window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('keydown', this.onGesture);
     window.removeEventListener('pointerdown', this.onGesture);
     window.removeEventListener('keydown', this.onMuteKey);
@@ -442,6 +465,36 @@ export class GameEngine {
     this.notify();
   }
 
+  /** Flight steering device (M17): keyboard keys, pointer-follow, pointer-drag. */
+  private readFlightControl(): FlightControlMode {
+    try {
+      const v = localStorage.getItem('esj-flight-control');
+      if (isFlightControlMode(v)) return v;
+    } catch {
+      /* ignore */
+    }
+    return 'keyboard';
+  }
+
+  setFlightControl(mode: FlightControlMode): void {
+    this.flightControl = mode;
+    this.pointerVel.reset();
+    this.pointerPrevY = null;
+    try {
+      localStorage.setItem('esj-flight-control', mode);
+    } catch {
+      /* not critical */
+    }
+    this.notify();
+  }
+
+  private onPointerMove = (e: PointerEvent): void => {
+    this.pointerNy = e.clientY / Math.max(1, window.innerHeight);
+    if (this.pointerPrevY !== null)
+      this.pointerVel.addMove(this.pointerPrevY - e.clientY, e.timeStamp);
+    this.pointerPrevY = e.clientY;
+  };
+
   cycleCamera(): void {
     const i = CAMERA_MODES.indexOf(this.cameraMode);
     this.cameraMode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length]!;
@@ -538,7 +591,16 @@ export class GameEngine {
       }
       relevant = true;
     } else if (this.curr.phase === 'flight') {
-      cmd.pitch = (held.pitchUp ? 1 : 0) + (held.pitchDown ? -1 : 0);
+      if (this.flightControl === 'follow') {
+        cmd.pitch = followPitchCmd(
+          alphaFromPointer(this.pointerNy),
+          (this.curr.alphaRad * 180) / Math.PI,
+        );
+      } else if (this.flightControl === 'drag') {
+        cmd.pitch = dragPitchCmd(this.pointerVel.velocityUpPxS);
+      } else {
+        cmd.pitch = (held.pitchUp ? 1 : 0) + (held.pitchDown ? -1 : 0);
+      }
       cmd.vOpen = held.vOpen ? 1 : 0;
       if (this.input.queued.telemark) cmd.telemark = true;
       relevant = true;
@@ -562,8 +624,24 @@ export class GameEngine {
         this.takeoffTimingErrS = e.timingErrorS;
         this.audio.takeoffEvent(e.quality);
         this.scene.juiceTakeoff(e.quality);
+        // Corridor ribbon: the racing line for a quiet corridor ride, drawn
+        // once per jump from the actual takeoff state (guide, not promise).
+        const takeoffWind = this.sim.sampleWind();
+        const paths = corridorPaths(this.curr, this.hillDef(), this.built(), this.profile(), {
+          alongMs: takeoffWind.alongMs,
+          verticalMs: takeoffWind.verticalMs,
+        });
+        if (paths) {
+          this.scene.setCorridorRibbon(paths);
+          this.ribbonShown = true;
+        } else {
+          this.scene.clearCorridorRibbon();
+          this.ribbonShown = false;
+        }
         this.notify();
       } else if (e.kind === 'landing') {
+        this.scene.clearCorridorRibbon();
+        this.ribbonShown = false;
         this.landing = {
           distanceM: e.distanceM,
           normalImpactMs: e.normalImpactMs,
@@ -738,6 +816,7 @@ export class GameEngine {
       bandDeg: s.styleBandDeg,
       bandHalfDeg: this.profile().stability.comfortHalfWidthDeg,
       stallDeg: this.profile().stability.stallAlphaDeg,
+      flightControl: this.flightControl,
       wobble: s.wobble,
       charge: s.charge,
       cue: this.cue(),
@@ -808,6 +887,7 @@ export class GameEngine {
       vyMs: s.vy,
       alphaDeg: (s.alphaRad * 180) / Math.PI,
       bandDeg: s.styleBandDeg,
+      ribbonOn: this.ribbonShown,
       speedMs: s.speed,
       charge: s.charge,
       timeS: s.timeS,
@@ -823,6 +903,7 @@ export class GameEngine {
     const dt = Math.min((now - this.lastFrameMs) / 1000, 0.25);
     this.lastFrameMs = now;
     if (dt > 0) this.fps = this.fps * 0.92 + (1 / dt) * 0.08;
+    this.pointerVel.tick(dt);
 
     this.acc += dt;
     let steps = 0;

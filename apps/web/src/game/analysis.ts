@@ -14,19 +14,31 @@ export interface WindVelocity {
   verticalMs: number;
 }
 
+/** A sampled flight trajectory in world coordinates, plus where it lands. */
+export interface FlightPath {
+  points: { x: number; y: number }[];
+  landingM: number | null;
+}
+
+/** What the rollout's phantom pilot does with the ski line. */
+export type RolloutStyle =
+  | { kind: 'hold' } // freeze the current attitude (projection semantics)
+  | { kind: 'band'; offsetDeg: number }; // servo toward band center + offset
+
 /**
- * Where the hill will be hit if the jumper holds the current style (ski line,
- * V-open, wobble amplitude frozen, current wind constant). Forward integration
- * with the sim's own aero tables — an honest short-horizon projection
- * recomputed every frame ("est."), not a trajectory promise.
+ * Forward integration with the sim's own aero tables — an honest short-horizon
+ * projection recomputed every frame ("est."), not a trajectory promise.
+ * `hold` freezes attitude/wobble/V exactly as the jumper has them now;
+ * `band` flies the corridor line (ideal clean flight) for the ribbon guide.
  */
-export function predictLandingM(
+export function rolloutFlight(
   view: SimState,
   hill: HillDefinition,
   built: BuiltHill,
   profile: TuningProfile,
   wind: WindVelocity,
-): number | null {
+  style: RolloutStyle = { kind: 'hold' },
+): FlightPath | null {
   if (view.phase !== 'flight') return null;
   const env = hill.environment;
   const rho = airDensity(env.altitudeM, env.temperatureC) * profile.airDensityScale;
@@ -47,12 +59,28 @@ export function predictLandingM(
   const dt = 0.02;
   const xMax = built.poly.xs[built.poly.pointCount - 1]!;
   let prevGap = y - built.poly.atX(x).y;
+  const points: { x: number; y: number }[] = [{ x, y }];
+  const bandAt = (bx: number): number =>
+    st.bandStartCenterDeg +
+    (st.comfortCenterDeg - st.bandStartCenterDeg) *
+      clamp((bx - bandEdgeX) / Math.max(1e-6, bandFullX - bandEdgeX), 0, 1);
   for (let i = 0; i < 12 / dt; i++) {
     const vax = vx - windX;
     const vay = vy - windY;
     const va = Math.max(1e-3, Math.hypot(vax, vay));
-    const alpha = clamp(chord - Math.atan2(vay, vax), -15 * DEG_TO_RAD, 55 * DEG_TO_RAD);
-    const areas = aeroAreas(profile.aero, alpha, view.vOpen, view.wobble, {
+    let alpha: number;
+    let vOpen = view.vOpen;
+    let wobble = view.wobble;
+    if (style.kind === 'band') {
+      // Idealized corridor servo: the guide assumes a quiet, fully open style
+      // riding band center + offset — a racing line, not a forecast.
+      alpha = clamp((bandAt(x) + style.offsetDeg) * DEG_TO_RAD, -15 * DEG_TO_RAD, 55 * DEG_TO_RAD);
+      vOpen = 1;
+      wobble = 0;
+    } else {
+      alpha = clamp(chord - Math.atan2(vay, vax), -15 * DEG_TO_RAD, 55 * DEG_TO_RAD);
+    }
+    const areas = aeroAreas(profile.aero, alpha, vOpen, wobble, {
       liftLoss: profile.stability.liftLoss,
       dragGain: profile.stability.dragGain,
       liftScale: profile.liftScale,
@@ -63,10 +91,7 @@ export function predictLandingM(
       1 + profile.aero.groundEffectGain * Math.exp(-gapNow / profile.aero.groundEffectScaleHeightM);
     const q = 0.5 * rho * va * va;
     const alphaDeg = alpha / DEG_TO_RAD;
-    const bandCenter =
-      st.bandStartCenterDeg +
-      (st.comfortCenterDeg - st.bandStartCenterDeg) *
-        clamp((x - bandEdgeX) / Math.max(1e-6, bandFullX - bandEdgeX), 0, 1);
+    const bandCenter = bandAt(x);
     const excessHigh = Math.max(0, alphaDeg - (bandCenter + st.comfortHalfWidthDeg)) / 10;
     const excessLow = Math.max(0, bandCenter - st.comfortHalfWidthDeg - alphaDeg) / 10;
     const lift = q * areas.liftArea * groundMult * (1 - st.bandLiftLoss * excessLow);
@@ -77,17 +102,54 @@ export function predictLandingM(
     vy += (fy / mass) * dt;
     x += vx * dt;
     y += vy * dt;
-    if (x >= xMax) return null; // flew past the built profile
+    if (i % 5 === 0) points.push({ x, y });
+    if (x >= xMax) return { points, landingM: null };
     const surf = built.poly.atX(x);
     const gap = y - surf.y;
     if (gap <= 0 && prevGap > 0) {
       const f = prevGap / Math.max(1e-9, prevGap - gap);
       const s = built.poly.atX(x - vx * dt * (1 - f)).s;
-      return Math.max(0, s - built.poly.marks.tableEdgeS);
+      return { points, landingM: Math.max(0, s - built.poly.marks.tableEdgeS) };
     }
     prevGap = gap;
   }
-  return null;
+  return { points, landingM: null };
+}
+
+/** Landing distance under the current held style — the HUD projection. */
+export function predictLandingM(
+  view: SimState,
+  hill: HillDefinition,
+  built: BuiltHill,
+  profile: TuningProfile,
+  wind: WindVelocity,
+): number | null {
+  return rolloutFlight(view, hill, built, profile, wind, { kind: 'hold' })?.landingM ?? null;
+}
+
+/** The three corridor lines drawn as the in-world ribbon guide (M17). */
+export interface CorridorPaths {
+  /** Rider's line: band center + 3 (the measured sweet spot). */
+  center: FlightPath;
+  /** Bottom of the corridor flown (lift-side edge). */
+  low: FlightPath;
+  /** Top of the corridor flown (stall-side edge). */
+  high: FlightPath;
+}
+
+export function corridorPaths(
+  view: SimState,
+  hill: HillDefinition,
+  built: BuiltHill,
+  profile: TuningProfile,
+  wind: WindVelocity,
+): CorridorPaths | null {
+  const half = profile.stability.comfortHalfWidthDeg;
+  const center = rolloutFlight(view, hill, built, profile, wind, { kind: 'band', offsetDeg: 3 });
+  const low = rolloutFlight(view, hill, built, profile, wind, { kind: 'band', offsetDeg: -half });
+  const high = rolloutFlight(view, hill, built, profile, wind, { kind: 'band', offsetDeg: half });
+  if (!center || !low || !high) return null;
+  return { center, low, high };
 }
 
 /** Own jump facts needed for attribution (from simulation events). */

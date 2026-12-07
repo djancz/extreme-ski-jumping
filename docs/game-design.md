@@ -53,23 +53,28 @@ across an abyss. The tension is always the same: _master the flight, survive the
    it since M15: procedural atmosphere audio (ski rumble, speed wind, gate cue,
    impact + crowd) and camera juice, both driven by sim state, never driving it.
 
-## 3. Controls (v1 keyboard; gamepad/mouse later)
+## 3. Controls (keyboard + mouse flight, gamepad later)
 
-| Action                        | Keys                                                                   |
-| ----------------------------- | ---------------------------------------------------------------------- |
-| Inrun crouch (charge takeoff) | `W` / `↑` (hold)                                                       |
-| Takeoff                       | release of charge near table edge (timing window), or `Space` fallback |
-| Torso pitch / angle of attack | `A`/`D` or `←`/`→` (lean forward/back)                                 |
-| V-style opening               | `Shift` hold to open, release to close                                 |
-| Telemark preparation          | `F`                                                                    |
-| Sound on/off                  | `M`                                                                    |
-| Restart                       | `R` (anytime)                                                          |
-| Camera cycle                  | `C`                                                                    |
-| Debug overlay                 | `V` (dev builds)                                                       |
+| Action                        | Keyboard                                      |
+| ----------------------------- | --------------------------------------------- |
+| Inrun crouch (charge takeoff) | `Space` hold to charge, release near the gate |
+| Torso pitch (keyboard scheme) | `↑`/`↓` or `W`/`S` (bang-bang)                |
+| V-style opening               | `V` hold                                      |
+| Telemark stance               | `L` / `Enter`                                 |
+| Restart                       | `R` (anytime)                                 |
+| Camera cycle / set            | `C`, `1`–`6`                                  |
+| Debug overlay                 | `O`                                           |
+| Sound on/off                  | `M`                                           |
 
-Design intent: at most ~4 simultaneous interaction axes so the game is playable one-handed
-on keyboard, while mastery comes from _when_ and _how long_, not from APM. Control scheme
-will be re-sampled with alternatives (mouse-pitch scheme etc.) during Phase 1 playtests.
+Flight steering is selectable (`Fly` in the HUD, persisted): keyboard keys, **Mouse:
+follow** (pointer height = ski-attitude target; the jumper tracks it proportionally),
+or **Mouse: drag** (vertical pointer velocity = pitch rate). The mouse modes exist
+because keyboard bang-bang has no finesse channel for the rising style corridor
+(ADR-0012) — with the mouse the task reads as steering the skis inside the in-world
+ribbon, not matching a gauge needle.
+
+Design intent: at most ~4 simultaneous interaction axes so the game is playable
+one-handed, while mastery comes from _when_ and _how_ precisely, not from APM.
 
 ### Difficulty & assists
 
@@ -141,9 +146,10 @@ aero-efficiency loss moments — "why did this jump work?" is a first-class UI f
 - Feel: alpine sports broadcast, not a dashboard. Bright snow + deep night-blue, accent
   electric blue; condensed display type for distances (big numbers), generous whitespace,
   minimal chrome during flight.
-- HUD during flight: speed, estimated distance, wind arrow, α corridor gauge (needle,
-  rising band, stall-edge marker, wobble column), stability meter (fade-out for
-  immersion on higher difficulties).
+- HUD during flight: speed, estimated distance, wind arrow; steering feedback is the
+  **in-world corridor ribbon** (translucent band + racing line, M17) plus the α gauge
+  (needle, rising band, stall-edge marker, wobble column) in keyboard/overlay mode;
+  fade-out for immersion on higher difficulties.
 - Menus: main → mode → hill picker (the hill list is the progression ladder, visualized
   as an elevation of hill sizes).
 - Screens: main menu, mode select, hill select, settings (graphics quality tiers, audio,

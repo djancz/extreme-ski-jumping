@@ -17,6 +17,7 @@ interface Probe {
   vyMs: number;
   alphaDeg: number;
   bandDeg: number;
+  ribbonOn: boolean;
   speedMs: number;
   charge: number;
   timeS: number;
@@ -502,6 +503,70 @@ test.describe('playable prototype — full jump loop', () => {
     await expect(page.getByTestId('hud-keys')).toContainText('MUTED');
 
     await page.screenshot({ path: '/tmp/esj/m5-shots/16-attrib-ranked.png' });
+  });
+
+  test('mouse flight: pointer-follow rides the ribbon and the gauge steps back', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await waitForRun(page);
+    await page.getByTestId('hud-quality-select').selectOption('low');
+    await page.getByTestId('hud-control-select').selectOption('follow');
+
+    // Mirror of pointerForAlpha (apps/web/src/game/flight-control.ts, keep in sync):
+    const nyFor = (alpha: number) => Math.min(1, Math.max(0, (54 - alpha) / (54 - 12)));
+
+    await page.keyboard.press('r');
+    await waitForRun(page);
+    await page.keyboard.down('Space');
+    let queued = false;
+    let vHeld = false;
+    let tele = false;
+    let ribbonSeen = false;
+    let gaugeHiddenChecked = false;
+    let gaugeHidden = true;
+    const deadline = Date.now() + 120_000;
+    let last: Probe | undefined;
+    while (Date.now() < deadline) {
+      const p = await probe(page);
+      if (!p) break;
+      last = p;
+      if (p.phase === 'inrun') {
+        const gateS = p.tableEdgeS - p.idealLeadM;
+        if (!queued && (gateS - p.trackS) / p.speedMs < 1) {
+          await page.evaluate(
+            (x) => (window as unknown as EsjWindow).__esj?.queueTakeoffAt(x),
+            gateS,
+          );
+          queued = true;
+        }
+        if (queued && p.trackS >= gateS + 0.35) await page.keyboard.up('Space');
+      } else if (p.phase === 'flight') {
+        if (p.ribbonOn) ribbonSeen = true;
+        if (!gaugeHiddenChecked) {
+          gaugeHiddenChecked = true;
+          gaugeHidden = (await page.getByTestId('hud-alpha').count()) === 0;
+          await page.screenshot({ path: '/tmp/esj/m5-shots/20-ribbon-flight.png' });
+        }
+        await page.mouse.move(640, nyFor(p.bandDeg + 3) * 720);
+        if (!vHeld && (p.takeoffAgeS ?? 0) > 0.5) {
+          await page.keyboard.down('v');
+          vHeld = true;
+        }
+        if (!tele && p.gapM < 1.6 && p.vyMs < -2) {
+          await page.keyboard.press('l');
+          tele = true;
+        }
+      } else if (p.phase === 'stopped') break;
+      await page.waitForTimeout(80);
+    }
+    expect(last?.phase, 'jump did not finish').toBe('stopped');
+    // Pointer-follow flew far better than the keyboard pilot's line (M16 verdict:
+    // keyboard corridor tracking felt clumsy). Measured 84 m unloaded.
+    expect(last?.distanceM, 'mouse pilot flew an elite-range jump').toBeGreaterThan(60);
+    expect(ribbonSeen, 'corridor ribbon was drawn during flight').toBe(true);
+    expect(gaugeHidden, 'α gauge steps back for the ribbon in mouse modes').toBe(true);
   });
 
   test('profile switch relabels and changes physics honestly', async ({ page }) => {

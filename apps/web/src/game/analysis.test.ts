@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildHill, proto100 } from '@esj/hills';
 import { createSimulation, PROFILES, type SimState } from '@esj/sim';
-import { buildAttribution, predictLandingM, type WindVelocity } from './analysis.ts';
+import { buildAttribution, corridorPaths, predictLandingM, type WindVelocity } from './analysis.ts';
 
 /** Fly proto-100 with the minimal competent policy; capture state at `afterTakeoffS`. */
 function flyCapture(afterTakeoffS: number): {
@@ -103,5 +103,36 @@ describe('buildAttribution', () => {
       97.5,
     );
     expect(a.windM).toBeLessThan(0);
+  });
+});
+
+describe('corridor ribbon paths (M17)', () => {
+  it('draws forward corridor lines whose ride line reaches the landing zone', () => {
+    const { state, wind } = flyCapture(1.0);
+    const paths = corridorPaths(state, proto100, built, PROFILES.realistic, wind);
+    expect(paths).not.toBeNull();
+    const n = Math.min(
+      paths!.center.points.length,
+      paths!.low.points.length,
+      paths!.high.points.length,
+    );
+    expect(n).toBeGreaterThan(20);
+    for (let i = 1; i < paths!.center.points.length; i++)
+      expect(paths!.center.points[i]!.x).toBeGreaterThan(paths!.center.points[i - 1]!.x);
+    const center = paths!.center.landingM;
+    const low = paths!.low.landingM;
+    expect(center).not.toBeNull();
+    expect(center!).toBeGreaterThan(50);
+    expect(center!).toBeLessThan(110);
+    // riding the bottom of the corridor (below the rising band) must fall short
+    expect(low).not.toBeNull();
+    expect(center! - low!).toBeGreaterThan(2);
+    // the ribbon widens downstream as the corridor's bite separates the lines
+    const mid = n - 5;
+    expect(Math.abs(paths!.low.points[mid]!.y - paths!.high.points[mid]!.y)).toBeGreaterThan(1.5);
+    // stall-side riding stays within a hair of the ride line (the drag bite
+    // caps it) but the low side falls clearly short
+    expect(paths!.high.landingM).not.toBeNull();
+    expect(paths!.high.landingM!).toBeLessThanOrEqual(center! + 1);
   });
 });

@@ -37,6 +37,7 @@ export class GameScene {
   private hillGroup: THREE.Group | null = null;
   private windsock: Windsock | null = null;
   private targetMarker: THREE.LineSegments | null = null;
+  private ribbon: THREE.Group | null = null;
   private gate: THREE.Group | null = null;
   private gateS: number | null = null;
   private gateLeadM: number | null = null;
@@ -118,6 +119,7 @@ export class GameScene {
     }
     this.built = built;
     this.setTargetMarker(null); // old hill's ghost must not float over new terrain
+    this.clearCorridorRibbon();
     if (this.gateLeadM !== null) this.setTakeoffGate(this.gateLeadM); // rebuilt hill, same gate
     this.hillGroup = buildHillGroup(built);
     this.scene.add(this.hillGroup);
@@ -159,7 +161,69 @@ export class GameScene {
   resetVisual(): void {
     this.jumper.reset();
     this.overlay.clearTrail();
+    this.clearCorridorRibbon();
     this.windsock?.reset();
+  }
+
+  /**
+   * Corridor ribbon (M17): the style corridor made visible in the world — a
+   * translucent band between the lift-side and stall-side ride lines with a
+   * bright racing line through it, drawn where a quiet, fully open flight
+   * riding the corridor would carry. The mouse-steered corridor reads as
+   * "keep the skis inside the ribbon", not as instrument watching.
+   */
+  setCorridorRibbon(paths: {
+    center: { points: { x: number; y: number }[] };
+    low: { points: { x: number; y: number }[] };
+    high: { points: { x: number; y: number }[] };
+  }): void {
+    this.clearCorridorRibbon();
+    const { center, low, high } = paths;
+    if (center.points.length < 2) return;
+    const group = new THREE.Group();
+    const v = (p: { x: number; y: number }) => new THREE.Vector3(p.x, p.y, 0);
+    const line = (pts: { x: number; y: number }[], color: number, opacity: number) => {
+      const geo = new THREE.BufferGeometry().setFromPoints(pts.map(v));
+      const mat = new THREE.LineBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+      });
+      group.add(new THREE.Line(geo, mat));
+    };
+    line(low.points, 0x2fae66, 0.55);
+    line(high.points, 0x2fae66, 0.55);
+    line(center.points, 0x57e38f, 0.95);
+    // Translucent fill between the edges (quad strip, both camera sides).
+    const n = Math.min(low.points.length, high.points.length);
+    const pos: number[] = [];
+    for (let i = 0; i + 1 < n; i++) {
+      const a = low.points[i]!;
+      const b = low.points[i + 1]!;
+      const c = high.points[i + 1]!;
+      const d = high.points[i]!;
+      pos.push(a.x, a.y, 0, b.x, b.y, 0, c.x, c.y, 0, a.x, a.y, 0, c.x, c.y, 0, d.x, d.y, 0);
+    }
+    const fillGeo = new THREE.BufferGeometry();
+    fillGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: 0x35d07a,
+      transparent: true,
+      opacity: 0.1,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    group.add(new THREE.Mesh(fillGeo, fillMat));
+    this.ribbon = group;
+    this.scene.add(group);
+  }
+
+  clearCorridorRibbon(): void {
+    if (!this.ribbon) return;
+    this.scene.remove(this.ribbon);
+    disposeGroup(this.ribbon);
+    this.ribbon = null;
   }
 
   /**

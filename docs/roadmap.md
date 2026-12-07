@@ -184,16 +184,27 @@ human gates; arcade keeps 60°/s + a static forgiving band with no bite). Recali
 corridor ride removed the old wobble tax (+5 m on anchors) → dragScale 1.0→1.1 [cal→M16];
 gates green: 95.0 m proto / 227.4 m Vikersund telemark (f 3.77/7.97 s), ±100 ms ≈10 %
 symmetric, σ1.2 keyboard-human ≤2.3 % of K on four hills, bot ladder unchanged (in-band
-flight neutralizes α noise — bots needed no retune). Presentation: HUD α gauge (needle +
-rising band + stall-edge marker
-
-- wobble column, `hud-alpha`), live band-rise assertion in E2E, and `predictLandingM`
-  mirrors the corridor formula exactly. E2E pilot now tracks the corridor too, and
-`waitForRun` restarts a caught-too-late run so the scripted pilot always charges fully
-(9/9 E2E green, 106 unit tests).
-  Remaining Phase 2 scope: visual identity, difficulty-axes UI, stats/records
-  screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
-  currently [~]).
+flight neutralizes α noise — bots needed no retune). Presentation: HUD α gauge (needle,
+rising band, stall-edge marker, wobble column, `hud-alpha`), live band-rise assertion in
+E2E, and `predictLandingM` mirrors the corridor formula exactly. E2E pilot now tracks the
+corridor too, and `waitForRun` restarts a caught-too-late run so the scripted pilot always
+charges fully (9/9 E2E green, 106 unit tests).
+**M17 (2026-12-07):** ✅ Mouse flight control + in-world corridor ribbon (corridor tracking
+did not feel like piloting — keyboard bang-bang can't express analog trimming, and the
+side gauge made it instrument-flying). ADR-0012: pure `flight-control.ts` maps pointer →
+the sim's continuous pitch command — `follow` (pointer height = target attitude,
+proportional law), `drag` (pointer velocity = pitch rate, EMA + fast decay), keyboard
+unchanged and default (Fly selector, persisted). The corridor is now drawn **in the
+world**: `rolloutFlight` (extracted from `predictLandingM`, semantics byte-identical)
+flies three idealized corridor rides from the real takeoff state; the scene renders a
+translucent ribbon with a bright racing line, cleared at landing/restart/hill-switch. The
+α gauge steps back to keyboard/overlay mode; M15 audio stays the out-of-band alarm. Sim
+untouched → all calibration gates valid unchanged. Measured: pointer-follow lands 84.7 m
+proto (even at 8 fps SwiftShader; keyboard pilot 57 m), drag 65 m; E2E 10/10 incl.
+ribbon-visible + gauge-gated assertions, 113 unit tests.
+Remaining Phase 2 scope: visual identity, difficulty-axes UI, stats/records
+screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
+currently [~]).
 
 ## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
 

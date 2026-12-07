@@ -14,6 +14,8 @@ export interface EsjDebug {
   setHill(id: string): void;
   telemetryStream(): TelemetryStream;
   queueTakeoffAt(targetTrackS: number): void;
+  /** M17: switch flight steering ('keyboard' | 'follow' | 'drag'). */
+  setFlightControl(mode: string): void;
 }
 
 declare global {
