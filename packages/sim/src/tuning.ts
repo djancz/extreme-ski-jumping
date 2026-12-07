@@ -200,6 +200,9 @@ export const PROFILES: Record<'realistic' | 'arcade' | 'extreme', TuningProfile>
   extreme: EXTREME,
 };
 
+/** Selectable tuning profile ids (single source of truth for UI + configs). */
+export type ProfileId = keyof typeof PROFILES;
+
 /**
  * Deep copy of a profile (profiles are plain JSON data). Used instead of
  * `structuredClone` so `@esj/sim` stays free of environment-specific APIs

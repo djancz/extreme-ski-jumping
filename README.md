@@ -6,9 +6,10 @@ A modern, browser-based 3D ski jumping game combining research-grounded flight p
 competitive multiplayer and deliberately absurd extreme hills — from a 20-meter rookie
 training slope to a 5-kilometer leap into the abyss.
 
-> **Status: Phase 0 → 1.** Repository foundations and documentation are in place; the
-> playable physics prototype is under active development. See [docs/roadmap.md](docs/roadmap.md)
-> for current milestone status and acceptance criteria.
+> **Status: Phase 1 — playable prototype.** The jump loop (inrun → takeoff → flight →landing →
+> outrun) is playable in the browser with calibrated physics, three cameras, HUD and debug
+> overlay, verified by Playwright E2E. See [docs/roadmap.md](docs/roadmap.md) for milestone
+> status.
 
 ## Quick start
 
@@ -20,17 +21,23 @@ pnpm install
 pnpm dev                   # game client → http://localhost:5173
 ```
 
+**Controls:** `SPACE` hold on inrun = crouch/charge, release near the edge = takeoff ·
+`↑ ↓` ski-line pitch · `V` hold = V-style · `L` telemark · `R` restart · `C`/`1 2 3`
+camera · `O` debug vector overlay. Hill and physics profile (realistic/arcade/extreme)
+are selectable in the HUD.
+
 ## Everyday commands
 
-| Command                               | Purpose                                                         |
-| ------------------------------------- | --------------------------------------------------------------- |
-| `pnpm dev`                            | Run the game client (Vite dev server)                           |
-| `pnpm test`                           | Run all unit/simulation tests (Vitest)                          |
-| `pnpm typecheck`                      | TypeScript strict check across all packages                     |
-| `pnpm lint`                           | ESLint                                                          |
-| `pnpm format` / `pnpm format:check`   | Prettier                                                        |
-| `pnpm verify`                         | typecheck + lint + format check + tests (run before committing) |
-| `node packages/headless/src/cli.ts …` | Headless jump runs (see Milestone 3 deliverables)               |
+| Command                               | Purpose                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| `pnpm dev`                            | Run the game client (Vite dev server)                                    |
+| `pnpm test`                           | Run all unit/simulation tests (Vitest)                                   |
+| `pnpm test:e2e`                       | Playwright E2E in headless Chromium (`playwright install chromium` once) |
+| `pnpm typecheck`                      | TypeScript strict check across all packages                              |
+| `pnpm lint`                           | ESLint                                                                   |
+| `pnpm format` / `pnpm format:check`   | Prettier                                                                 |
+| `pnpm verify`                         | typecheck + lint + format check + tests (run before committing)          |
+| `node packages/headless/src/cli.ts …` | Headless jump runs (see Milestone 3 deliverables)                        |
 
 ## Repository layout
 

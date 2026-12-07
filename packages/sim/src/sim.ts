@@ -168,6 +168,15 @@ export class Simulation {
     return out;
   }
 
+  /**
+   * Deterministic read-only wind sample at the jumper's current position/time
+   * (HUD + debug overlay). Does not advance or perturb the simulation.
+   */
+  sampleWind(): { alongMs: number; verticalMs: number } {
+    const w = this.wind.at(this.x, this.timeS);
+    return { alongMs: -w.x, verticalMs: w.y };
+  }
+
   private stepOne(): void {
     const cmd = this.pendingCommands.get(this.tick);
     if (cmd) {

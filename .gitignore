@@ -26,3 +26,5 @@ coverage/
 *.log
 telemetry/
 replays/
+test-results/
+playwright-report/

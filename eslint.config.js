@@ -23,4 +23,9 @@ export default tseslint.config(
     files: ['packages/headless/**/*.ts', '**/*.config.ts', '**/*.config.js'],
     languageOptions: { globals: { ...globals.node } },
   },
+  {
+    // Playwright E2E: browser page objects + Node test context.
+    files: ['e2e/**/*.ts'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+  },
 );

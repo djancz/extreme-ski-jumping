@@ -1,0 +1,466 @@
+import { buildHill, getHill, HILL_CATALOG, type BuiltHill, type HillDefinition } from '@esj/hills';
+import {
+  createSimulation,
+  PROFILES,
+  tuningLabels,
+  type LandingOutcome,
+  type PhaseId,
+  type PlayerCommand,
+  type ProfileId,
+  type SimEvent,
+  type SimState,
+  type Simulation,
+  type TuningProfile,
+} from '@esj/sim';
+import {
+  TELEMETRY_CONTRACT_VERSION,
+  type TelemetryFrame,
+  type TelemetryStream,
+} from '@esj/headless';
+import { interpSimState } from './interp.ts';
+import { InputController } from './input.ts';
+import { CAMERA_MODES, type CameraMode, GameScene, type QualityTier } from '../scene/scene.ts';
+
+const TICK_HZ = 240;
+const SIM_DT = 1 / TICK_HZ;
+const TEL_EVERY = 8; // sim ticks per telemetry frame → 30 Hz overlay contract stream
+
+export type HudCue =
+  'roll-in' | 'crouch' | 'release' | 'flight' | 'telemark' | 'outrun' | 'crash' | 'finished';
+
+export interface HudSnapshot {
+  hillId: string;
+  hillName: string;
+  kM: number;
+  hsM: number;
+  profileId: ProfileId;
+  labels: string[];
+  phase: PhaseId;
+  speedKmh: number;
+  distanceM: number;
+  windAlongMs: number;
+  windVerticalMs: number;
+  alphaDeg: number;
+  wobble: number;
+  charge: number;
+  cue: HudCue;
+  timeS: number;
+  takeoffAgeS: number | null;
+  takeoff: { qualityPct: number; timeS: number } | null;
+  landing: { distanceM: number; outcome: LandingOutcome; crashed: boolean; timeS: number } | null;
+  fps: number;
+  cameraMode: CameraMode;
+  overlayOn: boolean;
+  quality: QualityTier;
+}
+
+export interface E2eProbe {
+  phase: PhaseId;
+  trackS: number;
+  tableEdgeS: number;
+  idealLeadM: number;
+  gapM: number;
+  vyMs: number;
+  alphaDeg: number;
+  speedMs: number;
+  charge: number;
+  timeS: number;
+  takeoffAgeS: number | null;
+  distanceM: number;
+  outcome: LandingOutcome | null;
+  crashed: boolean;
+  fps: number;
+}
+
+interface LandingEvent {
+  distanceM: number;
+  normalImpactMs: number;
+  outcome: LandingOutcome;
+  crashed: boolean;
+  timeS: number;
+}
+
+/**
+ * Game engine: fixed-timestep simulation stepping with interpolated
+ * presentation, keyboard input → PlayerCommand translation, telemetry
+ * recording (contract v1) and the HUD store. The simulation itself stays in
+ * @esj/sim — the engine only drives it and renders the states.
+ */
+export class GameEngine {
+  private readonly scene: GameScene;
+  private readonly input: InputController;
+  private readonly builtCache = new Map<string, BuiltHill>();
+  private readonly listeners = new Set<() => void>();
+
+  private hillId: string;
+  private profileId: ProfileId = 'realistic';
+  private jumpIndex = 0;
+  private sim: Simulation;
+  private prev: SimState;
+  private curr: SimState;
+  private acc = 0;
+  private raf = 0;
+  private lastFrameMs = 0;
+  private fps = 60;
+  private hudAccum = 0;
+  private snapshot: HudSnapshot;
+
+  private frames: TelemetryFrame[] = [];
+  private trailSent = 0;
+  private takeoffT: number | null = null;
+  private takeoff: HudSnapshot['takeoff'] = null;
+  private landing: LandingEvent | null = null;
+  private overlayOn = false;
+  private cameraMode: CameraMode = 'side';
+
+  constructor(mount: HTMLElement, hillId = 'proto-100') {
+    this.hillId = hillId;
+    this.scene = new GameScene(mount);
+    this.scene.setQuality(this.readQuality());
+    this.scene.setHill(this.built());
+    this.input = new InputController({
+      onRestart: () => this.restart(),
+      onCycleCamera: () => this.cycleCamera(),
+      onSetCamera: (i) => this.setCamera(i),
+      onToggleOverlay: () => this.toggleOverlay(),
+    });
+    this.input.attach();
+    this.sim = this.createSim();
+    this.curr = this.sim.getState();
+    this.prev = this.curr;
+    this.snapshot = this.buildSnapshot();
+  }
+
+  // ── lifecycle ─────────────────────────────────────────────────────────────
+
+  start(): void {
+    this.lastFrameMs = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
+    if (import.meta.env.DEV) {
+      window.__esj = {
+        sim: this.sim,
+        probe: () => this.probe(),
+        restart: () => this.restart(),
+        setProfile: (id: ProfileId) => this.setProfile(id),
+        setHill: (id: string) => this.setHill(id),
+        telemetryStream: () => this.telemetryStream(),
+        // E2E determinism aid: queue the takeoff press when the live sim state
+        // predicts crossing `targetTrackS`, through the production command
+        // pipeline. Software-rendered browsers cannot deliver keyboard events
+        // at the ≤ 8 ms precision the timing game demands, so the automated
+        // pilot schedules at tick resolution instead.
+        queueTakeoffAt: (targetTrackS: number) => {
+          const s = this.sim.getState();
+          if (s.phase !== 'inrun') return;
+          const ahead = ((targetTrackS - s.trackS) / Math.max(1, s.speed)) * TICK_HZ;
+          if (ahead > 0) {
+            this.sim.pushCommand(s.tick + Math.max(1, Math.round(ahead)), {
+              takeoff: true,
+              crouch: false,
+            });
+          }
+        },
+      };
+    }
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.raf);
+    this.input.detach();
+    this.scene.dispose();
+    delete window.__esj;
+  }
+
+  restart(): void {
+    this.jumpIndex++;
+    this.sim = this.createSim();
+    this.curr = this.sim.getState();
+    this.prev = this.curr;
+    this.acc = 0;
+    this.frames = [];
+    this.trailSent = 0;
+    this.takeoffT = null;
+    this.takeoff = null;
+    this.landing = null;
+    this.scene.resetVisual();
+    this.notify();
+  }
+
+  // ── selection ─────────────────────────────────────────────────────────────
+
+  setHill(id: string): void {
+    this.hillId = id;
+    this.scene.setHill(this.built());
+    this.restart();
+  }
+
+  setProfile(id: ProfileId): void {
+    this.profileId = id;
+    this.restart();
+  }
+
+  setQuality(tier: QualityTier): void {
+    this.scene.setQuality(tier);
+    try {
+      localStorage.setItem('esj-quality', tier);
+    } catch {
+      /* private mode etc. — not critical */
+    }
+    this.notify();
+  }
+
+  cycleCamera(): void {
+    const i = CAMERA_MODES.indexOf(this.cameraMode);
+    this.cameraMode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length]!;
+    this.notify();
+  }
+
+  setCamera(index: number): void {
+    const mode = CAMERA_MODES[index];
+    if (mode) {
+      this.cameraMode = mode;
+      this.notify();
+    }
+  }
+
+  toggleOverlay(): void {
+    this.overlayOn = !this.overlayOn;
+    this.notify();
+  }
+
+  listHills(): { id: string; name: string; hsM: number }[] {
+    return Object.values(HILL_CATALOG).map((h) => ({ id: h.id, name: h.name, hsM: h.hsM }));
+  }
+
+  // ── HUD store (useSyncExternalStore contract) ────────────────────────────
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = (): HudSnapshot => this.snapshot;
+
+  // ── telemetry (overlay contract v1) ──────────────────────────────────────
+
+  telemetryStream(): TelemetryStream {
+    return {
+      contractVersion: TELEMETRY_CONTRACT_VERSION,
+      hillId: this.hillId,
+      profileId: this.profileId,
+      dtS: TEL_EVERY / TICK_HZ,
+      distanceM: this.curr.distanceM,
+      outcome: this.landing?.outcome ?? '',
+      frames: this.frames,
+    };
+  }
+
+  // ── internals ─────────────────────────────────────────────────────────────
+
+  private hillDef(): HillDefinition {
+    return getHill(this.hillId);
+  }
+
+  private profile(): TuningProfile {
+    return PROFILES[this.profileId]!;
+  }
+
+  private built(): BuiltHill {
+    let b = this.builtCache.get(this.hillId);
+    if (!b) {
+      b = buildHill(this.hillDef());
+      this.builtCache.set(this.hillId, b);
+    }
+    return b;
+  }
+
+  private createSim(): Simulation {
+    return createSimulation({
+      hill: this.hillDef(),
+      profileId: this.profileId,
+      windSeed: 1000 + this.jumpIndex,
+      tickRateHz: TICK_HZ,
+    });
+  }
+
+  private readQuality(): QualityTier {
+    try {
+      const v = localStorage.getItem('esj-quality');
+      if (v === 'low' || v === 'medium' || v === 'high') return v;
+    } catch {
+      /* ignore */
+    }
+    return 'medium';
+  }
+
+  private pushIntent(): void {
+    const cmd: PlayerCommand = {};
+    let relevant = false;
+    const held = this.input.held;
+    if (this.curr.phase === 'inrun') {
+      cmd.crouch = held.crouchHeld;
+      if (this.input.queued.takeoff) {
+        cmd.takeoff = true;
+        cmd.crouch = false;
+      }
+      relevant = true;
+    } else if (this.curr.phase === 'flight') {
+      cmd.pitch = (held.pitchUp ? 1 : 0) + (held.pitchDown ? -1 : 0);
+      cmd.vOpen = held.vOpen ? 1 : 0;
+      if (this.input.queued.telemark) cmd.telemark = true;
+      relevant = true;
+    }
+    if (relevant) this.sim.pushCommand(this.sim.tick, cmd);
+    this.input.clearQueued();
+  }
+
+  private handleEvents(events: SimEvent[]): void {
+    for (const e of events) {
+      if (e.kind === 'takeoff') {
+        this.takeoffT = e.timeS;
+        this.takeoff = { qualityPct: Math.round(e.quality * 100), timeS: e.timeS };
+        this.notify();
+      } else if (e.kind === 'landing') {
+        this.landing = {
+          distanceM: e.distanceM,
+          normalImpactMs: e.normalImpactMs,
+          outcome: e.outcome,
+          crashed: e.outcome === 'fall' || e.outcome === 'crash',
+          timeS: e.timeS,
+        };
+        this.notify();
+      } else if (e.kind === 'finish') {
+        this.notify();
+      }
+    }
+  }
+
+  private recordFrame(): void {
+    if (this.frames.length >= 6000 || this.curr.phase === 'stopped') return;
+    const s = this.curr;
+    this.frames.push({
+      tS: s.timeS,
+      phase: s.phase,
+      x: s.x,
+      y: s.y,
+      vx: s.vx,
+      vy: s.vy,
+      speedMs: s.speed,
+      alphaDeg: (s.alphaRad * 180) / Math.PI,
+      pitchDeg: (s.chordRad * 180) / Math.PI,
+      vOpen: s.vOpen,
+      wobble: s.wobble,
+      gapM: s.heightAboveSurfaceM,
+    });
+  }
+
+  private cue(): HudCue {
+    const s = this.curr;
+    if (s.phase === 'inrun') {
+      const lead = this.profile().takeoff.idealLeadM;
+      const edgeS = this.built().poly.marks.tableEdgeS;
+      if (s.charge > 0.03) return s.trackS > edgeS - lead - 6 ? 'release' : 'crouch';
+      return 'roll-in';
+    }
+    if (s.phase === 'flight') {
+      return s.heightAboveSurfaceM < 2.6 && s.vy < 0 ? 'telemark' : 'flight';
+    }
+    if (s.phase === 'outrun') return s.crashed ? 'crash' : 'outrun';
+    return 'finished';
+  }
+
+  private buildSnapshot(): HudSnapshot {
+    const s = this.curr;
+    const def = this.hillDef();
+    const wind = this.sim.sampleWind();
+    return {
+      hillId: def.id,
+      hillName: def.name,
+      kM: def.kM,
+      hsM: def.hsM,
+      profileId: this.profileId,
+      labels: tuningLabels(this.profile(), def.physics ?? {}),
+      phase: s.phase,
+      speedKmh: s.phase === 'stopped' ? 0 : s.speed * 3.6,
+      distanceM: s.distanceM,
+      windAlongMs: wind.alongMs,
+      windVerticalMs: wind.verticalMs,
+      alphaDeg: (s.alphaRad * 180) / Math.PI,
+      wobble: s.wobble,
+      charge: s.charge,
+      cue: this.cue(),
+      timeS: s.timeS,
+      takeoffAgeS: this.takeoffT === null ? null : s.timeS - this.takeoffT,
+      takeoff: this.takeoff,
+      landing: this.landing,
+      fps: this.fps,
+      cameraMode: this.cameraMode,
+      overlayOn: this.overlayOn,
+      quality: this.scene.qualityTier,
+    };
+  }
+
+  private notify(): void {
+    this.snapshot = this.buildSnapshot();
+    for (const l of this.listeners) l();
+  }
+
+  probe(): E2eProbe {
+    const s = this.curr;
+    return {
+      phase: s.phase,
+      trackS: s.trackS,
+      tableEdgeS: this.built().poly.marks.tableEdgeS,
+      idealLeadM: this.profile().takeoff.idealLeadM,
+      gapM: s.heightAboveSurfaceM,
+      vyMs: s.vy,
+      alphaDeg: (s.alphaRad * 180) / Math.PI,
+      speedMs: s.speed,
+      charge: s.charge,
+      timeS: s.timeS,
+      takeoffAgeS: this.takeoffT === null ? null : s.timeS - this.takeoffT,
+      distanceM: s.distanceM,
+      outcome: this.landing?.outcome ?? null,
+      crashed: s.crashed,
+      fps: this.fps,
+    };
+  }
+
+  private frame = (now: number): void => {
+    const dt = Math.min((now - this.lastFrameMs) / 1000, 0.25);
+    this.lastFrameMs = now;
+    if (dt > 0) this.fps = this.fps * 0.92 + (1 / dt) * 0.08;
+
+    this.acc += dt;
+    let steps = 0;
+    while (this.acc >= SIM_DT && steps < 120) {
+      this.pushIntent();
+      this.prev = this.curr;
+      this.sim.step(1);
+      this.curr = this.sim.getState();
+      this.handleEvents(this.sim.drainEvents());
+      if (this.curr.tick % TEL_EVERY === 0) this.recordFrame();
+      this.acc -= SIM_DT;
+      steps++;
+      if (this.curr.phase === 'stopped') {
+        this.acc = 0;
+        break;
+      }
+    }
+    if (this.acc > 0.5) this.acc = 0.5; // after long stalls: don't replay time
+
+    const view = interpSimState(this.prev, this.curr, this.acc / SIM_DT);
+    this.scene.update(view, dt, this.cameraMode, this.overlayOn);
+    if (this.frames.length > this.trailSent) {
+      this.scene.extendTrail(this.frames, this.trailSent);
+      this.trailSent = this.frames.length;
+    }
+
+    this.hudAccum += dt;
+    if (this.hudAccum >= 0.12) {
+      this.hudAccum = 0;
+      this.notify();
+    }
+    this.raf = requestAnimationFrame(this.frame);
+  };
+}

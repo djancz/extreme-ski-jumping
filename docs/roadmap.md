@@ -54,7 +54,7 @@ contract v1). Done 2026-12-07: arcade ≥ 10 % longer at equal inputs (test), ev
 profile/hill/config deviation surfaces via `tuningLabels` ("not record-legal" for
 explicit switches — ADR-0007 honesty).
 
-### Milestone 5 — Playable prototype in browser `[ ]`
+### Milestone 5 — Playable prototype in browser `[x]`
 
 Three.js hill mesh from hill geometry, procedural jumper, sky/snow/lighting pass,
 keyboard controls (inrun/takeoff/pitch/V/telemark/restart/camera), fixed-timestep loop
@@ -62,6 +62,12 @@ with interpolation, 3 cameras (side/chase/cockpit), HUD (speed/distance/wind), d
 vector overlay, instant restart < 1 s.
 Acceptance: Playwright E2E completes a jump and reads a distance from the HUD; manual
 playtest session with tuning notes; ≥ 50 FPS on integrated-GPU profile at medium tier.
+
+Done 2026-12-07: full loop playable; 3 Playwright E2E tests green twice consecutively (HUD
+distance read-out, restart < 1 s, keyboard wiring, telemetry contract v1 overlay). **Open
+sub-gate:** the integrated-GPU FPS figure could not be measured here (no GPU; SwiftShader
+only, ~7–11 fps at 1280×720, software-bound) — re-verify on real hardware at the Phase-1
+exit gate.
 
 **Phase 1 exit gate: a playtest finds the jump loop fun enough to continue.**
 
@@ -110,3 +116,6 @@ recorded as ADRs or dated notes at the bottom of this file.
 ### Revision notes
 
 - 2026-12-07: v0.1 established with ADRs 0001–0009.
+- 2026-12-07: M5 delivered browser prototype; automated pilots are frame-pacing-bound
+  under software rendering — keyboard-timing asserts live in the headless suite, E2E
+  asserts wiring + HUD. Integrated-GPU FPS gate pending a hardware run.

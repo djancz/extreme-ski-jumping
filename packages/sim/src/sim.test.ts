@@ -113,3 +113,24 @@ describe('simulation smoke', () => {
     );
   });
 });
+
+describe('sampleWind (HUD accessor)', () => {
+  const cfg: SimConfig = { hill: proto100, windSeed: 3 };
+
+  it('is finite, deterministic and does not perturb the jump', () => {
+    const a = createSimulation(cfg);
+    const b = createSimulation(cfg);
+    for (let i = 0; i < 240 * 10; i++) {
+      const wa = a.sampleWind();
+      const wb = b.sampleWind();
+      expect(Number.isFinite(wa.alongMs) && Number.isFinite(wa.verticalMs)).toBe(true);
+      expect(wa.alongMs).toBeCloseTo(wb.alongMs, 12);
+      const sa = a.getState();
+      const sb = b.getState();
+      expect(sa.x).toBe(sb.x); // read-only: sampling changed nothing
+      a.step(1);
+      b.step(1);
+      if (a.getState().phase === 'stopped') break;
+    }
+  });
+});
