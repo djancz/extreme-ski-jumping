@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { proto100 } from '@esj/hills';
-import { BOTS, buildMeet, playerRank } from './meet.ts';
+import { BOTS, buildMeet, compPlayerRank, compStandings, playerRank } from './meet.ts';
 
 describe('bot meet', () => {
   it('five fictional competitors, deterministic for the same jump index', () => {
@@ -54,5 +54,26 @@ describe('bot meet', () => {
     expect(playerRank(bots, 300)).toBe(1);
     expect(playerRank(bots, 100)).toBe(6);
     expect(playerRank(bots, null)).toBeNull();
+  });
+
+  it('2-round standings sum the jumped rounds and rank live', () => {
+    const standings = compStandings([
+      { name: 'A', country: '', isPlayer: false, dist: [100, 100], pts: [220, 210] },
+      { name: 'B', country: '', isPlayer: false, dist: [95, null], pts: [200, null] },
+      { name: 'YOU', country: '', isPlayer: true, dist: [98, null], pts: [215, null] },
+    ]);
+    expect(standings.map((s) => s.row.name)).toEqual(['A', 'YOU', 'B']);
+    expect(standings[0]!.total).toBe(430);
+    expect(
+      compPlayerRank([
+        { name: 'YOU', country: '', isPlayer: true, dist: [90, 90], pts: [180, 180] },
+      ]),
+    ).toBe(1);
+    // provisional totals while round 2 is still being jumped
+    const live = compStandings([
+      { name: 'A', country: '', isPlayer: false, dist: [100, 100], pts: [220, 210] },
+      { name: 'YOU', country: '', isPlayer: true, dist: [98, null], pts: [215, null] },
+    ]);
+    expect(live.map((s) => s.row.name)).toEqual(['A', 'YOU']); // A's 430 > player's 215
   });
 });

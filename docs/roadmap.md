@@ -123,8 +123,14 @@ are not re-records).
 (NOR/FIN/CZE/AUT/FRA) jump the same hill+profile via the deterministic headless
 runner on the measured keyboard-human skill ladder (σ 0.4–2.6 m), each facing their
 own seeded wind with ruleset compensation doing its job. Live standing during
-flight, player rank (`P4/6`) on landing. One round per hill for now; the 2-round
-format + difficulty-axes UI come with the competition-mode milestone.
+flight, player rank (`P4/6`) on landing.
+**M10 (2026-12-07):** ✅ 2-round competition — rivals jump both rounds (their
+results freeze per round), totals decide, HUD reads `r1 + r2 = total` with a
+FINAL board; R advances rounds / restarts rounds / opens a new competition.
+**Phase-2 exit condition "2-round competition vs 5 bots playable end-to-end":
+met** — E2E test 3 covers the whole arc in the live browser (R→round 2→FINAL→R→
+fresh). Remaining Phase 2 scope: ≥10 real hills (research pass), visual identity,
+cameras, Training mode, difficulty-axes UI, stats/records screens.
 
 ## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
 

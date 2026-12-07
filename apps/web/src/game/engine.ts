@@ -22,7 +22,14 @@ import { computeJumpScore, type JumpScore } from '@esj/scoring';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, predictLandingM, type Attribution } from './analysis.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
-import { buildMeet, playerRank, type MeetResult } from './meet.ts';
+import {
+  compPlayerRank,
+  compStandings,
+  jumpRound,
+  meetEntries,
+  newMeetState,
+  type MeetState,
+} from './meet.ts';
 import { InputController } from './input.ts';
 import { CAMERA_MODES, type CameraMode, GameScene, type QualityTier } from '../scene/scene.ts';
 
@@ -65,11 +72,25 @@ export interface HudSnapshot {
   pb: JumpRecordEntry | null;
   /** The last jump beat that personal best. */
   newRecord: boolean;
-  /** 5-bot competition round (deterministic headless opponents). */
-  meetMode: boolean;
-  meet: { name: string; country: string; distanceM: number; points: number }[];
+  /** 5-bot competition: quick one-round meet or 2-round competition. */
+  meeting: boolean;
+  /** Current round (1-based); 0 outside meets. */
+  meetRound: number;
+  meetRounds: number;
+  /** The decided final of a multi-round competition. */
+  meetFinal: boolean;
+  meet: {
+    name: string;
+    country: string;
+    dist: (number | null)[];
+    pts: (number | null)[];
+    total: number;
+    isPlayer: boolean;
+  }[];
   /** Player rank among the field once scored (1-based); null while jumping. */
   rank: number | null;
+  /** What pressing R does right now, in the athlete's words. */
+  retryHint: string;
   fps: number;
   cameraMode: CameraMode;
   overlayOn: boolean;
@@ -137,8 +158,8 @@ export class GameEngine {
   private records = createRecordStore();
   private pbEntry: JumpRecordEntry | null = null;
   private newRecord = false;
-  private mode: 'quick' | 'meet' = 'quick';
-  private meet: MeetResult[] = [];
+  private mode: 'quick' | 'meet' | 'comp' = 'quick';
+  private comp: MeetState | null = null;
   private flightWindSum = 0;
   private flightWindTicks = 0;
   private takeoffExitV = 25;
@@ -209,6 +230,7 @@ export class GameEngine {
   }
 
   restart(): void {
+    const roundDone = this.score !== null;
     this.jumpIndex++;
     this.sim = this.createSim();
     this.curr = this.sim.getState();
@@ -223,8 +245,7 @@ export class GameEngine {
     this.score = null;
     this.newRecord = false;
     this.refreshPb();
-    this.meet =
-      this.mode === 'meet' ? buildMeet(this.hillDef(), this.profileId, this.jumpIndex) : [];
+    this.updateComp(roundDone);
     this.flightWindSum = 0;
     this.flightWindTicks = 0;
     this.predSmoothed = null;
@@ -247,9 +268,46 @@ export class GameEngine {
     this.restart();
   }
 
-  setMode(mode: 'quick' | 'meet'): void {
+  setMode(mode: 'quick' | 'meet' | 'comp'): void {
     this.mode = mode;
     this.restart();
+  }
+
+  /**
+   * Meet/competition round machine. Rivals jump before the player (their
+   * results freeze); pressing R after a finished round advances the round —
+   * pressing R mid-round retries it against the same rivals. A decided final
+   * resets the whole competition. Rival fields are deterministic per
+   * hill+profile+jumpIndex+round.
+   */
+  private updateComp(roundDone: boolean): void {
+    if (this.mode === 'quick') {
+      this.comp = null;
+      return;
+    }
+    const rounds = this.mode === 'comp' ? 2 : 1;
+    const hill = this.hillDef();
+    const cur = this.comp;
+    if (cur && cur.rounds === rounds) {
+      const jumped = cur.playerPts[cur.roundIdx] !== null;
+      if (!roundDone && !jumped) return; // retry the current round, rivals stand
+      if (roundDone && jumped && cur.roundIdx + 1 < rounds) {
+        cur.roundIdx += 1;
+        cur.fields[cur.roundIdx] = jumpRound(hill, this.profileId, this.jumpIndex, cur.roundIdx);
+        return;
+      }
+    }
+    this.comp = newMeetState(rounds);
+    this.comp.fields[0] = jumpRound(hill, this.profileId, this.jumpIndex, 0);
+  }
+
+  /** What pressing R does right now. */
+  private retryHint(): string {
+    const c = this.comp;
+    if (!c || this.score === null) return 'Press R to jump again';
+    if (c.rounds > 1 && c.roundIdx === c.rounds - 1) return 'R starts a new competition';
+    if (c.rounds > 1) return `Round ${c.roundIdx + 1} done — R starts round ${c.roundIdx + 2}`;
+    return 'R — rivals jump again';
   }
 
   setQuality(tier: QualityTier): void {
@@ -424,6 +482,11 @@ export class GameEngine {
     this.newRecord = isRecord(this.records.load(), entry);
     this.records.add(entry);
     this.pbEntry = bestFor(this.records.load(), def.id, this.profileId);
+    if (this.comp && this.comp.fields[this.comp.roundIdx]) {
+      const r = this.comp.roundIdx;
+      this.comp.playerPts[r] = this.score.totalPoints;
+      this.comp.playerDist[r] = e.distanceM;
+    }
   }
 
   private refreshPb(): void {
@@ -533,14 +596,26 @@ export class GameEngine {
       score: this.score,
       pb: this.pbEntry,
       newRecord: this.newRecord,
-      meetMode: this.mode === 'meet',
-      meet: this.meet.map((b) => ({
-        name: b.name,
-        country: b.country,
-        distanceM: b.distanceM,
-        points: b.points,
-      })),
-      rank: this.meet.length > 0 ? playerRank(this.meet, this.score?.totalPoints ?? null) : null,
+      meeting: this.comp !== null,
+      meetRound: this.comp ? this.comp.roundIdx + 1 : 0,
+      meetRounds: this.comp ? this.comp.rounds : 1,
+      meetFinal:
+        this.comp !== null &&
+        this.comp.rounds > 1 &&
+        this.comp.roundIdx === this.comp.rounds - 1 &&
+        this.score !== null,
+      meet: this.comp
+        ? compStandings(meetEntries(this.comp)).map((s) => ({
+            name: s.row.name,
+            country: s.row.country,
+            dist: s.row.dist,
+            pts: s.row.pts,
+            total: s.total,
+            isPlayer: s.row.isPlayer,
+          }))
+        : [],
+      rank: this.comp && this.score !== null ? compPlayerRank(meetEntries(this.comp)) : null,
+      retryHint: this.retryHint(),
       fps: this.fps,
       cameraMode: this.cameraMode,
       overlayOn: this.overlayOn,

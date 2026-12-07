@@ -242,6 +242,40 @@ test.describe('playable prototype — full jump loop', () => {
     await page.screenshot({ path: '/tmp/esj/m5-shots/04-meet.png' });
   });
 
+  test('2-round competition: rivals jump both rounds, totals decide', async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.goto('/');
+    await waitForRun(page);
+    await page.getByTestId('hud-mode-select').selectOption('comp');
+    await waitForRun(page);
+
+    // Round 1 field is already jumped and on the board.
+    const meet = page.getByTestId('hud-meet');
+    await expect(meet).toBeVisible();
+    await expect(meet).toContainText('Round 1/2');
+
+    await flyJump(page, { shots: false });
+    await expect(page.getByTestId('hud-rank')).toHaveText(/P[1-6]\/6/);
+    await expect(page.getByTestId('hud-retry')).toContainText('R starts round 2');
+
+    // Round 2: rivals jump immediately, player follows; totals add up.
+    await page.keyboard.press('r');
+    await waitForRun(page);
+    await expect(meet).toContainText('Round 2/2');
+    await flyJump(page, { shots: false });
+
+    await expect(meet).toContainText('FINAL — competition result');
+    await expect(page.getByTestId('hud-retry')).toContainText('new competition');
+    const meetText = await meet.innerText();
+    expect(meetText).toContain('='); // "r1 + r2 = total" rows
+    await page.screenshot({ path: '/tmp/esj/m5-shots/05-comp-final.png' });
+
+    // R after the final opens a fresh competition.
+    await page.keyboard.press('r');
+    await waitForRun(page);
+    await expect(meet).toContainText('Round 1/2');
+  });
+
   test('profile switch relabels and changes physics honestly', async ({ page }) => {
     await page.goto('/');
     await waitForRun(page);

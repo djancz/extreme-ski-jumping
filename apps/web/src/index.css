@@ -306,6 +306,12 @@ body {
   color: var(--esj-warn);
   font-weight: 700;
 }
+.meet.me-2r {
+  width: 290px;
+}
+.meet.me-2r p {
+  grid-template-columns: 18px 1fr auto 116px;
+}
 .rank {
   margin-top: 6px;
   font-size: 22px;

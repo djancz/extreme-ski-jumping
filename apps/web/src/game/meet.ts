@@ -125,3 +125,88 @@ export function playerRank(bots: MeetResult[], playerPoints: number | null): num
   if (playerPoints === null) return null;
   return bots.filter((b) => b.points > playerPoints).length + 1;
 }
+
+// ── 2-round competition (Phase 2 exit structure) ────────────────────────────
+
+export interface CompEntry {
+  name: string;
+  country: string;
+  isPlayer: boolean;
+  /** Per-round measured distance; null = not jumped yet. */
+  dist: (number | null)[];
+  /** Per-round points; null = not jumped yet. */
+  pts: (number | null)[];
+}
+
+export interface CompStanding {
+  row: CompEntry;
+  total: number; // sum of jumped rounds (unjumped = 0, provisional)
+  rank: number; // 1-based position in the displayed standings
+}
+
+/** Total-point standings, real-world style: rounds add up, leader on top. */
+export function compStandings(entries: CompEntry[]): CompStanding[] {
+  const totals = entries.map((row) => ({
+    row,
+    total: row.pts.reduce<number>((acc, p) => acc + (p ?? 0), 0),
+  }));
+  totals.sort((a, b) => b.total - a.total);
+  return totals.map((t, i) => ({ ...t, rank: i + 1 }));
+}
+
+export function compPlayerRank(entries: CompEntry[]): number | null {
+  return compStandings(entries).find((s) => s.row.isPlayer)?.rank ?? null;
+}
+
+/** Live multi-round competition state (1 round = quick meet, 2 = competition). */
+export interface MeetState {
+  rounds: number;
+  roundIdx: number; // current round, 0-based
+  /** fields[r] = bot results of round r (only for jumped/started rounds). */
+  fields: (MeetResult[] | undefined)[];
+  playerPts: (number | null)[];
+  playerDist: (number | null)[];
+}
+
+export function newMeetState(rounds: number): MeetState {
+  return {
+    rounds,
+    roundIdx: 0,
+    fields: [],
+    playerPts: Array<number | null>(rounds).fill(null),
+    playerDist: Array<number | null>(rounds).fill(null),
+  };
+}
+
+/** Deterministic field for one round: same hill/profile/jumpIndex → same rivals. */
+export function jumpRound(
+  hill: HillDefinition,
+  profileId: 'realistic' | 'arcade' | 'extreme',
+  jumpIndex: number,
+  roundIdx: number,
+): MeetResult[] {
+  return buildMeet(hill, profileId, jumpIndex + roundIdx * 991);
+}
+
+/** All competitors with per-round results (null = round not jumped yet). */
+export function meetEntries(s: MeetState): CompEntry[] {
+  const rows: CompEntry[] = BOTS.map((b, i) => ({
+    name: b.name,
+    country: b.country,
+    isPlayer: false,
+    dist: Array.from({ length: s.rounds }, (_, r) => s.fields[r]?.[i]?.distanceM ?? null) as (
+      number | null
+    )[],
+    pts: Array.from({ length: s.rounds }, (_, r) => s.fields[r]?.[i]?.points ?? null) as (
+      number | null
+    )[],
+  }));
+  rows.push({
+    name: 'YOU',
+    country: '',
+    isPlayer: true,
+    dist: s.playerDist.map((d, r) => (s.fields[r] ? d : null)),
+    pts: s.playerPts.map((p, r) => (s.fields[r] ? p : null)),
+  });
+  return rows;
+}
