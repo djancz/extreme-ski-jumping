@@ -129,8 +129,18 @@ results freeze per round), totals decide, HUD reads `r1 + r2 = total` with a
 FINAL board; R advances rounds / restarts rounds / opens a new competition.
 **Phase-2 exit condition "2-round competition vs 5 bots playable end-to-end":
 met** — E2E test 3 covers the whole arc in the live browser (R→round 2→FINAL→R→
-fresh). Remaining Phase 2 scope: ≥10 real hills (research pass), visual identity,
-cameras, Training mode, difficulty-axes UI, stats/records screens.
+fresh).
+**M11 (2026-12-07):** ✅ real-hill research pass — ten verified World Cup hills
+implemented (Innsbruck, Lahti, Oslo, Oberstdorf, Sapporo, Zakopane, Garmisch,
+Bischofshofen, Willingen, Kulm, Planica joins existing Vikersund = **11 real hills**):
+HS/K verified per-hill against FIS 2025-26 calendar references + national-wiki hill
+infoboxes (found and fixed four wrong v0.1 values: Willingen K130 not K145, Zakopane
+K125, Sapporo Ōkurayama HS137/K123, Lahti K116); geometry from the documented design
+rules [~], each hill headless-validated (exit-speed band + σ1.2-human median within
+±3 % of K, zero jump-outs/crashes); venue wind regimes seeded [~]. Catalog doc rebuilt
+(docs/hills/hill-catalog.md v0.2). Remaining Phase 2 scope: visual identity, cameras,
+Training mode, difficulty-axes UI, stats/records screens, per-hill wind-factor sheets
+from FIS jury PDFs (interpolations currently [~]).
 
 ## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
 

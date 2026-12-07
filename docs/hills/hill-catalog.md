@@ -1,37 +1,62 @@
 # Hill Catalog
 
-Version 0.1 · Data source of truth for `@esj/hills`
+Version 0.2 (2026-12-07 Phase-2 research pass) · Data source of truth for `@esj/hills`
 
 **Provenance legend:** **[V]** verified from published competition results/official
 specifications · **[~]** approximated from standard hill-design rules or typical values ·
-to be refined per-hill during Phase 2 research passes. HS = hill size, K = construction
-point (both in meters, measured along landing curve from table edge).
+**[s]** seed (game calibration). HS = hill size, K = construction point (both in meters,
+measured along landing curve from table edge).
 
-## Real-world hills (planned catalog — Phase 2)
+## Implemented real-world hills
 
-| Hill                          | Location                    | Category   |   HS |     K | Provenance                    |
-| ----------------------------- | --------------------------- | ---------- | ---: | ----: | ----------------------------- |
-| Letalnica                     | Planica, SLO                | Ski flying |  240 |   200 | [V]                           |
-| Vikersundbakken               | Vikersund, NOR              | Ski flying |  240 |   200 | [V]                           |
-| Heini-Klopfer-Schanze         | Oberstdorf, GER             | Ski flying |  235 |   200 | [V]                           |
-| Kulm                          | Bad Mitterndorf, AUT        | Ski flying |  235 |   200 | [V]                           |
-| Čerťák (mamut)                | Harrachov, CZE              | Ski flying |  210 |   185 | [V]                           |
-| Mühlenkopf                    | Willingen, GER              | Large      |  147 |   145 | [V]                           |
-| Große Olympiaschanze          | Garmisch-Partenkirchen, GER | Large      |  142 |   125 | [V]                           |
-| Paul-Außerleitner-Schanze     | Bischofshofen, AUT          | Large      |  142 |   125 | [V]                           |
-| Wielka Krokiew                | Zakopane, POL               | Large      |  140 |   120 | [V]                           |
-| Lysgårdsbakkene               | Lillehammer, NOR            | Large      |  140 |   120 | [V]                           |
-| Ōyama                         | Sapporo, JPN                | Large      |  137 |   132 | [V]                           |
-| Schattenberg                  | Oberstdorf, GER             | Large      |  137 |   125 | [~]                           |
-| Holmenkollbakken              | Oslo, NOR                   | Large      |  134 |   120 | [V]                           |
-| Salpausselkä                  | Lahti, FIN                  | Large      |  130 |   120 | [V]                           |
-| Bergisel                      | Innsbruck, AUT              | Normal     |  128 |   120 | [V]                           |
-| Local training hill (proto)   | —                           | Normal     |  100 | 90–95 | [~] calibration prototype     |
-| Normal hills at flying venues | Planica/Vikersund/Harrachov | Normal     | ~106 |   ~95 | [~] per-venue research needed |
+Research pass 2026-12-07. HS/K sources: FIS 2025-26 World Cup calendar competition
+references (per-event FIS result PDFs), national-Wikipedia hill infoboxes (de/pl/en),
+Four Hills venue specifications. Geometry/altitude/wind are design-rule reconstructions
+**[~]** (see rules below), each validated headless: σ1.2 keyboard-human median lands
+within ±3 % of K with ≥96 % clean landings, and the ideal pilot exits in the category
+speed band (normal 24–25.5, large 25.5–27.5, flying 27.5–29.5 m/s).
 
-Elevation, inrun geometry details (angle/length/transition radius), outrun lengths and
-visual landmarks are per-hill research tasks in Phase 2 — recorded here with provenance
-before implementation.
+| Hill                            | Location                    | Category   |  HS |   K | HS/K prov. | Venue notes                                                        |
+| ------------------------------- | --------------------------- | ---------- | --: | --: | ---------- | ------------------------------------------------------------------ |
+| Letalnica bratov Gorišek        | Planica, SLO                | Ski flying | 240 | 200 | [V]        | calmer valley air [~]                                              |
+| Vikersundbakken                 | Vikersund, NOR              | Ski flying | 240 | 200 | [V]        | profile calibrated 2026-12-07: elite lands 239.4 m                 |
+| Kulm (Tauplitz)                 | Bad Mitterndorf, AUT        | Ski flying | 235 | 200 | [V]        | exposed, gusty [~]; K200/HS235 since 2014 renovation               |
+| Mühlenkopfschanze               | Willingen, GER              | Large      | 147 | 130 | [V]        | largest Großschanze; wind-factor sheet anchor 11.70 [V]; gusty [~] |
+| Große Olympiaschanze            | Garmisch-Partenkirchen, GER | Large      | 142 | 125 | [V]        | Neujahrsspringen                                                   |
+| Paul-Ausserleitner-Schanze      | Bischofshofen, AUT          | Large      | 142 | 125 | [V]        | Four Hills final                                                   |
+| Wielka Krokiew                  | Zakopane, POL               | Large      | 140 | 125 | [V]        | natural hill, no tower; site ~1050 m → thin air [V]                |
+| Schattenbergschanze             | Oberstdorf, GER             | Large      | 137 | 120 | [V]/[~]    | K120 per current infobox (some tournee pages say K125)             |
+| Ōkurayama                       | Sapporo, JPN                | Large      | 137 | 123 | [V]/[~]    | cold (−8 °C [~]) settled air; K123 [~] (two configs published)     |
+| Holmenkollbakken                | Oslo, NOR                   | Large      | 134 | 120 | [V]        | coastal fjord breezes [~]                                          |
+| Salpausselkä                    | Lahti, FIN                  | Large      | 130 | 116 | [V]        | dense cold air [~]                                                 |
+| Bergiselschanze                 | Innsbruck, AUT              | Large      | 128 | 120 | [V]        | Inn-valley tailwind gusts [~]                                      |
+| Local Training Hill (proto-100) | —                           | Normal     | 100 |  90 | [s]        | calibration prototype (docs/physics.md §7 anchors)                 |
+| Rookie Valley                   | —                           | Training   |  20 |  18 | [s]        | first-jump teaching hill                                           |
+
+Corrections found during this pass (old v0.1 table was wrong): **Willingen is K130, not
+K145**; **Zakopane is K125, not K120**; Sapporo's large hill is **Ōkurayama HS137**
+(Ōyama is the old 70 m hill); **Lahti K116**, not K120. These matter: distance points and
+wind compensation both key off K.
+
+### Wind compensation factors
+
+`@esj/scoring` applies published sheet factors where verified (Willingen HS147 → 11.70,
+K120-class sheets → 11.70, K125 → 10.80, normal hills 8.00 [V]) and interpolates [~] in
+between; values beyond K130 are capped, not invented. Per-event jury sheets for the other
+hills are downloadable FIS PDFs — replacing the remaining interpolations is a tracked
+follow-up (roadmap Phase 2).
+
+## Still planned (research done, implementation deferred)
+
+| Hill                   | Location         | Category   |      HS |      K | Note                                         |
+| ---------------------- | ---------------- | ---------- | ------: | -----: | -------------------------------------------- |
+| Lysgårdsbakken         | Lillehammer, NOR | Large      |     140 |    123 | HS/K verified; awaiting visual identity pass |
+| Gross-Titlis-Schanze   | Engelberg, SUI   | Large      |     140 |    125 | HS verified (FIS calendar)                   |
+| Malinka                | Wisła, POL       | Large      |     134 |    120 | HS verified (FIS calendar)                   |
+| Heini-Klopfer-Schanze  | Oberstdorf, GER  | Ski flying |     235 |    200 |                                              |
+| Čerťák (mamut)         | Harrachov, CZE   | Ski flying |     210 |    185 |                                              |
+| Ruka                   | Kuusamo, FIN     | Large      |     142 |    120 | wind-factor sheet anchor [V]                 |
+| Normal hills at venues | various          | Normal     | ~94–106 | ~90–95 | per-venue research needed                    |
 
 ## Fictional / extreme hills (designed for the game)
 
@@ -54,23 +79,25 @@ why these behave as terrain-limited glides rather than ballistic missiles.
 Where official profile geometry is unpublished (nearly always), profiles are reconstructed
 with documented rules — all **[~]**, each stored in the hill definition with provenance:
 
-- Inrun inclination 24–26° modern / up to 35–38° older hills; length scaled to category.
+- Inrun inclination 25° (K90) → 28° (K200) interpolated by K; length tuned per hill so the
+  ideal pilot's exit speed lands in the category band (normal 24–25.5, large 25.5–27.5,
+  flying 27.5–29.5 m/s). Friction μ 0.05 (large/normal) / 0.042 (flying) [s].
 - Transition arc radius ≈ 0.73·K (consistent with K100 ≈ 68–75 m, K120 ≈ 92 m).
 - Takeoff table 9.7–11° (FIS ICR constraint [V]); table length ~6–7 m.
-- Landing profile: parabola anchored at table edge, curvature chosen so the slope passes
-  the target landing angle at the K-point distance; outrun flattens from the HS region.
-  **Revised 2026-12-07:** the prototype hills are authored flatter (24.5°/30° at K) than
-  the originally assumed ~31–35.5°, because the _verified_ anchor is elite landing
-  distance vs HS (world-class lands HS ± ~10 m) — the calibrated flight model lands
-  elite jumps at HS−3.6/HS−0.3 on the flatter shape and overshoots (+7.9 %) on the
-  steeper reconstruction. Published slope angles are profile reconstructions [~]
-  anyway; Phase 2's real-hill research pass replaces parametric shapes with measured
-  profiles and re-derives this rule from data.
+- Landing profile: parabola anchored at table edge, breakover 28°(K90)→36°(K200), slope
+  passing the target landing angle at the K-point — starting from 24.5°(K90)→30°(K200)
+  and tuned ±2° per hill until the σ1.2 keyboard-human median lands within ±3 % of K
+  (2026-12-07 validation of the ten new real hills: all converged within +0.5…+2.2° of
+  the rule). The **verified anchor** this fits is elite landing distance vs HS
+  (world-class lands HS ± ~10 m).
 - K-point and HS are honored as _given values_ [V] — profile is fitted to pass through
   them, not the other way around.
+- Venue wind regimes (base headwind, crosswind, gustiness) are typical-value seeds [~];
+  per-jump conditions are randomized from them, and the ruleset compensates per sheet.
 
-## Implementation set (Milestones 2–3)
+## Implementation status
 
-For prototype/calibration we implement four representatives first: local training hill
-HS100 [~], Rookie Valley HS20, a Vikersund-style HS240 [~ profile, V sizes], and a
-synthetic HS5000 stress-test hill (fuzzing/tunneling coverage).
+Implemented: proto-100, Rookie Valley, Vikersund HS240, the ten verified World Cup hills
+above (2026-12-07), and a synthetic HS5000 stress-test hill (fuzzing/tunneling coverage).
+Every catalog hill is built, validated, and human-band-tested by
+`packages/hills/src/build.test.ts` iterating `HILL_CATALOG`.

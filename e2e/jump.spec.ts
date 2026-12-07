@@ -276,6 +276,18 @@ test.describe('playable prototype — full jump loop', () => {
     await expect(meet).toContainText('Round 1/2');
   });
 
+  test('real World Cup hill is playable: switch to Willingen HS147 and fly', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await waitForRun(page);
+    await page.getByTestId('hud-hill-select').selectOption('willingen-147');
+    await waitForRun(page);
+
+    await flyJump(page, { shots: false });
+    expect(await page.getByTestId('hud-distance').innerText()).toMatch(/\d+/);
+    await page.screenshot({ path: '/tmp/esj/m5-shots/06-willingen.png' });
+  });
+
   test('profile switch relabels and changes physics honestly', async ({ page }) => {
     await page.goto('/');
     await waitForRun(page);
