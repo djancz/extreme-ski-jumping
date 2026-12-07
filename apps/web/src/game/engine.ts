@@ -19,6 +19,7 @@ import {
   type TelemetryStream,
 } from '@esj/headless';
 import { computeJumpScore, type JumpScore } from '@esj/scoring';
+import { GameAudio } from './audio.ts';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, predictLandingM, type Attribution } from './analysis.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
@@ -105,6 +106,8 @@ export interface HudSnapshot {
   retryHint: string;
   /** Training mode: active drill and last verdict (null outside training). */
   training: TrainingView | null;
+  /** Sound on/off (M toggles). */
+  muted: boolean;
   fps: number;
   cameraMode: CameraMode;
   cameraLabel: string;
@@ -189,6 +192,18 @@ export class GameEngine {
   private newRecord = false;
   private mode: 'quick' | 'meet' | 'comp' | 'training' = 'quick';
   private drill: DrillId = 'takeoff-k';
+  private readonly audio: GameAudio;
+  private readonly onGesture = (): void => this.audio.unlock();
+  private readonly onMuteKey = (e: KeyboardEvent): void => {
+    if (e.code !== 'KeyM') return;
+    this.audio.setMuted(!this.audio.isMuted);
+    try {
+      localStorage.setItem('esj-mute', this.audio.isMuted ? '1' : '0');
+    } catch {
+      /* private mode */
+    }
+    this.notify();
+  };
   private drillVerdict: DrillVerdict | null = null;
   private drillStreak = 0;
   private comp: MeetState | null = null;
@@ -209,6 +224,13 @@ export class GameEngine {
     this.scene.setHill(this.built());
     this.scene.setTakeoffGate(this.profile().takeoff.idealLeadM);
     this.gateLeadM = this.profile().takeoff.idealLeadM;
+    let muted = false;
+    try {
+      muted = localStorage.getItem('esj-mute') === '1';
+    } catch {
+      /* private mode */
+    }
+    this.audio = new GameAudio(muted);
     this.input = new InputController({
       onRestart: () => this.restart(),
       onCycleCamera: () => this.cycleCamera(),
@@ -217,6 +239,8 @@ export class GameEngine {
     });
     this.input.attach();
     this.sim = this.createSim();
+    this.joinInrun();
+    this.audio.reset();
     this.curr = this.sim.getState();
     this.prev = this.curr;
     this.refreshPb();
@@ -228,6 +252,10 @@ export class GameEngine {
   start(): void {
     this.lastFrameMs = performance.now();
     this.raf = requestAnimationFrame(this.frame);
+    // Audio needs a user gesture (autoplay policy); M toggles sound.
+    window.addEventListener('keydown', this.onGesture, { once: true });
+    window.addEventListener('pointerdown', this.onGesture, { once: true });
+    window.addEventListener('keydown', this.onMuteKey);
     if (import.meta.env.DEV) {
       window.__esj = {
         sim: this.sim,
@@ -260,6 +288,10 @@ export class GameEngine {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     this.input.detach();
+    window.removeEventListener('keydown', this.onGesture);
+    window.removeEventListener('pointerdown', this.onGesture);
+    window.removeEventListener('keydown', this.onMuteKey);
+    this.audio.dispose();
     this.scene.dispose();
     delete window.__esj;
   }
@@ -268,6 +300,8 @@ export class GameEngine {
     const roundDone = this.score !== null;
     this.jumpIndex++;
     this.sim = this.createSim();
+    this.joinInrun();
+    this.audio.reset();
     this.curr = this.sim.getState();
     this.prev = this.curr;
     this.acc = 0;
@@ -299,6 +333,26 @@ export class GameEngine {
   private syncGhostTarget(): void {
     const uses = this.mode === 'training' && drillById(this.drill).usesTarget;
     this.scene.setTargetMarker(uses ? this.hillDef().kM : null);
+  }
+
+  /**
+   * Start-gate shortcut (real ski jumping adjusts start gates too): step the
+   * deterministic inrun ahead so the player joins the slide ~3.5 s before the
+   * gate instead of watching ~7 s of dead track. Same simulation, same
+   * physics — just started further down. The window must comfortably exceed
+   * the 0.9 s charge time plus human reaction; joining tighter turns every
+   * jump into an uncharged 35 %-impulse hop.
+   */
+  private joinInrun(): void {
+    const edgeS = this.built().poly.marks.tableEdgeS;
+    const lead = this.profile().takeoff.idealLeadM;
+    for (let i = 0; i < 240 * 10; i++) {
+      const s = this.sim.getState();
+      if (s.phase !== 'inrun') break;
+      if ((edgeS - lead - s.trackS) / Math.max(s.speed, 1) <= 3.5) break;
+      this.sim.step(1);
+      this.sim.drainEvents();
+    }
   }
 
   /** Gate marks the profile's ideal release point — retune on profile switch. */
@@ -501,6 +555,8 @@ export class GameEngine {
         };
         this.takeoffExitV = this.curr.speed;
         this.takeoffTimingErrS = e.timingErrorS;
+        this.audio.takeoffEvent(e.quality);
+        this.scene.juiceTakeoff(e.quality);
         this.notify();
       } else if (e.kind === 'landing') {
         this.landing = {
@@ -514,6 +570,8 @@ export class GameEngine {
         this.computeAttribution(e);
         if (this.mode === 'training') this.computeDrillVerdict(e);
         else this.computeScore(e);
+        this.audio.landingEvent(e.normalImpactMs, e.outcome, e.telemarkQuality);
+        this.scene.juiceLanding(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
         this.notify();
       } else if (e.kind === 'finish') {
         this.notify();
@@ -718,6 +776,7 @@ export class GameEngine {
             }
           : null,
       fps: this.fps,
+      muted: this.audio.isMuted,
       cameraMode: this.cameraMode,
       cameraLabel: CAMERA_LABELS[this.cameraMode],
       overlayOn: this.overlayOn,
@@ -794,6 +853,18 @@ export class GameEngine {
 
     const view = interpSimState(this.prev, this.curr, this.acc / SIM_DT);
     this.scene.update(view, dt, this.cameraMode, this.overlayOn, wind);
+    this.audio.frame({
+      phase: view.phase,
+      speedMs: view.speed,
+      gapM: view.heightAboveSurfaceM,
+      closing:
+        view.phase === 'flight' && this.curr.heightAboveSurfaceM < this.prev.heightAboveSurfaceM,
+      wobble: view.wobble,
+      gateDistM:
+        view.phase === 'inrun'
+          ? this.built().poly.marks.tableEdgeS - this.profile().takeoff.idealLeadM - view.trackS
+          : null,
+    });
     if (this.frames.length > this.trailSent) {
       this.scene.extendTrail(this.frames, this.trailSent);
       this.trailSent = this.frames.length;

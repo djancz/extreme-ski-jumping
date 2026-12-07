@@ -162,6 +162,16 @@ instant takeoff flash with ms+quality, track-edge rails + distance ticks for spe
 landing card ranked by biggest factor. Gates: anchors untouched (96.4 m proto, 239.4
 Vikersund), ±100 ms sensitivity ≈11 % symmetric, σ1.2 keyboard-human medians land K±1.3 %,
 per-bot σ ladder re-verified, 95 unit tests, E2E 9/9.
+**M15 (2026-12-07):** ✅ Atmosphere + juice pack (with readable timing, what is left is a
+flight that just hangs, a silent hill and an inrun that is dead time). Procedural WebAudio
+layer (audio.ts, pure parameter maps + tested): ski rumble and wind bed follow speed,
+wobble harshness and closing hill; crowd swell near landing; a rising gate cue with a
+click at the release point gives the timing game a rhythm affordance; takeoff/landing
+thumps and cheer scale with quality/impact. M mutes (persisted). Camera juice:
+speed-proportional FOV stretch on chase/cockpit + decaying takeoff/landing shake sized to
+hill scale. Fast restart: joinInrun steps the deterministic sim to ~3.5 s before the gate
+(first 2.2 s cut turned every uncharged test pilot into a 35 %-impulse hop — charge time
+0.9 s + reaction sets the floor; 102 unit tests, E2E 9/9).
 Remaining Phase 2 scope: visual identity, difficulty-axes UI, stats/records
 screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
 currently [~]).

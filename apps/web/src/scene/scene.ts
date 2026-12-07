@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SimState } from '@esj/sim';
 import type { BuiltHill } from '@esj/hills';
 import { buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
-import { cameraRig, type CameraMode } from './camera.ts';
+import { cameraRig, speedFovK, type CameraMode } from './camera.ts';
 import { JumperRig } from './jumper.ts';
 import { DebugOverlay } from './debug-overlay.ts';
 import { Windsock } from './windsock.ts';
@@ -49,6 +49,11 @@ export class GameScene {
   private readonly desiredPos = new THREE.Vector3();
   private readonly desiredTarget = new THREE.Vector3();
   private fovTarget = 50;
+  // Presentation-only impact juice: decaying shake + FOV kick on big moments.
+  private juiceT = 0;
+  private juiceDur = 1;
+  private juiceAmp = 0;
+  private fovKick = 0;
   private quality: QualityTier = 'medium';
   private onResize = (): void => this.resize();
 
@@ -186,6 +191,29 @@ export class GameScene {
     this.scene.add(this.targetMarker);
   }
 
+  /** Hills differ in scale; the kick amplitude rides along so proto-100 and
+   * Kulm get the same perceived punch. */
+  private juiceScale(): number {
+    return this.built ? Math.max(1, this.built.def.kM / 90) : 1;
+  }
+
+  /** Kick for a takeoff push — a subtle pop so flight "starts" physically. */
+  juiceTakeoff(quality: number): void {
+    this.juiceDur = 0.45;
+    this.juiceT = this.juiceDur;
+    this.juiceAmp = 0.1 + quality * 0.16;
+    this.fovKick = 2 + quality * 1.5;
+  }
+
+  /** Kick for landing impact, scaled by the slope-normal speed. */
+  juiceLanding(normalMs: number, rough: boolean): void {
+    const str = Math.min(1, normalMs / 6);
+    this.juiceDur = rough ? 0.8 : 0.55;
+    this.juiceT = this.juiceDur;
+    this.juiceAmp = 0.12 + str * 0.4 + (rough ? 0.15 : 0);
+    this.fovKick = -1.5 - str * 1.5;
+  }
+
   /**
    * Takeoff gate: the one readable timing reference on the inrun — a bright
    * blue line with posts exactly where the release should happen for the
@@ -261,7 +289,12 @@ export class GameScene {
 
     this.desiredPos.set(rig.pos.x, rig.pos.y, rig.pos.z);
     this.desiredTarget.set(rig.target.x, rig.target.y, rig.target.z);
-    this.fovTarget = rig.fov;
+    // Action rigs stretch with speed (pure helper); broadcast/overview keep
+    // their tuned lenses. fovKick adds the takeoff/landing punch on top.
+    this.fovKick *= Math.exp(-dt * 7);
+    const fovStretch =
+      cameraMode === 'chase' || cameraMode === 'cockpit' ? speedFovK(view.speed) : 0;
+    this.fovTarget = rig.fov + fovStretch + this.fovKick;
     // Crash camera shake (visual only).
     if (view.crashed && view.phase === 'outrun') {
       const s = Math.min(1, view.speed / 10) * 0.35;
@@ -280,6 +313,15 @@ export class GameScene {
     this.smoothPos.lerp(this.desiredPos, Math.min(1, a));
     this.smoothTarget.lerp(this.desiredTarget, Math.min(1, a));
     this.camera.position.copy(this.smoothPos);
+    // Impact juice: decaying tremble applied straight to the camera (post the
+    // rig smoothing, which would otherwise eat the high-frequency kick).
+    if (this.juiceT > 0) {
+      this.juiceT = Math.max(0, this.juiceT - dt);
+      const env = this.juiceT / this.juiceDur;
+      const s = this.juiceAmp * env * this.juiceScale();
+      this.camera.position.x += Math.sin(view.timeS * 57) * s;
+      this.camera.position.y += Math.sin(view.timeS * 41 + 1.7) * s;
+    }
     this.camera.lookAt(this.smoothTarget);
     if (Math.abs(this.camera.fov - this.fovTarget) > 0.01) {
       this.camera.fov += (this.fovTarget - this.camera.fov) * Math.min(1, a);

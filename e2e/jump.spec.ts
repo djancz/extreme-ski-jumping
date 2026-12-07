@@ -420,7 +420,17 @@ test.describe('playable prototype — full jump loop', () => {
     await flyJump(page, {
       shots: false,
       onFlightStart: async () => {
-        flashText = await page.getByTestId('hud-takeoff-flash').innerText();
+        await expect
+          .poll(
+            async () =>
+              (await page
+                .getByTestId('hud-takeoff-flash')
+                .textContent()
+                .catch(() => null)) ?? '',
+            { timeout: 5_000 },
+          )
+          .toMatch(/takeoff/);
+        flashText = (await page.getByTestId('hud-takeoff-flash').textContent()) ?? '';
       },
     });
     expect(flashText).toMatch(/(Perfect|early|late) takeoff · [+−]\d+ ms · \d+% push/);
@@ -437,6 +447,20 @@ test.describe('playable prototype — full jump loop', () => {
     const small = mags[2] ?? 0;
     expect(big).toBeGreaterThanOrEqual(mid);
     expect(mid).toBeGreaterThanOrEqual(small);
+    // 4) Fast start: pressing R joins the slide already up to speed — the
+    //    dead inrun wait is gone from the retry loop.
+    await page.keyboard.press('r');
+    await expect.poll(async () => (await probe(page))?.phase, { timeout: 5_000 }).toBe('inrun');
+    const joined = await probe(page);
+    // Joining mid-slide (not from the frozen start hut): already gliding,
+    // and the gate is far closer than the full ~100 m inrun.
+    expect(joined?.speedMs).toBeGreaterThanOrEqual(10);
+    expect((joined?.tableEdgeS ?? 0) - (joined?.trackS ?? 0)).toBeLessThan(60);
+
+    // 5) Sound toggle: M mutes and the key strip reports it.
+    await page.keyboard.press('m');
+    await expect(page.getByTestId('hud-keys')).toContainText('MUTED');
+
     await page.screenshot({ path: '/tmp/esj/m5-shots/16-attrib-ranked.png' });
   });
 

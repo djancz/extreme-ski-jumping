@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildHill, proto100 } from '@esj/hills';
 import { createSimulation, type SimState } from '@esj/sim';
-import { CAMERA_LABELS, CAMERA_MODES, cameraRig, rigScale } from './camera.ts';
+import { CAMERA_LABELS, CAMERA_MODES, cameraRig, rigScale, speedFovK } from './camera.ts';
 
 /** Fly proto-100 and capture states at a few moments of the jump. */
 function captureStates(): { inrun: SimState; flight: SimState; outrun: SimState } {
@@ -102,5 +102,11 @@ describe('broadcast camera rigs (M12)', () => {
     expect(rigScale(buildHill(proto100))).toBe(1); // K90
     const big = { ...built, def: { ...built.def, kM: 200 } };
     expect(rigScale(big)).toBeGreaterThan(2);
+  });
+
+  it('speed FOV stretch is bounded and monotonic', () => {
+    expect(speedFovK(10)).toBe(0);
+    expect(speedFovK(28)).toBeGreaterThan(speedFovK(25));
+    expect(speedFovK(40)).toBeLessThanOrEqual(4);
   });
 });

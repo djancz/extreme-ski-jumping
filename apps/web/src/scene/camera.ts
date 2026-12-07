@@ -144,3 +144,13 @@ export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): C
       };
   }
 }
+
+/**
+ * Speed-proportional FOV stretch for the action rigs (chase, cockpit): the
+ * wider view at flight speed makes the same motion read as more speed.
+ * Bounded so it never distorts into a fisheye; the tuned broadcast/overview
+ * lenses stay exactly as framed.
+ */
+export function speedFovK(speedMs: number): number {
+  return Math.min(4, Math.max(0, (speedMs - 24) * 0.35));
+}

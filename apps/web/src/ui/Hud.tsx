@@ -359,8 +359,9 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
-      <div className="panel panel-br dim">
-        SPACE crouch/takeoff · ↑↓ pitch · V style · L telemark · R restart · C camera · O debug
+      <div className="panel panel-br dim" data-testid="hud-keys">
+        SPACE crouch/takeoff · ↑↓ pitch · V style · L telemark · R restart · C camera · O debug · M
+        sound{s.muted ? ' MUTED' : ''}
         <br />
         cameras 1–{CAMERA_MODES.length}: side · chase · cockpit · TV · fan POV · overview
       </div>

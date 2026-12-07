@@ -44,7 +44,11 @@ across an abyss. The tension is always the same: _master the flight, survive the
 6. **Landing / crash** — clean telemark, jump-out, or fall; severity depends on
    slope-relative impact velocity and stance quality.
 7. **Result** — distance, style points, telemetry highlights, personal-best check.
-8. **Restart in < 1 s** — the loop's heartbeat.
+8. **Restart in < 1 s** — the loop's heartbeat. Since M15 the restart also joins
+   the slide mid-inrun (real start-gate shortcut): ~3.5 s to the gate instead of
+   ~7 s of dead track, with the same deterministic physics. Running under all of
+   it since M15: procedural atmosphere audio (ski rumble, speed wind, gate cue,
+   impact + crowd) and camera juice, both driven by sim state, never driving it.
 
 ## 3. Controls (v1 keyboard; gamepad/mouse later)
 
@@ -55,6 +59,7 @@ across an abyss. The tension is always the same: _master the flight, survive the
 | Torso pitch / angle of attack | `A`/`D` or `←`/`→` (lean forward/back)                                 |
 | V-style opening               | `Shift` hold to open, release to close                                 |
 | Telemark preparation          | `F`                                                                    |
+| Sound on/off                  | `M`                                                                    |
 | Restart                       | `R` (anytime)                                                          |
 | Camera cycle                  | `C`                                                                    |
 | Debug overlay                 | `V` (dev builds)                                                       |
