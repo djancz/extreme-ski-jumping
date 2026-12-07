@@ -172,9 +172,28 @@ speed-proportional FOV stretch on chase/cockpit + decaying takeoff/landing shake
 hill scale. Fast restart: joinInrun steps the deterministic sim to ~3.5 s before the gate
 (first 2.2 s cut turned every uncharged test pilot into a 35 %-impulse hop — charge time
 0.9 s + reaction sets the floor; 102 unit tests, E2E 9/9).
-Remaining Phase 2 scope: visual identity, difficulty-axes UI, stats/records
-screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
-currently [~]).
+**M16 (2026-12-07):** ✅ Flight piloting — style corridor (active flight piloting;
+measurement: flight was mechanically "hang at the stall edge" — set-α-then-hands-off beat
+an active bang-bang pilot 99.4 vs 95.3 m and distance-vs-α rose monotonically to stall).
+ADR-0011: the comfort band **rises** with along-hill progress (26° at the table edge → 36°
+at HS [~], mirroring real style rotation) and the corridor bites — out-of-band flight
+loses lift/gains drag (per 10° error), in-band is neutral and self-damping, so the optimum
+is strictly inside a moving target. Pitch rate became `stability.pitchRateDegS` (realistic
+45°/s: at 60°/s keyboard bang-bang overshot the corridor at 250 ms delay and broke the
+human gates; arcade keeps 60°/s + a static forgiving band with no bite). Recalibration:
+corridor ride removed the old wobble tax (+5 m on anchors) → dragScale 1.0→1.1 [cal→M16];
+gates green: 95.0 m proto / 227.4 m Vikersund telemark (f 3.77/7.97 s), ±100 ms ≈10 %
+symmetric, σ1.2 keyboard-human ≤2.3 % of K on four hills, bot ladder unchanged (in-band
+flight neutralizes α noise — bots needed no retune). Presentation: HUD α gauge (needle +
+rising band + stall-edge marker
+
+- wobble column, `hud-alpha`), live band-rise assertion in E2E, and `predictLandingM`
+  mirrors the corridor formula exactly. E2E pilot now tracks the corridor too, and
+`waitForRun` restarts a caught-too-late run so the scripted pilot always charges fully
+(9/9 E2E green, 106 unit tests).
+  Remaining Phase 2 scope: visual identity, difficulty-axes UI, stats/records
+  screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
+  currently [~]).
 
 ## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
 

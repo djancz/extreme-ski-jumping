@@ -54,6 +54,8 @@ export interface SimState {
   vy: number;
   /** Angle of attack (rad) — telemetry/analysis. */
   alphaRad: number;
+  /** Comfort-band center for the current flight progress (deg, rises with style rotation). */
+  styleBandDeg: number;
   /** Effective ski/body line angle (rad, negative = nose down). */
   chordRad: number;
   vOpen: number;

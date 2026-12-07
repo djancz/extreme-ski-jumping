@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHill, proto100 } from '@esj/hills';
+import { buildHill, getHill, proto100 } from '@esj/hills';
 import { createSimulation } from './sim.ts';
 import { PROFILES } from './tuning.ts';
 import type { SimConfig, SimEvent } from './types.ts';
@@ -42,9 +42,8 @@ function jumpAt(
     }
     if (s.phase === 'flight') {
       const a = (s.alphaRad * 180) / Math.PI;
-      const trim = Math.max(0, s.speed - 25) * 1.2;
       sim.pushCommand(sim.tick, {
-        pitch: Math.max(-1, Math.min(1, (26 - trim - a) / 10)),
+        pitch: Math.max(-1, Math.min(1, (s.styleBandDeg + 3 - a) / 10)),
         vOpen: s.timeS > takeoffT + 0.3 ? 1 : 0,
       });
       if (s.heightAboveSurfaceM > 4) teleArmed = true;
@@ -226,5 +225,93 @@ describe('sampleWind (HUD accessor)', () => {
       b.step(1);
       if (a.getState().phase === 'stopped') break;
     }
+  });
+});
+
+describe('style corridor (M16)', () => {
+  /** Proportional pilot flying a fixed α target or the rising corridor. */
+  function flyCorridor(
+    cfg: SimConfig,
+    mode: 'band' | 'hold',
+    holdDeg = 36,
+  ): { distanceM: number; bands: number[] } {
+    const edgeS = buildHill(cfg.hill).poly.marks.tableEdgeS;
+    const sim = createSimulation(cfg);
+    let pressSent = false;
+    let takeoffT = -1;
+    let teleSent = false;
+    let teleArmed = false;
+    const bands: number[] = [];
+    for (let i = 0; i < 240 * 60; i++) {
+      const s = sim.getState();
+      if (s.phase === 'inrun') {
+        sim.pushCommand(sim.tick, { crouch: true });
+        if (!pressSent && s.trackS > edgeS - 2.4) {
+          sim.pushCommand(sim.tick, { takeoff: true });
+          pressSent = true;
+        }
+      } else if (s.phase === 'flight') {
+        const a = (s.alphaRad * 180) / Math.PI;
+        bands.push(s.styleBandDeg);
+        const target = mode === 'band' ? s.styleBandDeg + 3 : holdDeg;
+        sim.pushCommand(sim.tick, {
+          pitch: Math.max(-1, Math.min(1, (target - a) / 10)),
+          vOpen: s.timeS > takeoffT + 0.3 ? 1 : 0,
+        });
+        if (s.heightAboveSurfaceM > 4) teleArmed = true;
+        if (!teleSent && teleArmed && s.heightAboveSurfaceM < 0.6 && s.vy < 0) {
+          sim.pushCommand(sim.tick, { telemark: true });
+          teleSent = true;
+        }
+      }
+      sim.step(1);
+      for (const e of sim.drainEvents()) if (e.kind === 'takeoff') takeoffT = e.timeS;
+      if (sim.getState().phase === 'stopped') break;
+    }
+    return { distanceM: sim.getState().distanceM, bands };
+  }
+
+  it('the comfort band rises through the flight and caps at the landing attitude', () => {
+    const { bands } = flyCorridor(baseCfg, 'band');
+    const st = PROFILES.realistic.stability;
+    expect(bands.length).toBeGreaterThan(100);
+    expect(bands[0]).toBeCloseTo(st.bandStartCenterDeg, 1);
+    expect(bands[bands.length - 1]!).toBeLessThanOrEqual(st.comfortCenterDeg + 1e-6);
+    expect(bands[bands.length - 1]!).toBeGreaterThan(bands[0]!);
+    for (let i = 1; i < bands.length; i++) expect(bands[i]).toBeGreaterThanOrEqual(bands[i - 1]!);
+  });
+
+  it('riding the rising corridor beats freezing one attitude on big hills', () => {
+    const wil: SimConfig = {
+      hill: getHill('willingen-147'),
+      profileId: 'realistic',
+      windSeed: 1234,
+    };
+    const wilRide = flyCorridor(wil, 'band').distanceM;
+    const wilFixed = flyCorridor(wil, 'hold').distanceM;
+    expect(wilRide - wilFixed).toBeGreaterThanOrEqual(2.5);
+    const kul: SimConfig = {
+      hill: getHill('vikersund-240'),
+      profileId: 'realistic',
+      windSeed: 1234,
+    };
+    const kulRide = flyCorridor(kul, 'band').distanceM;
+    const kulFixed = flyCorridor(kul, 'hold').distanceM;
+    expect(kulRide - kulFixed).toBeGreaterThanOrEqual(10);
+  });
+
+  it('collapsing below the corridor costs distance (style leaks lift)', () => {
+    const ride = flyCorridor(baseCfg, 'band').distanceM;
+    const collapsed = flyCorridor(baseCfg, 'hold', 26).distanceM;
+    expect(ride - collapsed).toBeGreaterThanOrEqual(3);
+  });
+
+  it('arcade keeps the forgiving static band', () => {
+    const cfg: SimConfig = { hill: proto100, profileId: 'arcade', windSeed: 1234 };
+    const ride = flyCorridor(cfg, 'band');
+    const fixed = flyCorridor(cfg, 'hold').distanceM;
+    for (const b of ride.bands)
+      expect(b).toBeCloseTo(PROFILES.realistic.stability.comfortCenterDeg, 6);
+    expect(Math.abs(ride.distanceM - fixed)).toBeLessThanOrEqual(2);
   });
 });

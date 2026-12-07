@@ -61,6 +61,10 @@ export interface HudSnapshot {
   windAlongMs: number;
   windVerticalMs: number;
   alphaDeg: number;
+  /** Style corridor for the current flight progress (M16 α meter). */
+  bandDeg: number;
+  bandHalfDeg: number;
+  stallDeg: number;
   wobble: number;
   charge: number;
   cue: HudCue;
@@ -123,6 +127,7 @@ export interface E2eProbe {
   gapM: number;
   vyMs: number;
   alphaDeg: number;
+  bandDeg: number;
   speedMs: number;
   charge: number;
   timeS: number;
@@ -730,6 +735,9 @@ export class GameEngine {
       windAlongMs: wind.alongMs,
       windVerticalMs: wind.verticalMs,
       alphaDeg: (s.alphaRad * 180) / Math.PI,
+      bandDeg: s.styleBandDeg,
+      bandHalfDeg: this.profile().stability.comfortHalfWidthDeg,
+      stallDeg: this.profile().stability.stallAlphaDeg,
       wobble: s.wobble,
       charge: s.charge,
       cue: this.cue(),
@@ -799,6 +807,7 @@ export class GameEngine {
       gapM: s.heightAboveSurfaceM,
       vyMs: s.vy,
       alphaDeg: (s.alphaRad * 180) / Math.PI,
+      bandDeg: s.styleBandDeg,
       speedMs: s.speed,
       charge: s.charge,
       timeS: s.timeS,

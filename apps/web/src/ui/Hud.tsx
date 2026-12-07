@@ -192,9 +192,42 @@ function Hud({ engine }: { engine: GameEngine }) {
 
       <div className="panel panel-tr">
         <p data-testid="hud-wind">Wind: {windText(s)}</p>
-        <p>
-          α {s.alphaDeg.toFixed(0)}° · wobble {(s.wobble * 100).toFixed(0)}%
-        </p>
+        {s.phase === 'flight' &&
+          (() => {
+            // Style corridor gauge (M16): α needle, the rising efficiency
+            // band, the stall edge, and a wobble column — the flight meter
+            // that turns the corridor into something you can actually fly.
+            const lo = 10;
+            const span = 40;
+            const at = (deg: number) =>
+              `${(Math.min(1, Math.max(0, (deg - lo) / span)) * 100).toFixed(1)}%`;
+            const frac = (deg: number) => `${((deg / span) * 100).toFixed(1)}%`;
+            const inBand = Math.abs(s.alphaDeg - s.bandDeg) <= s.bandHalfDeg;
+            const danger =
+              s.alphaDeg > s.stallDeg - 3 || s.alphaDeg < s.bandDeg - s.bandHalfDeg - 4;
+            const state = danger ? 'bad' : inBand ? 'ok' : 'warn';
+            return (
+              <div className="alpha-gauge" data-testid="hud-alpha" aria-label="style corridor">
+                <div className="ag-track">
+                  <div
+                    className="ag-band"
+                    style={{
+                      bottom: at(s.bandDeg - s.bandHalfDeg),
+                      height: frac(2 * s.bandHalfDeg),
+                    }}
+                  />
+                  <div className="ag-stall" style={{ bottom: at(s.stallDeg) }} />
+                  <div
+                    className={`ag-needle ag-${state}`}
+                    data-testid="hud-alpha-needle"
+                    style={{ bottom: at(s.alphaDeg) }}
+                  />
+                </div>
+                <div className="ag-wobble" style={{ height: `${(s.wobble * 100).toFixed(0)}%` }} />
+                <span className="ag-read">α {s.alphaDeg.toFixed(0)}°</span>
+              </div>
+            );
+          })()}
         <p className="dim" data-testid="hud-camera">
           cam {CAMERA_MODES.indexOf(s.cameraMode) + 1}/{CAMERA_MODES.length} {s.cameraLabel} · fps{' '}
           <span data-testid="hud-fps">{s.fps.toFixed(0)}</span>

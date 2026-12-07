@@ -31,16 +31,16 @@ convention.
 
 ### Athlete **[approximated unless noted]**
 
-| Parameter           | Value                                                 | Notes                                                                 |
-| ------------------- | ----------------------------------------------------- | --------------------------------------------------------------------- |
-| Mass (athlete+gear) | 73 kg total (65 + 8)                                  | FIS minimums ~ gear 3.5–8 kg; women's weights differ; configurable    |
-| Operating α range   | ~10–42°; landing α ≈ 40°                              | **[verified]** α at landing ≈ 40° (review §3); style operates high    |
-| Lift area S_L       | 0.36 m² at α ≈ 10° → 0.82 m² at α ≈ 44°               | **[verified-fit]** from L ≈ 80 N (takeoff) → 430 N (landing) at v²q   |
-| Drag area S_D       | 0.29 m² at α ≈ 10° → 0.88 m² at α ≈ 44°               | **[verified-fit]** from D ≈ 80 N → 360 N (same source)                |
-| Ground effect       | lift ×(1 + 0.6·e^(−gap/3.2 m))                        | **[approximated]** V-close-to-hill lift gain (Seo et al., via review) |
-| Instability         | wobble↑ → S_L↓, S_D↑; grows when α above comfort band | **[approximated]** simplified from short/long oscillation research    |
-| Inrun friction μ    | 0.028–0.045 (speed/gliding dependent) + aero drag     | **[seed]** to hit measured exit speeds                                |
-| Takeoff impulse     | Δv up to ~2.5–3.5 m/s mostly vertical-table-normal    | **[approximated]**; timing error scales 1.0 → 0.4                     |
+| Parameter           | Value                                                 | Notes                                                                                                                                                                |
+| ------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mass (athlete+gear) | 73 kg total (65 + 8)                                  | FIS minimums ~ gear 3.5–8 kg; women's weights differ; configurable                                                                                                   |
+| Operating α range   | ~10–42°; landing α ≈ 40°                              | **[verified]** α at landing ≈ 40° (review §3); style operates high                                                                                                   |
+| Lift area S_L       | 0.36 m² at α ≈ 10° → 0.82 m² at α ≈ 44°               | **[verified-fit]** from L ≈ 80 N (takeoff) → 430 N (landing) at v²q                                                                                                  |
+| Drag area S_D       | 0.29 m² at α ≈ 10° → 0.88 m² at α ≈ 44°               | **[verified-fit]** from D ≈ 80 N → 360 N (same source)                                                                                                               |
+| Ground effect       | lift ×(1 + 0.6·e^(−gap/3.2 m))                        | **[approximated]** V-close-to-hill lift gain (Seo et al., via review)                                                                                                |
+| Instability         | wobble↑ → S_L↓, S_D↑; grows when α above comfort band | **[approximated]** simplified from short/long oscillation research; M16: corridor adds direct out-of-band S_L↓/S_D↑ bite, in-band flight is neutral and self-damping |
+| Inrun friction μ    | 0.028–0.045 (speed/gliding dependent) + aero drag     | **[seed]** to hit measured exit speeds                                                                                                                               |
+| Takeoff impulse     | Δv up to ~2.5–3.5 m/s mostly vertical-table-normal    | **[approximated]**; timing error scales 1.0 → 0.4                                                                                                                    |
 
 All force anchors: 134 m jump simulation data (Virmavirta 2017; Gardan et al., both in the
 Funato & Sakurai 2026 open-access review, §Flight phase): **L ≈ D ≈ 80 N at takeoff,
@@ -74,10 +74,18 @@ every post-edge release into a passive −20 m hop: an invisible cliff). Past th
 (and with no press at all): a weak passive hop — physically honest "no push was
 possible any more", never a silent 0 m. Mistimed takeoffs also inject wobble.
 
-**Flight** — full aerodynamics; player drives θ and u targets (rate-limited); wobble
-dynamics: `da/dt = coupling·(α − α_comfort)·(1 − damping_input) − natural_decay`.
-Beyond thresholds: tip-catch probability (deterministic from state, seeded jitter),
-stall-like lift collapse at excessive α.
+**Flight** — full aerodynamics; player drives θ and u targets (rate-limited by
+`stability.pitchRateDegS`); wobble dynamics: `da/dt = coupling·(α − α_comfort)·(1 −
+damping_input) − natural_decay`. Since M16 the comfort α is a **style corridor** that
+rises through the flight with along-hill progress — from `bandStartCenterDeg` (26°) at
+the table edge to `comfortCenterDeg` (36°) at the HS point, then held — mirroring the
+real style rotation into landing position ([~] Funato & Sakurai: body–ski angle grows
+from ≈ 26° after takeoff to ≈ 36° mid-flight/landing; α vs slope reaches ≈ 40°). Inside
+the corridor aero is neutral; below it lift scales by `1 − bandLiftLoss·err/10°`, above
+it drag scales by `1 + bandDragGain·err/10°`, so the aerodynamic optimum lies _inside
+the moving corridor_ and the flight plays as piloting rather than parking at one angle
+(ADR-0011). Beyond thresholds: tip-catch probability (deterministic from state, seeded
+jitter), stall-like lift collapse at excessive α.
 
 **Landing** — swept contact detection vs landing profile. At first contact evaluate:
 slope-relative speed v_rel, trajectory-vs-slope angle mismatch, telemark stance quality
@@ -128,18 +136,18 @@ open-access review Funato & Sakurai (2026) and the measurement/simulation data i
 (Virmavirta 2017; Gardan et al. 2005; Müller et al. 1995; Colozza 2024; BSD hydropress
 inrun measurements).
 
-| Anchor                             | Target / measured                                                             | Status                                                                                                                                                                                                                           |
-| ---------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Normal hill (HS ~100) exit speed   | 24–25.5 m/s (inrun measurements 26.4–27 m/s include ~2 m/s takeoff extension) | **pass** — 25.4 m/s                                                                                                                                                                                                              |
-| Ski flying (HS 235–240) exit speed | 27.5–29.5 m/s ([~] Colozza: K180 28.5 m/s)                                    | **pass** — 28.2 m/s                                                                                                                                                                                                              |
-| Elite distance vs HS               | HS ± ~8 % (world-class ≈ HS ±10 m)                                            | **pass** — 96.4 vs HS 100; 239.4 vs 240 (prototype hills' landing zones re-authored 2026-12-07 so elite landings read as HS−3/HS−0; was +7.9/−4.2 %)                                                                             |
-| Flight time HS100 / HS240          | ~3.6–4.9 s / ~6.6–8.6 s (geometry-consistent; real: 134 m ↔ 5.7 s)            | **pass** — 3.82 s / 8.27 s                                                                                                                                                                                                       |
-| Trajectory effective L/D           | ≈ 0.7 (takeoff) → ≈ 1.2 (mid-flight)                                          | **pass** — table band 0.7–1.3                                                                                                                                                                                                    |
-| Airspeed through flight            | rises moderately (26 → 32 m/s large-hill example)                             | **pass** — 25.4 → 28.1 (HS100), 28.2 → 32.1 (HS240)                                                                                                                                                                              |
-| Landing α                          | ≈ 40° ski-vs-slope (body-ski system larger)                                   | **pass** — α ≈ 36–41° at landing                                                                                                                                                                                                 |
-| Landing normal impact              | telemark absorbs 1.5–3× BW routinely (≈ 4–7 m/s normal load)                  | **pass** — in-hill landings absorb up to vn 6 m/s **as telemarks**; jump-out judged positionally (distance > HS). M5 post-mortem corrected an earlier load-based jump-out misreading that made routine telemark loads impossible |
-| Takeoff timing sensitivity         | ±100 ms → 5–20 % distance swing (real world ±1.5 m typical)                   | **pass** — ≈11 % symmetric (early −10.3 %, late −11 %) on proto-100 after the readability calibration 2026-12-07 (was ~15 % and cliffed to −98 % on the early side)                                                              |
-| Hill drop rule (geometry)          | FIS h/n (drop/horizontal to K) ≈ 0.50–0.55 normal hills                       | **pass** — builder gate 0.45–0.62                                                                                                                                                                                                |
+| Anchor                             | Target / measured                                                             | Status                                                                                                                                                                                                                                                                                       |
+| ---------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal hill (HS ~100) exit speed   | 24–25.5 m/s (inrun measurements 26.4–27 m/s include ~2 m/s takeoff extension) | **pass** — 25.4 m/s                                                                                                                                                                                                                                                                          |
+| Ski flying (HS 235–240) exit speed | 27.5–29.5 m/s ([~] Colozza: K180 28.5 m/s)                                    | **pass** — 28.2 m/s                                                                                                                                                                                                                                                                          |
+| Elite distance vs HS               | HS ± ~8 % (world-class ≈ HS ±10 m)                                            | **pass** — 95.0 vs HS 100; 227.4 vs 240 (M16 style-corridor re-anchor: riding the rising corridor lands elite-range distances with telemark; prototype hills' landing zones re-authored 2026-12-07; was +7.9/−4.2 %)                                                                         |
+| Flight time HS100 / HS240          | ~3.6–4.9 s / ~6.6–8.6 s (geometry-consistent; real: 134 m ↔ 5.7 s)            | **pass** — 3.77 s / 7.97 s                                                                                                                                                                                                                                                                   |
+| Trajectory effective L/D           | ≈ 0.7 (takeoff) → ≈ 1.2 (mid-flight)                                          | **pass** — table band 0.7–1.3                                                                                                                                                                                                                                                                |
+| Airspeed through flight            | rises moderately (26 → 32 m/s large-hill example)                             | **pass** — 25.4 → 28.1 (HS100), 28.2 → 32.1 (HS240)                                                                                                                                                                                                                                          |
+| Landing α                          | ≈ 40° ski-vs-slope (body-ski system larger)                                   | **pass** — α ≈ 36–41° at landing                                                                                                                                                                                                                                                             |
+| Landing normal impact              | telemark absorbs 1.5–3× BW routinely (≈ 4–7 m/s normal load)                  | **pass** — in-hill landings absorb up to vn 6 m/s **as telemarks**; jump-out judged positionally (distance > HS). M5 post-mortem corrected an earlier load-based jump-out misreading that made routine telemark loads impossible                                                             |
+| Takeoff timing sensitivity         | ±100 ms → 5–20 % distance swing (real world ±1.5 m typical)                   | **pass** — ≈10 % symmetric (early −9.8 %, late −10.9 %) on proto-100 after the readability calibration 2026-12-07; the M16 corridor removed the old wobble tax, so drag trim was recalibrated (dragScale 1.0→1.1) to keep timing decisive (was ~15 % and cliffed to −98 % on the early side) |
+| Hill drop rule (geometry)          | FIS h/n (drop/horizontal to K) ≈ 0.50–0.55 normal hills                       | **pass** — builder gate 0.45–0.62                                                                                                                                                                                                                                                            |
 
 Corrected from v0.1: the old anchors "Flight L/D 2.7–3.7" and "~5.5–6.5 s HS100 flight"
 were wrong. 2.7–3.7 is the ski section's Cl/Cd (or early-model trim values), **not** the

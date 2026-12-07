@@ -35,6 +35,11 @@ export function predictLandingM(
   const windX = -wind.alongMs;
   const windY = wind.verticalMs;
   const chord = view.chordRad;
+  // Corridor efficiency terms must mirror the sim's flight integration
+  // exactly, or the projection lies about what the current style will do.
+  const st = profile.stability;
+  const bandEdgeX = built.poly.atS(built.poly.marks.tableEdgeS).x;
+  const bandFullX = built.poly.atS(built.poly.marks.hsPointS).x;
   let x = view.x;
   let y = view.y;
   let vx = view.vx;
@@ -57,8 +62,15 @@ export function predictLandingM(
     const groundMult =
       1 + profile.aero.groundEffectGain * Math.exp(-gapNow / profile.aero.groundEffectScaleHeightM);
     const q = 0.5 * rho * va * va;
-    const lift = q * areas.liftArea * groundMult;
-    const drag = q * areas.dragArea;
+    const alphaDeg = alpha / DEG_TO_RAD;
+    const bandCenter =
+      st.bandStartCenterDeg +
+      (st.comfortCenterDeg - st.bandStartCenterDeg) *
+        clamp((x - bandEdgeX) / Math.max(1e-6, bandFullX - bandEdgeX), 0, 1);
+    const excessHigh = Math.max(0, alphaDeg - (bandCenter + st.comfortHalfWidthDeg)) / 10;
+    const excessLow = Math.max(0, bandCenter - st.comfortHalfWidthDeg - alphaDeg) / 10;
+    const lift = q * areas.liftArea * groundMult * (1 - st.bandLiftLoss * excessLow);
+    const drag = q * areas.dragArea * (1 + st.bandDragGain * excessHigh);
     const fx = lift * (-vay / va) - drag * (vax / va);
     const fy = lift * (vax / va) - drag * (vay / va) - g * mass;
     vx += (fx / mass) * dt;

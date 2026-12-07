@@ -16,6 +16,7 @@ interface Probe {
   gapM: number;
   vyMs: number;
   alphaDeg: number;
+  bandDeg: number;
   speedMs: number;
   charge: number;
   timeS: number;
@@ -60,7 +61,27 @@ const stream = (page: Page): Promise<Stream> =>
   page.evaluate(() => (window as unknown as EsjWindow).__esj!.telemetryStream());
 
 async function waitForRun(page: Page): Promise<void> {
-  await expect.poll(async () => (await probe(page))?.phase, { timeout: 15_000 }).toBe('inrun');
+  // Slow software rendering can let an idle passive jump finish before we
+  // look, or hand us a run already too close to the gate to charge (0.9 s +
+  // reaction). Restart (up to a few times) until we get a full run; the fast
+  // restart joins ~3.5 s before the gate, which leaves charge margin.
+  let restarted = 0;
+  await expect
+    .poll(
+      async () => {
+        const p = await probe(page);
+        const phase = p?.phase;
+        const timeToGate = p ? (p.tableEdgeS - p.idealLeadM - p.trackS) / p.speedMs : 99;
+        if (restarted < 4 && (phase === 'outrun' || phase === 'stopped' || timeToGate < 2.5)) {
+          restarted++;
+          await page.keyboard.press('r');
+          return (await probe(page))?.phase;
+        }
+        return phase;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe('inrun');
 }
 
 /**
@@ -129,7 +150,7 @@ async function flyJump(
         shotTakeoff = true;
         await page.screenshot({ path: '/tmp/esj/m5-shots/01-takeoff.png' });
       }
-      if (opts.onFlightShot && !flightShotDone && (p.takeoffAgeS ?? 0) > 1.0 && p.gapM > 2) {
+      if (opts.onFlightShot && !flightShotDone && (p.takeoffAgeS ?? 0) > 1.0) {
         flightShotDone = true;
         await opts.onFlightShot();
       }
@@ -145,10 +166,14 @@ async function flyJump(
           return proj && kd ? (kd.textContent ?? '') : '';
         });
       }
-      if (p.alphaDeg < 30 && !pitchUp) {
+      // Fly the style corridor (M16): the target rises with along-hill
+      // progress, so the pilot tracks band+3 with a keyboard-sized deadband
+      // instead of freezing one attitude.
+      const bandTarget = (p.bandDeg ?? 0) > 0 ? p.bandDeg + 3 : 33;
+      if (p.alphaDeg < bandTarget - 2 && !pitchUp) {
         await page.keyboard.down('ArrowUp');
         pitchUp = true;
-      } else if (p.alphaDeg > 35 && pitchUp) {
+      } else if (p.alphaDeg > bandTarget + 4 && pitchUp) {
         await page.keyboard.up('ArrowUp');
         pitchUp = false;
       }
@@ -416,24 +441,39 @@ test.describe('playable prototype — full jump loop', () => {
     expect(gate.built.poly.marks.tableEdgeS - (gate.gateS ?? 0)).toBeCloseTo(2.4, 1);
 
     // 2) Takeoff flash: verdict + milliseconds + push quality, mid-flight.
+    //    Plus (M16) the style corridor gauge: visible in flight, with the band
+    //    the player must ride actually rising through the flight.
     let flashText = '';
+    let bandEarly = 0;
+    let bandLate = 0;
     await flyJump(page, {
       shots: false,
       onFlightStart: async () => {
+        bandEarly = (await probe(page))?.bandDeg ?? 0;
+        await expect(page.getByTestId('hud-alpha')).toBeVisible();
         await expect
           .poll(
-            async () =>
-              (await page
-                .getByTestId('hud-takeoff-flash')
-                .textContent()
-                .catch(() => null)) ?? '',
+            async () => {
+              const t =
+                (await page
+                  .getByTestId('hud-takeoff-flash')
+                  .textContent()
+                  .catch(() => null)) ?? '';
+              if (t) flashText = t; // capture the instant it appears (it expires fast)
+              return t;
+            },
             { timeout: 5_000 },
           )
           .toMatch(/takeoff/);
-        flashText = (await page.getByTestId('hud-takeoff-flash').textContent()) ?? '';
+      },
+      onFlightShot: async () => {
+        bandLate = (await probe(page))?.bandDeg ?? 0;
+        await page.screenshot({ path: '/tmp/esj/m5-shots/17-alpha-gauge.png' });
       },
     });
     expect(flashText).toMatch(/(Perfect|early|late) takeoff · [+−]\d+ ms · \d+% push/);
+    expect(bandEarly).toBeGreaterThan(15);
+    expect(bandLate).toBeGreaterThan(bandEarly + 1);
 
     // 3) Attribution card leads with the biggest factor (rows ranked by |m|).
     const attrib = page.getByTestId('hud-attrib');

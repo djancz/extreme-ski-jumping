@@ -38,7 +38,10 @@ across an abyss. The tension is always the same: _master the flight, survive the
    0.4), late releases graded through a short on-surface hold-off, and an instant
    post-takeoff flash reporting ms and push quality (ADR-0010).
 4. **Flight** — player manages angle of attack (torso pitch), V-style opening, and
-   stability; disturbances (gusts, takeoff imperfections) require active damping.
+   stability. Since M16 the efficient comfort corridor **rises** through the flight
+   (≈ 26° at takeoff → ≈ 36° at landing [~]): piloting means continuously tracking the
+   moving band — too low bleeds lift, too high bleeds drag, past the edge comes stall
+   (ADR-0011). Disturbances (gusts, takeoff imperfections) require active damping.
 5. **Landing preparation** — flatten posture, commit to telemark stance at the right
    moment.
 6. **Landing / crash** — clean telemark, jump-out, or fall; severity depends on
@@ -138,7 +141,8 @@ aero-efficiency loss moments — "why did this jump work?" is a first-class UI f
 - Feel: alpine sports broadcast, not a dashboard. Bright snow + deep night-blue, accent
   electric blue; condensed display type for distances (big numbers), generous whitespace,
   minimal chrome during flight.
-- HUD during flight: speed, estimated distance, wind arrow, stability meter (fade-out for
+- HUD during flight: speed, estimated distance, wind arrow, α corridor gauge (needle,
+  rising band, stall-edge marker, wobble column), stability meter (fade-out for
   immersion on higher difficulties).
 - Menus: main → mode → hill picker (the hill list is the progression ladder, visualized
   as an elevation of hill sizes).

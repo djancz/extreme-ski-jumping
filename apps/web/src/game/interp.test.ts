@@ -13,6 +13,7 @@ function state(over: Partial<SimState>): SimState {
     vx: 0,
     vy: 0,
     alphaRad: 0,
+    styleBandDeg: 30,
     chordRad: 0,
     vOpen: 0,
     wobble: 0,

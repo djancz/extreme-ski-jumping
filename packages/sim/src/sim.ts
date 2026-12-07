@@ -79,6 +79,10 @@ export class Simulation {
   private vy = 0;
   private chordRad = 0;
   private alphaRad = 0;
+  // Style-band rotation (M16): center rises with along-hill progress.
+  private bandCenterDeg = 22;
+  private bandStartX = 0;
+  private bandFullX = 1;
   private vOpen = 0;
   private wobble = 0;
   private charge = 0;
@@ -128,6 +132,9 @@ export class Simulation {
     const edge = this.hill.tableEdge;
     this.x = edge.x;
     this.y = edge.y;
+    this.bandCenterDeg = this.profile.stability.bandStartCenterDeg;
+    this.bandStartX = edge.x;
+    this.bandFullX = this.hill.poly.atS(this.hill.poly.marks.hsPointS).x;
   }
 
   pushCommand(tick: number, cmd: PlayerCommand): void {
@@ -158,6 +165,7 @@ export class Simulation {
       vx: this.vx,
       vy: this.vy,
       alphaRad: this.alphaRad,
+      styleBandDeg: this.bandCenterDeg,
       chordRad: this.chordRad,
       vOpen: this.vOpen,
       wobble: this.wobble,
@@ -414,8 +422,17 @@ export class Simulation {
     // Stability dynamics (simplified short/long oscillation coupling).
     // Risk is asymmetric: α above the style band (ski too vertical → stall-side)
     // destabilises strongly; below the band (collapsed/flat) is milder.
-    const bandMax = st.comfortCenterDeg + st.comfortHalfWidthDeg;
-    const bandMin = st.comfortCenterDeg - st.comfortHalfWidthDeg;
+    // The band itself rotates upward with along-hill progress (M16): flying
+    // the line means continuously raising the ski line, not setting α once.
+    const bandProg = clamp(
+      (this.x - this.bandStartX) / Math.max(1e-6, this.bandFullX - this.bandStartX),
+      0,
+      1,
+    );
+    this.bandCenterDeg =
+      st.bandStartCenterDeg + (st.comfortCenterDeg - st.bandStartCenterDeg) * bandProg;
+    const bandMax = this.bandCenterDeg + st.comfortHalfWidthDeg;
+    const bandMin = this.bandCenterDeg - st.comfortHalfWidthDeg;
     const excessHigh = Math.max(0, alphaDeg - bandMax) / 10;
     const excessLow = Math.max(0, bandMin - alphaDeg) / 10;
     let dw = st.growthPerS * (excessHigh + 0.35 * excessLow) - st.decayPerS * this.wobble;
@@ -438,11 +455,13 @@ export class Simulation {
     const vCmd = clamp(this.active.vOpen ?? 0, 0, 1);
     this.vOpen = clamp(this.vOpen + clamp(vCmd - this.vOpen, -1.5 * h, 1.5 * h), 0, 1);
     const pitchCmd = clamp(this.active.pitch ?? 0, -1, 1);
-    // +pitch raises the ski line against the airflow (increases α). Top
-    // jumpers reach stable flight style within ~0.5 s of takeoff, hence the
-    // high rate; real landings fly tips above horizontal, hence wide top clamp.
+    // +pitch raises the ski line against the airflow (increases α). Rate
+    // authority is profile tuning (stability.pitchRateDegS): fast enough to
+    // set style within ~1 s, slow enough that binary-key overshoot stays
+    // inside the style corridor (M16). Real landings fly tips above
+    // horizontal, hence the wide top clamp.
     this.chordRad = clamp(
-      this.chordRad + pitchCmd * 60 * DEG_TO_RAD * h,
+      this.chordRad + pitchCmd * st.pitchRateDegS * DEG_TO_RAD * h,
       -45 * DEG_TO_RAD,
       12 * DEG_TO_RAD,
     );
@@ -465,8 +484,8 @@ export class Simulation {
       1 +
       this.profile.aero.groundEffectGain *
         Math.exp(-gapNow / this.profile.aero.groundEffectScaleHeightM);
-    const lift = q * areas.liftArea * groundMult;
-    const drag = q * areas.dragArea;
+    const lift = q * areas.liftArea * groundMult * (1 - st.bandLiftLoss * excessLow);
+    const drag = q * areas.dragArea * (1 + st.bandDragGain * excessHigh);
     // Lift ⟂ relative wind, rotated "up"; drag opposes relative wind.
     const lx = -vay / va;
     const ly = vax / va;

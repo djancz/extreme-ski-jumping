@@ -24,9 +24,39 @@ export interface AeroTable {
 }
 
 export interface StabilityParams {
-  /** Comfort band center / half-width for α (deg). */
+  /** Comfort band center / half-width for α (deg). `comfortCenterDeg` is the
+   * band center once the style has rotated up to its landing attitude. */
   comfortCenterDeg: number;
   comfortHalfWidthDeg: number;
+  /**
+   * Band center at the takeoff table (deg). Real jumpers start the flight
+   * style flatter and rotate the ski line up through the flight (takeoff
+   * α ≈ 20–25° rising toward the measured landing α ≈ 40° [~], Funato &
+   * Sakurai 2026 review). The band center rises linearly with along-hill
+   * progress from the table edge to the hill-size point and holds there, so
+   * holding one fixed attitude falls behind it — flying the line means
+   * rotating up with the band, on every hill size. Equal to
+   * `comfortCenterDeg` for a static (forgiving) band.
+   */
+  bandStartCenterDeg: number;
+  /**
+   * Style-corridor efficiency (M16): outside the band the posture stops being
+   * aerodynamically productive — too vertical the skis stand up in the wind
+   * (extra drag per 10° above the band), too flat the style leaks lift (lift
+   * loss per 10° below). Inside the corridor no penalty applies, so the
+   * corridor itself is the efficient line and riding the rising band beats
+   * both freezing one attitude and grinding against the stall edge.
+   * [~→cal M16]; 0/0 keeps the old wobble-only behaviour (arcade).
+   */
+  bandDragGain: number;
+  bandLiftLoss: number;
+  /**
+   * Ski-line (pitch) rate authority, deg/s. 60 [seed→M3] gave light-switch
+   * controls whose binary-key overshoot (rate × reaction delay) is wider than
+   * the corridor itself; 45 [→cal M16] keeps style-setting fast (α reaches
+   * target ≈ 0.8 s) while making the corridor steerable with keyboard taps.
+   */
+  pitchRateDegS: number;
   /** Wobble growth per second per unit of α excess outside comfort. */
   growthPerS: number;
   /** Natural wobble decay per second. */
@@ -118,7 +148,9 @@ const ALPHA = [5, 10, 15, 20, 25, 30, 35, 40, 45];
 export const REALISTIC: TuningProfile = {
   id: 'realistic',
   liftScale: 0.96, // [cal→M3] Milestone-3 calibration sweep (see docs/physics.md §7)
-  dragScale: 1.0,
+  dragScale: 1.1, // [cal→M16] recalibrated with the style corridor (ADR-0011):
+  // the corridor removes the old wobble tax from an in-band anchor flight, so
+  // baseline drag was retuned to hold every calibration anchor (physics.md §7).
   aero: {
     alphaDeg: ALPHA,
     // [seed→cal] Total lift/drag AREAS for the V-style, fitted to measured
@@ -136,6 +168,10 @@ export const REALISTIC: TuningProfile = {
   stability: {
     comfortCenterDeg: 36, // [~] measured landing α ≈ 40°; style operates high
     comfortHalfWidthDeg: 7,
+    bandStartCenterDeg: 26, // [~→cal M16] flatter early style, rotates up
+    bandDragGain: 0.8, // [~→cal M16] standing skis past the top of the corridor
+    bandLiftLoss: 0.4, // [~→cal M16] collapsed style under its bottom
+    pitchRateDegS: 45, // [~→cal M16] binary keys must fit inside the corridor
     growthPerS: 0.9,
     decayPerS: 0.35,
     dampActivePerS: 1.1,
@@ -189,7 +225,15 @@ export const ARCADE: TuningProfile = {
   id: 'arcade',
   liftScale: REALISTIC.liftScale * 1.08,
   dragScale: REALISTIC.dragScale * 0.9,
-  stability: { ...REALISTIC.stability, growthPerS: 0.5, dampActivePerS: 1.6 },
+  stability: {
+    ...REALISTIC.stability,
+    bandStartCenterDeg: REALISTIC.stability.comfortCenterDeg, // static band: fly-and-hang stays viable
+    bandDragGain: 0, // forgiving profile: wobble-only, no corridor-efficiency bite
+    bandLiftLoss: 0,
+    pitchRateDegS: 60, // forgiving profile keeps the original authority
+    growthPerS: 0.5,
+    dampActivePerS: 1.6,
+  },
   takeoff: { ...REALISTIC.takeoff, timingTauS: 0.2, impulseMs: 3.6 },
   landing: { ...REALISTIC.landing, fallNormalMs: 10 },
   wind: { ...REALISTIC.wind, gustScale: 0.5 },
