@@ -1,5 +1,205 @@
 /**
- * @esj/scoring — versioned, configurable rulesets (FIS-style and simplified).
- * Implemented in Milestone 5 / Phase 2. See docs/roadmap.md.
+ * @esj/scoring — versioned competition rulesets (FIS-style).
+ * Deterministic and pure: same input + seed → same score. Judge "opinions"
+ * come from the seeded shared RNG, never from ambient randomness.
+ *
+ * ruleset-fis-v1 anchors (provenance in docs/scoring.md):
+ * - ICR 432 distance points [V]: 60 pts at K; meter value 2.2 (K 75–79),
+ *   2.0 (K 80–99), 1.8 (K 100–134); ski flying (K ≥ 185): 120 pts at K,
+ *   1.2 pts/m. Distances measured to 0.5 m.
+ * - ICR 433 style [V]: five judges, marks 0–20 in 0.5 steps, highest and
+ *   lowest dropped, remaining three summed (max 60).
+ * - FIS Judging Guidelines 2024 [V]: per-judge deductions — flight up to 5.0,
+ *   landing up to 5.0 (missing telemark ≈ 3.0), outrun up to 7.0 (fall 4–6).
+ * - Wind compensation (FIS since 2009, current WC sheets [V]): measured mean
+ *   wind along the hill × hill factor; headwind subtracts, tailwind adds;
+ *   tailwind factor = 1.5 × headwind factor (2026 sheets). Hill factors are
+ *   published per hill — ours interpolate real sheets [~] until the Phase-2
+ *   measured-profile pass attaches real factors to real hills.
  */
-export const SCORING_PACKAGE_VERSION = '0.0.1';
+
+import { clamp, createRng } from '@esj/shared';
+
+export const RULESET_FIS_V1 = 'ruleset-fis-v1';
+
+export type ScoredOutcome = 'telemark' | 'landed' | 'jump-out' | 'fall' | 'crash';
+
+/** One flight sample for the style model (subset of the telemetry frame). */
+export interface StyleSample {
+  alphaDeg: number;
+  wobble: number; // 0..~1 amplitude
+  vOpen: number; // 0..1
+}
+
+export interface HillScoreParams {
+  kM: number;
+  hsM: number;
+}
+
+export interface JumpScoreInput {
+  distanceM: number; // along landing curve from table edge
+  outcome: ScoredOutcome;
+  telemarkQuality: number; // 0..1 (from the simulation landing event)
+  flight: StyleSample[]; // flight-phase samples
+  /** Mean wind along the hill during flight; positive = headwind. */
+  avgWindMs: number;
+  /** Deterministic seed for the simulated judge panel (replayable). */
+  seed: number;
+}
+
+export interface JumpScore {
+  rulesetId: typeof RULESET_FIS_V1;
+  /** Officially measured distance (0.5 m steps). */
+  distanceM: number;
+  distancePoints: number;
+  judgeScores: [number, number, number, number, number];
+  droppedHigh: number;
+  droppedLow: number;
+  stylePoints: number; // 0..60
+  windMs: number;
+  windFactor: number; // pts per m/s of the branch applied
+  windPoints: number; // signed: headwind negative, tailwind positive
+  totalPoints: number;
+}
+
+/** Distance points per ICR 432 (real published meter values). */
+export function meterValue(kM: number): number {
+  if (kM >= 185) return 1.2; // ski flying
+  if (kM >= 100) return 1.8; // large hill
+  if (kM >= 80) return 2.0; // normal hill
+  return 2.2; // K 75–79
+}
+
+export function distancePoints(kM: number, distanceM: number): number {
+  const base = kM >= 185 ? 120 : 60;
+  const mv = meterValue(kM);
+  return round01(base + (distanceM - kM) * mv);
+}
+
+/**
+ * Headwind wind factor [pts/(m/s)], interpolated from published World Cup
+ * jury sheets [~]: HS90/K81→8.00, HS100/K90→8.00, HS142/K120→11.70,
+ * HS140/K125→10.80, HS147/K130→11.70. Beyond K130 we hold the largest known
+ * factor — flying-hill sheets were not available in this research pass, so
+ * K > 130 keeps the flag [~] and caps at 11.70 rather than invent values.
+ */
+const WIND_ANCHORS: [number, number][] = [
+  [75, 7.0],
+  [81, 8.0],
+  [90, 8.0],
+  [106, 9.3], // Oberstdorf HS137 intermediate [~]
+  [120, 11.7],
+  [125, 10.8],
+  [130, 11.7],
+  [185, 11.7], // capped — unmeasured beyond large hill [~]
+];
+
+export function headWindFactor(kM: number): number {
+  const a = WIND_ANCHORS;
+  if (kM <= a[0]![0]) return a[0]![1];
+  for (let i = 1; i < a.length; i++) {
+    const [k0, f0] = a[i - 1]!;
+    const [k1, f1] = a[i]!;
+    if (kM <= k1) return f0 + ((kM - k0) / (k1 - k0)) * (f1 - f0);
+  }
+  return a[a.length - 1]![1];
+}
+
+/**
+ * Wind compensation points: headwind costs, tailwind earns.
+ * Tailwind factor = 1.5× headwind (current FIS sheets [V]).
+ * Pure function of (meanWind, factor) so the real Willingen example is testable:
+ * 0.86 m/s headwind × 11.70 → −10.1 pts.
+ */
+export function windPoints(avgWindMs: number, kM: number): { points: number; factor: number } {
+  const head = headWindFactor(kM);
+  const factor = avgWindMs >= 0 ? head : head * 1.5;
+  return { points: round01(-avgWindMs * factor), factor };
+}
+
+/** Drop one highest and one lowest mark, sum the rest (ICR 433 [V]). */
+export function sumAfterDropping(scores: number[]): number {
+  const sorted = [...scores].sort((a, b) => a - b);
+  const mid = sorted.slice(1, sorted.length - 1);
+  return round05(mid.reduce((acc, s) => acc + s, 0));
+}
+
+function round05(x: number): number {
+  return Math.round(x * 2) / 2;
+}
+
+/** Result sheets carry distance/compensation points at 0.1 resolution. */
+function round01(x: number): number {
+  return Math.round(x * 10) / 10;
+}
+
+interface Deductions {
+  flight: number;
+  landing: number;
+  outrun: number;
+}
+
+/** Deduction model from observable flight/landing metrics (Guidelines caps). */
+function judgeDeductions(input: JumpScoreInput): Deductions {
+  const n = Math.max(1, input.flight.length);
+  const wobbleRms = Math.sqrt(input.flight.reduce((acc, f) => acc + f.wobble * f.wobble, 0) / n);
+  const alphaErr = input.flight.reduce((acc, f) => acc + Math.abs(f.alphaDeg - 32), 0) / n;
+  const vOpenAvg = input.flight.reduce((acc, f) => acc + f.vOpen, 0) / n;
+  const flight = clamp(2.0 * wobbleRms + 0.12 * alphaErr + 1.2 * (1 - vOpenAvg), 0, 5);
+
+  let landing = 0;
+  let outrun = 0;
+  switch (input.outcome) {
+    case 'telemark':
+      landing = (1 - input.telemarkQuality) * 1.5; // stuck but soft = smaller deduction
+      break;
+    case 'landed':
+      landing = 2.5; // no telemark (ICR: missing telemark ≈ 0.5–3.0 [V])
+      break;
+    case 'jump-out':
+      landing = 2.0 + (1 - input.telemarkQuality) * 1.0; // no points for past-HS position
+      break;
+    case 'fall':
+      landing = 4.5; // body/hand contact
+      outrun = 3.0; // uncontrolled outrun
+      break;
+    case 'crash':
+      landing = 5.0;
+      outrun = 6.0;
+      break;
+  }
+  return { flight: round05(flight), landing: round05(landing), outrun: round05(outrun) };
+}
+
+/** Five simulated judges, seeded: shared bias ±0.25, 0.5 mark steps (ICR 433). */
+export function computeJumpScore(hill: HillScoreParams, input: JumpScoreInput): JumpScore {
+  const ded = judgeDeductions(input);
+  const rng = createRng(input.seed);
+  const marks: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const bias = (rng.next() - 0.5) * 0.5; // ±0.25 pts
+    marks.push(clamp(round05(20 - ded.flight - ded.landing - ded.outrun + bias), 0, 20));
+  }
+  const sorted = [...marks].sort((a, b) => a - b);
+  const droppedLow = sorted[0]!;
+  const droppedHigh = sorted[sorted.length - 1]!;
+  const stylePoints = sumAfterDropping(marks);
+
+  const measured = Math.round(input.distanceM * 2) / 2; // official 0.5 m measurement
+  const distPts = distancePoints(hill.kM, measured);
+  const wind = windPoints(input.avgWindMs, hill.kM);
+
+  return {
+    rulesetId: RULESET_FIS_V1,
+    distanceM: measured,
+    distancePoints: distPts,
+    judgeScores: marks as JumpScore['judgeScores'],
+    droppedHigh,
+    droppedLow,
+    stylePoints,
+    windMs: input.avgWindMs,
+    windFactor: wind.factor,
+    windPoints: wind.points,
+    totalPoints: round01(distPts + stylePoints + wind.points),
+  };
+}

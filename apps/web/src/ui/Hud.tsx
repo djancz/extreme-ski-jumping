@@ -43,6 +43,15 @@ function meterText(m: number): string {
   return `${sign}${Math.abs(m).toFixed(1)} m`;
 }
 
+/** Which displayed judge marks are the dropped high/low (ICR 433 display). */
+function judgeDropped(marks: number[], i: number): boolean {
+  const min = Math.min(...marks);
+  const max = Math.max(...marks);
+  const lowIdx = marks.indexOf(min);
+  const highIdx = marks.lastIndexOf(max);
+  return i === lowIdx || i === highIdx;
+}
+
 function Hud({ engine }: { engine: GameEngine }) {
   const s = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const fresh = (tS: number): boolean => s.timeS - tS < 4;
@@ -161,6 +170,23 @@ function Hud({ engine }: { engine: GameEngine }) {
             {OUTCOME_TEXT[s.landing.outcome] ?? s.landing.outcome}
           </div>
           <div className="outcome-note">{outcomeNote(s.landing.distanceM, s.kM, s.hsM)}</div>
+          {s.score && (
+            <div className="score" data-testid="hud-points">
+              <span className="points">{s.score.totalPoints.toFixed(1)} pts</span>
+              <div className="score-parts">
+                DIST {s.score.distancePoints.toFixed(1)} · STYLE {s.score.stylePoints.toFixed(1)} ·
+                WIND {s.score.windPoints >= 0 ? '+' : '−'}
+                {Math.abs(s.score.windPoints).toFixed(1)}
+              </div>
+              <div className="score-judges" data-testid="hud-judges">
+                {s.score.judgeScores.map((m, i) => (
+                  <span key={i} className={judgeDropped(s.score!.judgeScores, i) ? 'dropped' : ''}>
+                    {m.toFixed(1)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {s.phase === 'stopped' && <div className="retry">Press R to jump again</div>}
         </div>
       )}

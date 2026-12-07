@@ -225,6 +225,37 @@ body {
   opacity: 0.85;
 }
 
+/* Competition score — the broadcast lower-third read. */
+.score {
+  margin-top: 8px;
+  background: var(--esj-panel);
+  border-radius: 10px;
+  padding: 6px 14px;
+}
+.score .points {
+  font-size: 30px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.score-parts {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  opacity: 0.9;
+  margin-top: 2px;
+}
+.score-judges {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  font-size: 12px;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.score-judges .dropped {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+
 /* Live landing projection (flight) — causal feedback while it still matters. */
 .projection {
   position: absolute;

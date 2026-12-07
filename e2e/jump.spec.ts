@@ -162,6 +162,14 @@ test.describe('playable prototype — full jump loop', () => {
     expect(attribText).toContain('Takeoff timing');
     expect(attribText).toContain('Wind today');
 
+    // Competition score (ruleset-fis-v1) reads on the landing card.
+    const pts = await page.getByTestId('hud-points').innerText();
+    expect(pts).toMatch(/\d+\.\d pts/);
+    expect(pts).toContain('DIST');
+    expect(pts).toContain('STYLE');
+    const judges = (await page.getByTestId('hud-judges').innerText()).split(/\s+/).filter(Boolean);
+    expect(judges.length).toBe(5);
+
     // Telemetry overlay contract v1 recorded the whole flight.
     const s = await stream(page);
     expect(s.contractVersion).toBe(1);

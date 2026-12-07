@@ -18,6 +18,7 @@ import {
   type TelemetryFrame,
   type TelemetryStream,
 } from '@esj/headless';
+import { computeJumpScore, type JumpScore } from '@esj/scoring';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, predictLandingM, type Attribution } from './analysis.ts';
 import { InputController } from './input.ts';
@@ -56,6 +57,8 @@ export interface HudSnapshot {
   telemarkLocked: boolean;
   /** Post-jump causal-feedback attribution (set once the jump is scored). */
   attribution: Attribution | null;
+  /** FIS-style competition score for the last jump (ruleset-fis-v1). */
+  score: JumpScore | null;
   fps: number;
   cameraMode: CameraMode;
   overlayOn: boolean;
@@ -119,6 +122,9 @@ export class GameEngine {
   private takeoff: HudSnapshot['takeoff'] = null;
   private landing: LandingEvent | null = null;
   private attribution: Attribution | null = null;
+  private score: JumpScore | null = null;
+  private flightWindSum = 0;
+  private flightWindTicks = 0;
   private takeoffExitV = 25;
   private takeoffTimingErrS = 0;
   private predSmoothed: number | null = null;
@@ -197,6 +203,9 @@ export class GameEngine {
     this.takeoff = null;
     this.landing = null;
     this.attribution = null;
+    this.score = null;
+    this.flightWindSum = 0;
+    this.flightWindTicks = 0;
     this.predSmoothed = null;
     this.wasStance = false;
     this.teleLockedT = null;
@@ -349,11 +358,35 @@ export class GameEngine {
           timeS: e.timeS,
         };
         this.computeAttribution(e);
+        this.computeScore(e);
         this.notify();
       } else if (e.kind === 'finish') {
         this.notify();
       }
     }
+  }
+
+  /**
+   * Competition score (ruleset-fis-v1) from this jump's own observables:
+   * measured distance, telemark quality, the recorded flight frames and the
+   * tick-averaged flight wind. Same seed every replay → same judges.
+   */
+  private computeScore(e: SimEvent & { kind: 'landing' }): void {
+    const def = this.hillDef();
+    const flight = this.frames
+      .filter((f) => f.phase === 'flight')
+      .map((f) => ({ alphaDeg: f.alphaDeg, wobble: f.wobble, vOpen: f.vOpen }));
+    this.score = computeJumpScore(
+      { kM: def.kM, hsM: def.hsM },
+      {
+        distanceM: e.distanceM,
+        outcome: e.outcome,
+        telemarkQuality: e.telemarkQuality,
+        flight,
+        avgWindMs: this.flightWindSum / Math.max(1, this.flightWindTicks),
+        seed: 2000 + this.jumpIndex,
+      },
+    );
   }
 
   /**
@@ -455,6 +488,7 @@ export class GameEngine {
       predDistanceM: this.curr.phase === 'flight' ? this.predSmoothed : null,
       telemarkLocked: this.teleLockedT !== null && s.timeS - this.teleLockedT < 1.2,
       attribution: this.attribution,
+      score: this.score,
       fps: this.fps,
       cameraMode: this.cameraMode,
       overlayOn: this.overlayOn,
@@ -500,6 +534,10 @@ export class GameEngine {
       this.prev = this.curr;
       this.sim.step(1);
       this.curr = this.sim.getState();
+      if (this.curr.phase === 'flight') {
+        this.flightWindSum += this.sim.sampleWind().alongMs;
+        this.flightWindTicks++;
+      }
       this.handleEvents(this.sim.drainEvents());
       if (this.curr.tick % TEL_EVERY === 0) this.recordFrame();
       this.acc -= SIM_DT;
