@@ -450,7 +450,8 @@ export class GameEngine {
     if (this.acc > 0.5) this.acc = 0.5; // after long stalls: don't replay time
 
     const view = interpSimState(this.prev, this.curr, this.acc / SIM_DT);
-    this.scene.update(view, dt, this.cameraMode, this.overlayOn);
+    const wind = this.sim.sampleWind();
+    this.scene.update(view, dt, this.cameraMode, this.overlayOn, wind);
     if (this.frames.length > this.trailSent) {
       this.scene.extendTrail(this.frames, this.trailSent);
       this.trailSent = this.frames.length;

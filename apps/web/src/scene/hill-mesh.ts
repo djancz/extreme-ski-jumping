@@ -14,7 +14,7 @@ const SKIRT = 0xc3cfda;
 const STRUCTURE = 0x33475c;
 
 /** Half-width of the jump track at arc position s (m). */
-function halfWidth(built: BuiltHill, s: number): number {
+export function halfWidth(built: BuiltHill, s: number): number {
   const m = built.poly.marks;
   if (s <= m.tableEdgeS) return 1.4; // narrow inrun track
   const intoLanding = s - m.tableEdgeS;

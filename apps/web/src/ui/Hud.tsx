@@ -102,7 +102,14 @@ function Hud({ engine }: { engine: GameEngine }) {
         <span className="unit">km/h</span>
       </div>
 
-      <div className="cue">{CUE_TEXT[s.cue]}</div>
+      <div
+        className={`cue ${
+          s.cue === 'telemark' ? 'cue-alert' : s.cue === 'release' ? 'cue-release' : ''
+        }`}
+        data-testid="hud-cue"
+      >
+        {CUE_TEXT[s.cue]}
+      </div>
 
       {s.takeoff && fresh(s.takeoff.timeS) && (
         <div className="toast">Takeoff {s.takeoff.qualityPct}%</div>

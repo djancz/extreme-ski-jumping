@@ -136,6 +136,24 @@ body {
   padding: 6px 18px;
   white-space: nowrap;
 }
+.cue-release {
+  color: var(--esj-warn);
+  font-weight: 600;
+}
+.cue-alert {
+  background: rgba(255, 59, 48, 0.88);
+  font-weight: 700;
+  font-size: 17px;
+  animation: cue-pulse 0.35s ease-in-out infinite alternate;
+}
+@keyframes cue-pulse {
+  from {
+    transform: translateX(-50%) scale(1);
+  }
+  to {
+    transform: translateX(-50%) scale(1.14);
+  }
+}
 
 .toast {
   position: absolute;

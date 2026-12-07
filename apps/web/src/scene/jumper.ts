@@ -92,11 +92,14 @@ export class JumperRig {
     this.group.rotation.set(0, 0, 0);
 
     if (flight) {
-      // Skis: chord line + wobble sway.
+      // Skis: chord line + wobble sway; V-style yaws the tips out *and* rolls
+      // the skis onto their inside edges so the V reads from side cameras too.
       const sway = Math.sin(this.poseT * 13) * view.wobble * 0.05;
-      this.skiL.rotation.set(0, view.vOpen * 0.38, view.chordRad + sway);
-      this.skiR.rotation.set(0, -view.vOpen * 0.38, view.chordRad + sway);
-      // Torso leans with the airflow; arms trail along the body.
+      const v = view.vOpen;
+      this.skiL.rotation.set(-v * 0.42, v * 0.38, view.chordRad + sway);
+      this.skiR.rotation.set(v * 0.42, -v * 0.38, view.chordRad + sway);
+      // Torso leans with the airflow; in V the arms sweep back tight along
+      // the body (real style) — the pull-in is what reads from the side.
       const bodyAngle = THREE.MathUtils.clamp(airAngle + view.alphaRad * 0.28, -1.2, 0.35);
       this.torso.rotation.set(0, 0, bodyAngle);
       this.torso.position.y = view.telemarkStance ? 0.5 : 0.35;
@@ -107,11 +110,15 @@ export class JumperRig {
         this.torso.rotation.z = bodyAngle + 0.5;
         this.armL.rotation.z = 0.9;
         this.armR.rotation.z = -0.9;
+        this.armL.position.set(0.05, 0.1, -0.22);
+        this.armR.position.set(0.05, 0.1, 0.22);
       } else {
-        this.skiL.position.set(0, 0, -0.13);
-        this.skiR.position.set(0, 0, 0.13);
-        this.armL.rotation.z = 0.05;
-        this.armR.rotation.z = -0.05;
+        this.skiL.position.set(0, v * 0.07, -0.13);
+        this.skiR.position.set(0, v * 0.07, 0.13);
+        this.armL.rotation.z = 0.05 - v * 0.35;
+        this.armR.rotation.z = -0.05 + v * 0.35;
+        this.armL.position.set(0.05 - v * 0.14, 0.1, -0.22 + v * 0.05);
+        this.armR.position.set(0.05 - v * 0.14, 0.1, 0.22 - v * 0.05);
       }
       // Group rotation is per-ski in flight; keep the root upright.
     } else {
@@ -127,13 +134,15 @@ export class JumperRig {
         this.group.position.y = view.y + Math.abs(Math.sin(this.crashRoll)) * 0.35;
         this.torso.rotation.z = Math.sin(this.crashRoll) * 0.6;
       } else if (view.phase === 'inrun') {
+        // Deep aggressive crouch: torso drops and folds toward the thighs as
+        // the charge builds — reads clearly as "charging" from every camera.
         const crouch = THREE.MathUtils.clamp(view.charge * 2, 0, 1);
-        this.torso.position.y = 0.95 - crouch * 0.45;
-        this.torso.rotation.z = slope - 0.35 - crouch * 0.75;
-        this.armL.rotation.z = -0.4 - crouch * 0.4;
-        this.armR.rotation.z = -0.4 - crouch * 0.4;
-        this.armL.position.set(-0.15, 0.05, -0.2);
-        this.armR.position.set(-0.15, 0.05, 0.2);
+        this.torso.position.y = 0.95 - crouch * 0.62;
+        this.torso.rotation.z = slope - 0.35 - crouch * 1.1;
+        this.armL.rotation.z = -0.4 - crouch * 0.9;
+        this.armR.rotation.z = -0.4 - crouch * 0.9;
+        this.armL.position.set(-0.15 - crouch * 0.05, 0.05, -0.2);
+        this.armR.position.set(-0.15 - crouch * 0.05, 0.05, 0.2);
       } else {
         this.torso.position.y = 0.95;
         this.torso.rotation.z = slope + 0.1;
