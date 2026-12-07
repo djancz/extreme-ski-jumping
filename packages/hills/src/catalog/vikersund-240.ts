@@ -19,7 +19,7 @@ export const vikersund240: HillDefinition = {
     transitionRadiusM: 150, // ≈0.73·K [~]
     tableAngleDeg: 10.7,
     tableLengthM: 6.8,
-    landingStartAngleDeg: 35, // [~] ski-flying knolls are steep; flattens toward HS
+    landingStartAngleDeg: 36, // [~] ski-flying knolls are steep; flattens toward HS
     landingAngleAtKDeg: 30, // [~] flying hills are deeper than the 0.50–0.55 normal-hill drop rule
     outrunArcRadiusM: 450,
     outrunFlatLengthM: 180,
@@ -39,5 +39,7 @@ export const vikersund240: HillDefinition = {
   notes: [
     'HS 240 / K 200 verified from published World Cup specifications.',
     'Profile parameters are game-side approximations for the prototype phase.',
+    'Landing start 35→36° (2026-12-07): elite distance now lands 239.4 m (−0.3 % of HS);',
+    'previously −4.2 %. Published hill data unchanged.',
   ],
 };

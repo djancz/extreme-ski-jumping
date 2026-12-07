@@ -58,8 +58,14 @@ with documented rules — all **[~]**, each stored in the hill definition with p
 - Transition arc radius ≈ 0.73·K (consistent with K100 ≈ 68–75 m, K120 ≈ 92 m).
 - Takeoff table 9.7–11° (FIS ICR constraint [V]); table length ~6–7 m.
 - Landing profile: parabola anchored at table edge, curvature chosen so the slope passes
-  the target landing angle (~31–35.5° at K) at the K-point distance; outrun flattens from
-  the HS region.
+  the target landing angle at the K-point distance; outrun flattens from the HS region.
+  **Revised 2026-12-07:** the prototype hills are authored flatter (24.5°/30° at K) than
+  the originally assumed ~31–35.5°, because the _verified_ anchor is elite landing
+  distance vs HS (world-class lands HS ± ~10 m) — the calibrated flight model lands
+  elite jumps at HS−3.6/HS−0.3 on the flatter shape and overshoots (+7.9 %) on the
+  steeper reconstruction. Published slope angles are profile reconstructions [~]
+  anyway; Phase 2's real-hill research pass replaces parametric shapes with measured
+  profiles and re-derives this rule from data.
 - K-point and HS are honored as _given values_ [V] — profile is fitted to pass through
   them, not the other way around.
 
