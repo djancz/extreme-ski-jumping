@@ -1,0 +1,105 @@
+# ESJ Development Roadmap
+
+Version 0.1 · Status legend: `[x]` done · `[~]` in progress · `[ ]` planned
+
+> Each milestone ends with a working, tested application and a commit. No milestone is
+> complete until `pnpm verify` passes and the acceptance criteria below are demonstrated
+> (simulation gates via headless runs; gameplay by playing in the browser).
+
+## Phase 0 — Research & architecture — `[~]`
+
+- [x] Repo, git init, toolchain (pnpm workspaces, TS strict, ESLint, Prettier, Vitest)
+- [x] Documentation: README, AGENTS, GDD, architecture, physics model, hill catalog
+- [x] ADRs 0001–0009 for all fundamental decisions
+- [x] Placeholder 3D scene served via `pnpm dev`
+- [~] Research pass: lift/drag-area tables + calibration data retrieval (during M3)
+
+## Phase 1 — Playable physics prototype — active
+
+### Milestone 1 — Foundations `[x]`
+
+Acceptance: repo green under `pnpm verify`; docs committed; dev server serves scene.
+
+### Milestone 2 — Hill system `[ ]`
+
+Parametric hill definitions + builder (inrun/table/landing/outrun), geometry query API,
+4 catalog hills (HS20, HS100-proto, HS240-style, HS5000 synthetic).
+Acceptance: unit tests — K-point/HS distances hit definition values within 0.5 m; normals
+/curvature sane; extreme hill builds and queries without degenerate segments.
+
+### Milestone 3 — Physics core (headless) `[ ]`
+
+Integrator, inrun friction, takeoff window, aero tables, wobble/stability, wind field,
+swept landing detection, crash/outrun, events. Headless CLI: `jump` (telemetry CSV),
+`sweep`, `fuzz`.
+Acceptance (hard gates):
+
+- Calibration anchors of docs/physics.md §7 within stated bands (`realistic`).
+- Fuzz: ≥ 10,000 seeded jumps across the 4 hills — no non-finite state, no tunneling
+  (landing within 0.5 m of true crossing), distances within sane bounds.
+- Takeoff timing sensitivity: ±100 ms changes distance ≥ 2% (skill lever exists).
+- Perf: 1,000 HS130-class jumps < 60 s.
+- Unit tests: aero monotonicity, landing outcome matrix, event ordering.
+
+### Milestone 4 — Tuning & parameter tooling `[ ]`
+
+`realistic/arcade/extreme` profiles as data; CLI sweeps over tuning; telemetry overlay
+contract defined. Acceptance: arcade profile visibly ≥ 10% longer at equal inputs;
+extreme profile switches labeled in config output.
+
+### Milestone 5 — Playable prototype in browser `[ ]`
+
+Three.js hill mesh from hill geometry, procedural jumper, sky/snow/lighting pass,
+keyboard controls (inrun/takeoff/pitch/V/telemark/restart/camera), fixed-timestep loop
+with interpolation, 3 cameras (side/chase/cockpit), HUD (speed/distance/wind), debug
+vector overlay, instant restart < 1 s.
+Acceptance: Playwright E2E completes a jump and reads a distance from the HUD; manual
+playtest session with tuning notes; ≥ 50 FPS on integrated-GPU profile at medium tier.
+
+**Phase 1 exit gate: a playtest finds the jump loop fun enough to continue.**
+
+## Phase 2 — Core single-player game `[ ]`
+
+≥ 10 real hills (research pass w/ provenance) + fictional set; visual identity pass
+(materials, trees, stadium, crowd, quality tiers); refined animation & control schemes
+(playtest-driven); 5+ cameras; Quick Jump + Training modes; `ruleset-fis-v1` research +
+implementation; AI bots (sim-driven policies, difficulty axes); stats & records with
+assist/profile tagging. Exit: full 2-round competition vs 5 bots playable end-to-end;
+E2E coverage of critical journeys.
+
+## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
+
+`@esj/replay` v1 codec + Replay Theater UI (timeline, slow-mo, frame-step, cameras,
+trajectory viz, save/load files); weather & time-of-day systems (snow, fog, lighting);
+procedural audio (wind/carving/impact/crowd); Extreme Mode + Sandbox Mode UIs with
+record quarantine. Exit: replay byte-stable playback across Chrome/Firefox in CI; audio
+present; both modes playable.
+
+## Phase 4 — Competitive multiplayer `[ ]`
+
+Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with
+documented tolerances, spectator streaming of snapshot feeds, leaderboards, Docker Compose
+deployment for local/server hosting. Exit: two humans complete a validated 3-round
+competition with spectating, including reconnects.
+
+## Phase 5 — Tournaments & career `[ ]`
+
+Tournament engine (multi-round/multi-hill, qualification/elimination, standings,
+Four-Hills-style formats), career mode (profiles, unlocks by genuine results, seasonal
+rankings, achievements, rivalries), persistence schemas v2. Exit: playable multi-weekend
+career arc; tournament standings verified by E2E.
+
+## Phase 6 — Advanced & polish `[ ]`
+
+Hill editor/procedural generation research, replay sharing + ghost opponents, advanced
+graphics options, accessibility pass (remapping, colorblind, screen-reader menus),
+mobile/tablet evaluation, performance deep-pass (WebGPU experiment gated by ADR-0003).
+
+## Continuous re-evaluation
+
+Roadmap is revised whenever playtests or research invalidate assumptions — findings are
+recorded as ADRs or dated notes at the bottom of this file.
+
+### Revision notes
+
+- 2026-12-07: v0.1 established with ADRs 0001–0009.

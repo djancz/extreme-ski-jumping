@@ -1,0 +1,16 @@
+{
+  "name": "@esj/hills",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Data-driven ski jumping hills: parametric profiles, geometry queries, hill catalog.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@esj/shared": "workspace:*"
+  }
+}

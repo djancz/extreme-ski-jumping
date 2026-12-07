@@ -1,0 +1,19 @@
+{
+  "name": "@esj/headless",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Headless tooling: jump runner, calibration sweeps, stability fuzzing, benchmarks.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@esj/hills": "workspace:*",
+    "@esj/scoring": "workspace:*",
+    "@esj/shared": "workspace:*",
+    "@esj/sim": "workspace:*"
+  }
+}

@@ -1,0 +1,89 @@
+:root {
+  /* ESJ design tokens — alpine bright identity, refined later in Phase 2. */
+  --esj-ice: #bdd7ee;
+  --esj-snow: #f3f7fb;
+  --esj-deep: #12212e;
+  --esj-accent: #1f6fff;
+  --esj-accent-soft: #79aaff;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  color: var(--esj-deep);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--esj-ice);
+  overflow: hidden;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.app-header {
+  padding: 14px 22px;
+  background: linear-gradient(180deg, rgba(18, 33, 46, 0.88), rgba(18, 33, 46, 0.72));
+  color: var(--esj-snow);
+  z-index: 2;
+}
+
+.app-header h1 {
+  font-size: 22px;
+  letter-spacing: 0.35em;
+  font-weight: 800;
+}
+
+.app-header h1 span {
+  color: var(--esj-accent-soft);
+}
+
+.tagline {
+  font-size: 12px;
+  opacity: 0.75;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+.scene-mount {
+  flex: 1;
+  position: relative;
+}
+
+.scene-mount canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.app-footer {
+  padding: 8px 22px;
+  background: rgba(18, 33, 46, 0.85);
+  color: var(--esj-snow);
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.status-pill {
+  background: var(--esj-accent);
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}

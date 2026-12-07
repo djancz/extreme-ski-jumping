@@ -1,0 +1,29 @@
+{
+  "name": "@esj/web",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Game client: React UI shell, Three.js renderer, input, cameras, audio.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@esj/hills": "workspace:*",
+    "@esj/scoring": "workspace:*",
+    "@esj/shared": "workspace:*",
+    "@esj/sim": "workspace:*",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "three": "^0.186.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.186.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "vite": "^7.2.0"
+  }
+}

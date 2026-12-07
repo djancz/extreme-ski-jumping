@@ -1,0 +1,171 @@
+# Extreme Ski Jumping — Game Design Document
+
+Version 0.1 · Status: living document
+
+> This document describes the game we are building. §Open Decisions tracks what is still
+> unresolved.
+
+## 1. Vision
+
+A browser-native ski jumping game with **believable flight physics** that anyone can play
+in seconds — and a deliberate escalation ladder from a 20 m rookie slope to a 5 km leap
+across an abyss. The tension is always the same: _master the flight, survive the landing._
+
+### Design pillars
+
+1. **The flight is the game.** The jump is a continuous control struggle against real
+   aerodynamic forces — not a scripted animation with quick-time events. Every meter
+   emerges from the simulation.
+2. **Every jump tells a story.** Takeoff timing, a wobble you barely damped, the last
+   10 meters before the crash landing — the game shows you _why_ it happened (telemetry,
+   replay, post-jump analysis).
+3. **Easy first jump, lifetime to master.** First jump lands within seconds with assists
+   on; perfecting takeoff windows, V-style efficiency and telemark on real hills is years
+   deep. Skill — never statistical gacha — drives progression.
+4. **Spectacle is honest.** Extreme hills are openly fiction with clearly labeled
+   physics switches. Real hills stay calibrated to reality. We never blur the line
+   between the two.
+
+## 2. Core loop (single jump)
+
+1. **Preparation** — at gate: wind readout, hill record, personal best, chosen camera.
+2. **Inrun** — crouch/posture timing sets exit speed; too early/late costs speed or
+   stability.
+3. **Takeoff** — a timing window ~100 ms before the table edge; impulse magnitude and
+   direction depend on charge and timing. The highest-frequency skill moment.
+4. **Flight** — player manages angle of attack (torso pitch), V-style opening, and
+   stability; disturbances (gusts, takeoff imperfections) require active damping.
+5. **Landing preparation** — flatten posture, commit to telemark stance at the right
+   moment.
+6. **Landing / crash** — clean telemark, jump-out, or fall; severity depends on
+   slope-relative impact velocity and stance quality.
+7. **Result** — distance, style points, telemetry highlights, personal-best check.
+8. **Restart in < 1 s** — the loop's heartbeat.
+
+## 3. Controls (v1 keyboard; gamepad/mouse later)
+
+| Action                        | Keys                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------- |
+| Inrun crouch (charge takeoff) | `W` / `↑` (hold)                                                       |
+| Takeoff                       | release of charge near table edge (timing window), or `Space` fallback |
+| Torso pitch / angle of attack | `A`/`D` or `←`/`→` (lean forward/back)                                 |
+| V-style opening               | `Shift` hold to open, release to close                                 |
+| Telemark preparation          | `F`                                                                    |
+| Restart                       | `R` (anytime)                                                          |
+| Camera cycle                  | `C`                                                                    |
+| Debug overlay                 | `V` (dev builds)                                                       |
+
+Design intent: at most ~4 simultaneous interaction axes so the game is playable one-handed
+on keyboard, while mastery comes from _when_ and _how long_, not from APM. Control scheme
+will be re-sampled with alternatives (mouse-pitch scheme etc.) during Phase 1 playtests.
+
+### Difficulty & assists
+
+| Assist                        | Beginner                           | Standard      | Expert       |
+| ----------------------------- | ---------------------------------- | ------------- | ------------ |
+| Takeoff timing guide          | visual + widened window            | visual marker | none         |
+| Stability damping             | strong                             | light         | none         |
+| Landing helper                | auto-telemark window shown + slack | shown         | none         |
+| Wind forecast detail          | full graph                         | gate readout  | gate readout |
+| Disturbance magnitude (gusts) | 0.5×                               | 1×            | 1×           |
+
+Assists modify input interpretation and disturbance scaling — they never silently alter
+physics (ADR-0007). Records are tagged with assist level.
+
+## 4. Failure design
+
+Failure is content, not punishment: ski-tip catch → wobble cascade → crash tumble with
+physics-driven slide-out, distance penalty, no run loss beyond the jump itself. Crashes on
+HS1000+ are spectacular and part of Extreme Mode's humor. Recovery minigames are **not**
+planned — the sim's own dynamics decide survival.
+
+## 5. Physics philosophy
+
+See `docs/physics.md` for the model and calibration plan. Gameplay implications:
+
+- Takeoff timing/mechanics → biggest single distance lever.
+- Angle-of-attack management → sustained glide efficiency; stalling and buffeting exist.
+- V-style opening → large lift/drag payoff with stability risk if opened wrongly.
+- Wind is meaningful and visible; headwind rewards, tailwind punishes (like reality).
+- Landing slope geometry matters — steeper landing hills forgive more speed.
+
+Tuning profiles: `realistic` (calibrated), `arcade` (forgiving coefficients, stronger
+takeoff, milder gusts), `extreme` (fictional-hill physics with optional labeled switches).
+
+## 6. Game modes (build order = spec roadmap)
+
+1. **Quick Jump / Training** (Phase 1–2): hill + conditions picker → jump → instant retry;
+   detailed feedback panels in Training.
+2. **Competition vs. AI** (Phase 2): bots run the same sim with policy-driven inputs
+   (never random distances); difficulty controls skill/consistency/risk.
+3. **Replays** (Phase 3), **Extreme Mode** and **Sandbox** (Phase 3): Extreme = curated
+   fictional-hill challenges; Sandbox = free parameter playground, records quarantined.
+4. **Multiplayer** (Phase 4): rooms/lobbies, authoritative server re-sim, spectating,
+   leaderboards.
+5. **Tournaments & Career** (Phase 5): multi-round events, Four-Hills-style formats,
+   season progression driven by genuine skill + training minigame-free progression
+   (unlock hills/competitions via results, not XP inflation).
+
+## 7. Scoring (Phase 2+, configurable rulesets)
+
+- `ruleset-fis-v1`: distance points around K-point, 5-judge style scoring (sim-derived:
+  posture smoothness, stability, V-configuration, landing), telemark bonus/penalty, wind
+  and gate compensation — following published FIS ICR structure (research before lock-in;
+  values versioned).
+- `ruleset-simple-v1`: distance + landing quality; for arcade/extreme/sandbox.
+
+## 8. Progression & meta
+
+Local player profile (no accounts): personal bests per hill, longest jump/successful
+flight, max speed, flight time, landing success/crash rates, competition history, career
+stats later. Post-jump analysis: distance-vs-ideal chart, takeoff quality, biggest
+aero-efficiency loss moments — "why did this jump work?" is a first-class UI feature.
+
+## 9. UI / identity
+
+- Feel: alpine sports broadcast, not a dashboard. Bright snow + deep night-blue, accent
+  electric blue; condensed display type for distances (big numbers), generous whitespace,
+  minimal chrome during flight.
+- HUD during flight: speed, estimated distance, wind arrow, stability meter (fade-out for
+  immersion on higher difficulties).
+- Menus: main → mode → hill picker (the hill list is the progression ladder, visualized
+  as an elevation of hill sizes).
+- Screens: main menu, mode select, hill select, settings (graphics quality tiers, audio,
+  controls, assists), results/standings, replay theater, stats, career (later).
+
+## 10. Cameras
+
+Side, rear-chase, cockpit/first-person, front-tracking, TV broadcast (auto-pans, distance
+marks), cinematic (auto-directed with slow-mo on takeoff/landing), free, static overview.
+All read-only w.r.t. physics; smooth critically-damped transitions; configurable default.
+
+## 11. Audio direction (Phase 3)
+
+Procedural WebAudio: wind noise driven by airspeed, inrun carving filtered by speed,
+takeoff whoosh, landing impact + crowd reaction scaled by crowd size. CC0 samples where
+procedural is insufficient (all tracked in ATTRIBUTIONS.md).
+
+## 12. Accessibility & platforms
+
+Target desktop browsers (evergreen two versions). Remappable keys, colorblind-safe UI,
+subtitles for crowd cues, difficulty spread as a feature. Mobile/tablet deferred; will not
+compromise desktop design.
+
+## 13. Hill content strategy
+
+See `docs/hills/hill-catalog.md`. Real hills reproduced with verified/approximated
+provenance flags; fictional hills (Rookie Valley HS20 → The Abyss HS5000) designed through
+the same parametric system, each with flavor, challenge goals and honest physics-feasibility
+notes.
+
+## 14. Open decisions
+
+| Decision                        | Status                                      |
+| ------------------------------- | ------------------------------------------- |
+| Project license / open-sourcing | **open** — decide before any public repo    |
+| i18n languages beyond English   | deferred (English-first)                    |
+| Monetization                    | none                                        |
+| User accounts                   | none (local profiles)                       |
+| Hosting/deployment              | self-hosting prepared, nothing deployed     |
+| Naming of fictional hills       | proposals in hill catalog                   |
+| Character customization depth   | deferred to Phase 5 design pass             |

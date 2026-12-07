@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Dependencies explicitly allowed to run build/postinstall scripts (pnpm 11+ build gate).
+allowBuilds:
+  esbuild: true

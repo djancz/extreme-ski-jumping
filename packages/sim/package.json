@@ -1,0 +1,17 @@
+{
+  "name": "@esj/sim",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Core ski jumping simulation: deterministic, headless, zero rendering dependencies.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@esj/hills": "workspace:*",
+    "@esj/shared": "workspace:*"
+  }
+}

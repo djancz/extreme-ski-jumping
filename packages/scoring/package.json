@@ -1,0 +1,16 @@
+{
+  "name": "@esj/scoring",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Versioned competition rulesets: distance, style, wind and gate compensation.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@esj/shared": "workspace:*"
+  }
+}

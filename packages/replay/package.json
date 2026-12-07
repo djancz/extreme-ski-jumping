@@ -1,0 +1,17 @@
+{
+  "name": "@esj/replay",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Hybrid replay format: tick-stamped input stream plus periodic state snapshots.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@esj/shared": "workspace:*",
+    "@esj/sim": "workspace:*"
+  }
+}
