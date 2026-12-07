@@ -44,15 +44,14 @@ describe('hill builder', () => {
     }
   });
 
-  it('reaches HS exactly at the configured hill size with the landing end angle', () => {
+  it('reaches HS exactly at the configured hill size, flattening all the way', () => {
     for (const def of hills) {
       const hill = buildHill(def);
       const atHS = hill.poly.marks.hsPointS - hill.poly.marks.tableEdgeS;
       expect(atHS).toBeCloseTo(def.hsM, 6);
-      expect(headingDegAtS(hill, hill.poly.marks.hsPointS)).toBeCloseTo(
-        def.geometry.landingEndAngleDeg,
-        1,
-      );
+      const angleAtHS = headingDegAtS(hill, hill.poly.marks.hsPointS);
+      expect(angleAtHS).toBeLessThan(def.geometry.landingAngleAtKDeg);
+      expect(angleAtHS).toBeGreaterThan(def.geometry.tableAngleDeg);
     }
   });
 
@@ -122,14 +121,16 @@ describe('hill builder', () => {
     ).not.toThrow();
   });
 
-  it('landing geometry sanity: landing steepens monotonically between K and HS', () => {
+  it('landing geometry sanity: landing flattens monotonically between knoll and HS', () => {
     const hill = buildHill(vikersund240);
+    // Angle magnitude decreases (surface flattens) going down the landing curve.
     let prevAngle = headingDegAtS(hill, hill.poly.marks.kPointS);
+    expect(prevAngle).toBeCloseTo(vikersund240.geometry.landingAngleAtKDeg, 1);
     for (let s = hill.poly.marks.kPointS; s < hill.poly.marks.hsPointS; s += 10) {
       const a = headingDegAtS(hill, s);
-      expect(a).toBeGreaterThanOrEqual(prevAngle - 0.01);
+      expect(a).toBeLessThanOrEqual(prevAngle + 0.01);
       prevAngle = a;
     }
-    expect(prevAngle).toBeCloseTo(vikersund240.geometry.landingEndAngleDeg, 1);
+    expect(prevAngle).toBeLessThan(vikersund240.geometry.landingAngleAtKDeg);
   });
 });

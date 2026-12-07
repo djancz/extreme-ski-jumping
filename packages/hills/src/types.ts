@@ -36,7 +36,7 @@ export interface HillEnvironment {
 /**
  * Cross-section geometry: SI units, angles in degrees (converted at build time).
  * Profile chain: inrun straight → transition arc (tangent-continuous) → takeoff table
- * → landing parabola (steepening to landingEndAngleDeg) → constant-angle straight to
+ * → landing parabola (flattening toward landingAngleAtKDeg) → constant-angle straight to
  * exactly HS → outrun arc to flat → flat outrun.
  */
 export interface HillGeometry {
@@ -52,10 +52,10 @@ export interface HillGeometry {
   tableAngleDeg: number;
   /** Takeoff table length (m). */
   tableLengthM: number;
-  /** Landing slope angle at the K-point (deg below horizontal). */
+  /** Inclination of the landing hill right below the knoll (deg; steep breakover). */
+  landingStartAngleDeg: number;
+  /** Landing slope angle at the K-point (deg below horizontal). Flattens toward the outrun. */
   landingAngleAtKDeg: number;
-  /** Landing slope angle at the end of the parabola / start of outrun (deg). */
-  landingEndAngleDeg: number;
   /** Outrun roll-out arc radius (m). */
   outrunArcRadiusM: number;
   /** Flat outrun length beyond the roll-out (m). */

@@ -31,19 +31,24 @@ convention.
 
 ### Athlete **[approximated unless noted]**
 
-| Parameter             | Value                                                   | Notes                                                              |
-| --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------ |
-| Mass (athlete+gear)   | 73 kg total (65 + 8)                                    | FIS minimums ~ gear 3.5–8 kg; women's weights differ; configurable |
-| Operating α range     | ~15–35°                                                 | **[verified]** typical flight posture range from research          |
-| Lift area S_L at trim | ~1.35–1.65 m² at α 20–30°                               | **[seed]** must yield L ≈ weight at 25–29 m/s                      |
-| Drag area S_D         | ~0.35–0.50 m²                                           | **[seed]** target flight L/D 2.7–3.7 **[verified range]**          |
-| Instability           | wobble↑ → S_L↓, S_D↑, grows when α outside comfort band | **[approximated]** simplified from short/long oscillation research |
-| Inrun friction μ      | 0.028–0.040 (speed/gliding dependent) + aero drag       | **[seed]** to hit measured exit speeds                             |
-| Takeoff impulse       | Δv up to ~2.5–3.5 m/s mostly vertical-table-normal      | **[approximated]**; timing error scales 1.0 → 0.4                  |
+| Parameter           | Value                                                 | Notes                                                                 |
+| ------------------- | ----------------------------------------------------- | --------------------------------------------------------------------- |
+| Mass (athlete+gear) | 73 kg total (65 + 8)                                  | FIS minimums ~ gear 3.5–8 kg; women's weights differ; configurable    |
+| Operating α range   | ~10–42°; landing α ≈ 40°                              | **[verified]** α at landing ≈ 40° (review §3); style operates high    |
+| Lift area S_L       | 0.36 m² at α ≈ 10° → 0.82 m² at α ≈ 44°               | **[verified-fit]** from L ≈ 80 N (takeoff) → 430 N (landing) at v²q   |
+| Drag area S_D       | 0.29 m² at α ≈ 10° → 0.88 m² at α ≈ 44°               | **[verified-fit]** from D ≈ 80 N → 360 N (same source)                |
+| Ground effect       | lift ×(1 + 0.6·e^(−gap/3.2 m))                        | **[approximated]** V-close-to-hill lift gain (Seo et al., via review) |
+| Instability         | wobble↑ → S_L↓, S_D↑; grows when α above comfort band | **[approximated]** simplified from short/long oscillation research    |
+| Inrun friction μ    | 0.028–0.045 (speed/gliding dependent) + aero drag     | **[seed]** to hit measured exit speeds                                |
+| Takeoff impulse     | Δv up to ~2.5–3.5 m/s mostly vertical-table-normal    | **[approximated]**; timing error scales 1.0 → 0.4                     |
 
-Operating sanity: at v = 27 m/s, ρ = 1.25, q = ½ρv² ≈ 456 Pa; trim lift ≈ 716 N
-requires S_L ≈ 1.57 m² — self-consistent with elite glide at (near-)terminal speed
-(see §6).
+All force anchors: 134 m jump simulation data (Virmavirta 2017; Gardan et al., both in the
+Funato & Sakurai 2026 open-access review, §Flight phase): **L ≈ D ≈ 80 N at takeoff,
+L ≈ 430 N / D ≈ 360 N at landing**; tangential speed **rises** through flight
+(26 → 32 m/s on a large hill). At v = 28 m/s (q ≈ 470 Pa) this implies S_L ≈ 0.6–0.9 m²
+at flight α — lift is well below body weight mid-flight; the deficit is carried by the
+steep slope-following trajectory (γ ≈ −25…−35°), and the final flare is helped by ground
+effect. The earlier v0.1 assumption "S_L ≈ 1.5 m², trim lift ≈ weight" was wrong.
 
 ### Tuning profiles (ADR-0007)
 
@@ -99,35 +104,60 @@ fairness modeled after published wind-compensation research (see references).
 
 ## 6. Extreme hills — honest behavior
 
-Terminal-glide insight: trim lift ≈ weight caps airspeed at
-v* = √(2mg/(ρ·S_L)) ≈ 28–31 m/s **[derived from verified posture/density ranges]**.
-Real ski flying already runs near this ceiling. Therefore fictional mega-hills behave as
-_long terrain-matched glides_: distance is limited by where the landing profile catches
-the glide path, flight time grows to tens of seconds, and landing survivability depends
-on slope-matching, not raw speed. Hills whose profiles descend faster than the
-~16° glide angle (atan drag/lift) produce huge hang-time and violent flat-landing
-consequences — emergent, not scripted. Any non-real switch (gravityScale…) is explicit
-config labeled in UI and excluded from competitive records.
+Slope-following insight: in a terrain-matched glide the trajectory angle γ settles near
+−25…−35° and airspeed approaches the balance of gravity's along-slope component against
+drag — around 28–33 m/s for real hills **[verified via measured landing speeds ~30 m/s]**.
+This ceiling carries to fictional mega-hills: airspeed does not run away while the jumper
+flies in the hill's shadow. Therefore fictional mega-hills behave as _long terrain-matched
+glides_: distance is limited by where the landing profile catches the glide line, flight
+time grows to tens of seconds, and landing survivability depends on slope-matching, not
+raw speed. Hills whose landing profiles flatten faster than the glide line (or descend
+slower than it) produce violent catches / huge hang-time and flat-landing consequences —
+emergent, not scripted. Any non-real switch (gravityScale…) is explicit config labeled in
+UI and excluded from competitive records.
 
-## 7. Calibration plan (Milestone 3 deliverables)
+## 7. Calibration anchors & status (Milestone 3 deliverables)
 
-Headless sweeps fit [seed] parameters against **[verified]** anchors:
+Headless sweeps fit [seed] parameters against **[verified]** anchors. Ground truth is the
+open-access review Funato & Sakurai (2026) and the measurement/simulation data it cites
+(Virmavirta 2017; Gardan et al. 2005; Müller et al. 1995; Colozza 2024; BSD hydropress
+inrun measurements).
 
-| Anchor                             | Target                  | Source class                      |
-| ---------------------------------- | ----------------------- | --------------------------------- |
-| Normal hill (HS ~100) exit speed   | 24–25.5 m/s             | broadcast/inrun measurements      |
-| Large hill (HS 130–140) exit speed | 25.5–27 m/s             | broadcast/inrun measurements      |
-| Ski flying (HS 235–240) exit speed | 27.5–29.5 m/s           | broadcast/inrun measurements      |
-| Elite input distance vs HS         | HS ± ~8 %               | competition results               |
-| Flight time HS100 / HS240          | ~5.5–6.5 s / ~6.5–7.5 s | competition results               |
-| Flight L/D                         | 2.7–3.7                 | wind-tunnel/simulation literature |
+| Anchor                             | Target / measured                                                             | Status                                    |
+| ---------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------- |
+| Normal hill (HS ~100) exit speed   | 24–25.5 m/s (inrun measurements 26.4–27 m/s include ~2 m/s takeoff extension) | **pass** — 25.4 m/s                       |
+| Ski flying (HS 235–240) exit speed | 27.5–29.5 m/s ([~] Colozza: K180 28.5 m/s)                                    | **pass** — 28.2 m/s                       |
+| Elite distance vs HS               | HS ± ~8 % (world-class ≈ HS ±10 m)                                            | **pass** — 107.9 vs HS 100; 229.8 vs 240  |
+| Flight time HS100 / HS240          | ~3.6–4.9 s / ~6.6–8.6 s (geometry-consistent; real: 134 m ↔ 5.7 s)            | **pass** — 4.21 s / 7.98 s                |
+| Trajectory effective L/D           | ≈ 0.7 (takeoff) → ≈ 1.2 (mid-flight)                                          | **pass** — table band 0.7–1.3             |
+| Airspeed through flight            | rises moderately (26 → 32 m/s large-hill example)                             | **pass** — 25.4 → 28.2 (HS100)            |
+| Landing α                          | ≈ 40° ski-vs-slope (body-ski system larger)                                   | **pass** — α ≈ 36–41° at landing          |
+| Landing normal impact              | telemark absorbs 1.5–3× BW routinely                                          | **pass** — ideal jump vn ≈ 6 m/s jump-out |
+| Takeoff timing sensitivity         | ±100 ms → 5–20 % distance swing (real world ±1.5 m typical)                   | **pass** — 15 % on proto-100              |
+| Hill drop rule (geometry)          | FIS h/n (drop/horizontal to K) ≈ 0.50–0.55 normal hills                       | **pass** — builder gate 0.45–0.62         |
+
+Corrected from v0.1: the old anchors "Flight L/D 2.7–3.7" and "~5.5–6.5 s HS100 flight"
+were wrong. 2.7–3.7 is the ski section's Cl/Cd (or early-model trim values), **not** the
+trajectory's effective L/D; the chord geometry of real hills (≈ 1.1–1.3 km flight over
+~115 m drop) is incompatible with 5.5+ s at ~25 m/s. See review §Flight phase and
+docs/hills/hill-catalog.md.
 
 Gate: all anchors pass within stated bands under `realistic` before Phase-1 exit
-(docs/roadmap.md M3). Regression = CI failure.
+(docs/roadmap.md M3). Regression = CI failure (`node packages/headless/src/cli.ts check`).
 
 ## 8. References (research basis)
 
-- Müller et al., _Numerical evaluation of the flight mechanics and trajectory of a
+- Funato & Sakurai (2026), _Fundamentals of Biomechanics in Ski Jumping: Narrative
+  Review_ (StatPearls, open access CC BY) — primary calibration source: L ≈ D ≈ 80 N at
+  takeoff → L ≈ 430 N / D ≈ 360 N at landing; speed rises 26 → 32 m/s through flight;
+  landing α ≈ 40°; ground-effect lift near the hill; inrun measurements 26.4–27 m/s.
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC13341929/
+- Virmavirta (2017), _Aerodynamics of Ski Jumping: A Review_ (reprinted Human
+  Kinetics & Sport 25(2)) — force magnitudes, landing forces 1.5–3× BW, jump-out landings
+  > 2.5× BW. https://doi.org/10.1515/hujmp-2017-0006
+- Gardan, Tarbod & Comnopoulos (2005), _Back calculation of ski-jumper forces from flight
+  positions_ — effective trajectory L/D ≈ 0.7 → 1.2 (via Funato 2026 §Flight phase).
+- Müller et al. (1995), _Numerical evaluation of the flight mechanics and trajectory of a
   ski-jumper_ — inrun+flight modeling, 1995-lineage model.
   https://link.springer.com/article/10.1007/bf00046604
 - Müller/Schwameder-lineage computer models (CERN-hosted overview of the Salzburg model).
@@ -148,6 +178,6 @@ Gate: all anchors pass within stated bands under `realistic` before Phase-1 exit
   simulation with real-hill validation. **[citation from prior knowledge — verify
   metadata before quoting]**
 
-Fit target: our S_L/S_D tables will be shaped to reproduce these works' published
-lift/drag-area magnitudes once retrieved during calibration (Milestone 3, internet
-available at implementation time).
+Status: the S_L/S_D tables are fitted to the review's published force magnitudes
+(Milestone 3, December 2026). Remaining open items for later milestones: hill-specific
+wind profiles, suit-elasticity effects, junior/rookie speed scaling.

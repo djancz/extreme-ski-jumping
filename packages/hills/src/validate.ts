@@ -14,15 +14,16 @@ export function validateHill(def: HillDefinition): void {
   require(g.inrunFrictionMu > 0.005 &&
     g.inrunFrictionMu < 0.3, `${def.id}: inrunFrictionMu implausible`);
   require(g.transitionRadiusM > 1, `${def.id}: transitionRadiusM too small`);
-  require(g.tableAngleDeg > g.landingAngleAtKDeg ||
-    true, `${def.id}: (informational) table angle typically shallower than landing`);
   require(g.tableAngleDeg >= 5 && g.tableAngleDeg <= 12, `${def.id}: tableAngleDeg out of range`);
   require(g.tableLengthM >= 1 && g.tableLengthM <= 12, `${def.id}: tableLengthM out of range`);
+
+  // Real landing hills: steep breakover below the knoll, flattening toward the outrun.
   require(g.landingAngleAtKDeg >
     g.tableAngleDeg, `${def.id}: landing angle at K must be steeper than the table angle`);
-  require(g.landingEndAngleDeg >
-    g.landingAngleAtKDeg, `${def.id}: landing must steepen toward the outrun (end angle > K angle)`);
-  require(g.landingEndAngleDeg <= 40, `${def.id}: landingEndAngleDeg implausibly steep`);
+  require(g.landingStartAngleDeg >
+    g.landingAngleAtKDeg, `${def.id}: real landing hills flatten downward — start angle (knoll) must exceed K angle`);
+  require(g.landingStartAngleDeg <= 40, `${def.id}: landingStartAngleDeg implausibly steep`);
+
   require(g.outrunArcRadiusM > 5, `${def.id}: outrunArcRadiusM too small`);
   require(g.outrunFlatLengthM >= 10, `${def.id}: outrunFlatLengthM too short to stop safely`);
   require(def.environment.altitudeM >= 0 &&

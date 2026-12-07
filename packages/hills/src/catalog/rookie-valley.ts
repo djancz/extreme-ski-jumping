@@ -18,8 +18,8 @@ export const rookieValley: HillDefinition = {
     transitionRadiusM: 11,
     tableAngleDeg: 9.7,
     tableLengthM: 3.2,
-    landingAngleAtKDeg: 26,
-    landingEndAngleDeg: 30, // sized so the profile reaches HS=20 just after this angle
+    landingStartAngleDeg: 29, // [~] flattens toward HS per the h/n drop rule [V]
+    landingAngleAtKDeg: 23,
     outrunArcRadiusM: 45,
     outrunFlatLengthM: 70,
   },

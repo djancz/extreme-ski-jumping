@@ -1,0 +1,467 @@
+import {
+  airDensity,
+  assertFinite,
+  clamp,
+  createNoise1D,
+  DEG_TO_RAD,
+  fractal,
+  GRAVITY,
+  hashString,
+} from '@esj/shared';
+import { buildHill, type BuiltHill } from '@esj/hills';
+import { aeroAreas } from './aero.ts';
+import { classifyLanding } from './landing.ts';
+import { assistFactors, cloneProfile, PROFILES, type TuningProfile } from './tuning.ts';
+import type { LandingOutcome, PlayerCommand, SimConfig, SimEvent, SimState } from './types.ts';
+
+const RAD2DEG = 180 / Math.PI;
+const MAX_SUB_DT = 0.004; // s — collision/accuracy substep ceiling (docs/physics.md §4)
+
+interface WindSample {
+  x: number; // wind velocity component along track (headwind ⇒ negative vector? see windAt)
+  y: number;
+}
+
+class WindField {
+  private readonly space;
+  private readonly time;
+  private readonly cfg: SimConfig;
+  private readonly profile: TuningProfile;
+  private readonly gustAmpBase: number;
+
+  constructor(cfg: SimConfig, profile: TuningProfile, gustAmpBase: number) {
+    this.cfg = cfg;
+    this.profile = profile;
+    this.gustAmpBase = gustAmpBase;
+    this.space = createNoise1D(cfg.windSeed);
+    this.time = createNoise1D(cfg.windSeed ^ hashString('esj-gust'));
+  }
+
+  /** Deterministic spatially+temporally varying wind. Positive along → headwind. */
+  at(x: number, t: number): WindSample {
+    const w = this.profile.wind;
+    const regime = this.cfg.windOverride
+      ? { ...this.cfg.hill.environment.defaultWind, ...this.cfg.windOverride }
+      : this.cfg.hill.environment.defaultWind;
+    const amp = this.gustAmpBase * regime.gustiness * w.gustScale;
+    const gustH =
+      fractal(this.space, x * w.spatialFreq + 31.7, 3) * amp +
+      this.time.sample(t * w.timeFreq) * amp * 0.6;
+    const along = regime.baseHeadwindMs + gustH;
+    return { x: -along, y: gustH * w.verticalFraction * 0.5 };
+  }
+}
+
+type Phase = 'inrun' | 'flight' | 'outrun' | 'stopped';
+
+/**
+ * The core simulation: deterministic fixed-tick state machine.
+ * See docs/architecture.md §4 — never import rendering/UI/network here.
+ */
+export class Simulation {
+  private hill: BuiltHill;
+  private profile: TuningProfile;
+  private wind: WindField;
+  private density: number;
+  private gravity: number;
+  private mass: number;
+  private dt: number;
+  private assist: { gustScale: number; dampingBonusPerS: number };
+
+  tick = 0;
+  timeS = 0;
+  private phase: Phase = 'inrun';
+  private s = 0; // along-track position (inrun/outrun)
+  private v = 0; // along-track speed
+  private x = 0;
+  private y = 0;
+  private vx = 0;
+  private vy = 0;
+  private chordRad = 0;
+  private alphaRad = 0;
+  private vOpen = 0;
+  private wobble = 0;
+  private charge = 0;
+  private crouching = false;
+  private pressS: number | null = null;
+  private takeoffDone = false;
+  private telemarkStance = false;
+  private telemarkPressT: number | null = null;
+  private flightAge = 0;
+  private crashed = false;
+  private distanceM = 0;
+  private landed = false;
+  private lastOutcome: LandingOutcome = 'landed';
+  private lastLandingT = -1;
+  private instabilityNotified = false;
+
+  private pendingCommands = new Map<number, PlayerCommand>();
+  private active: PlayerCommand = { pitch: 0, vOpen: 0 };
+  private events: SimEvent[] = [];
+
+  constructor(cfg: SimConfig) {
+    this.hill = buildHill(cfg.hill);
+    this.profile = cloneProfile(cfg.profile ?? PROFILES[cfg.profileId ?? 'realistic']);
+    if (cfg.hill.physics) {
+      this.profile.gravityScale *= cfg.hill.physics.gravityScale ?? 1;
+      this.profile.airDensityScale *= cfg.hill.physics.airDensityScale ?? 1;
+    }
+    if (cfg.physicsOverrides) {
+      this.profile.gravityScale *= cfg.physicsOverrides.gravityScale ?? 1;
+      this.profile.airDensityScale *= cfg.physicsOverrides.airDensityScale ?? 1;
+    }
+    this.assist = assistFactors(cfg.assist ?? 'off');
+    const env = cfg.hill.environment;
+    this.density = airDensity(env.altitudeM, env.temperatureC) * this.profile.airDensityScale;
+    this.gravity = GRAVITY * this.profile.gravityScale;
+    this.mass = cfg.massKg ?? 73;
+    this.dt = 1 / (cfg.tickRateHz ?? 240);
+    this.wind = new WindField(cfg, this.profile, 1.1);
+    const edge = this.hill.tableEdge;
+    this.x = edge.x;
+    this.y = edge.y;
+  }
+
+  pushCommand(tick: number, cmd: PlayerCommand): void {
+    this.pendingCommands.set(tick, { ...this.pendingCommands.get(tick), ...cmd });
+  }
+
+  step(ticks: number): void {
+    for (let i = 0; i < ticks; i++) this.stepOne();
+  }
+
+  getState(): SimState {
+    const speed = this.phase === 'flight' ? Math.hypot(this.vx, this.vy) : this.v;
+    let trackS = this.s;
+    let gap = 0;
+    if (this.phase === 'flight') {
+      const xMax = this.hill.poly.xs[this.hill.poly.pointCount - 1]!;
+      const p = this.hill.poly.atX(clamp(this.x, 0, xMax));
+      trackS = p.s;
+      gap = Math.max(0, this.y - p.y);
+    }
+    return {
+      tick: this.tick,
+      timeS: this.timeS,
+      phase: this.phase,
+      x: this.x,
+      y: this.y,
+      speed,
+      vx: this.vx,
+      vy: this.vy,
+      alphaRad: this.alphaRad,
+      chordRad: this.chordRad,
+      vOpen: this.vOpen,
+      wobble: this.wobble,
+      charge: this.charge,
+      trackS,
+      heightAboveSurfaceM: gap,
+      telemarkStance: this.telemarkStance,
+      crashed: this.crashed,
+      distanceM: this.distanceM,
+    };
+  }
+
+  drainEvents(): SimEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  private stepOne(): void {
+    const cmd = this.pendingCommands.get(this.tick);
+    if (cmd) {
+      this.active = { ...this.active, ...cmd };
+      this.pendingCommands.delete(this.tick);
+    }
+    switch (this.phase) {
+      case 'inrun':
+        this.stepInrun();
+        break;
+      case 'flight':
+        this.stepFlight();
+        break;
+      case 'outrun':
+        this.stepOutrun();
+        break;
+      case 'stopped':
+        break;
+    }
+    this.tick++;
+    this.timeS += this.dt;
+    assertFinite(this.x, 'x');
+    assertFinite(this.y, 'y');
+    assertFinite(this.vx, 'vx');
+    assertFinite(this.vy, 'vy');
+  }
+
+  // ── Inrun ────────────────────────────────────────────────────────────────
+
+  private stepInrun(): void {
+    const inrun = this.profile.inrun;
+    const marks = this.hill.poly.marks;
+    if (this.active.crouch && this.s > 4) {
+      this.charge = Math.min(1, this.charge + this.dt / inrun.chargeTimeS);
+      this.crouching = true;
+    } else if (this.active.crouch === false) {
+      this.crouching = false;
+    }
+    if (this.active.takeoff && this.pressS === null && this.s > marks.tableEdgeS - 12) {
+      this.pressS = this.s;
+    }
+
+    const surf = this.hill.poly.atS(this.s);
+    const speed = Math.max(this.v, 0.01);
+    const normalAcc = this.gravity * Math.cos(surf.angleRad) + speed * speed * surf.curvature;
+    // Hill data is the source of truth for inrun friction (per-hill seed value).
+    const mu = this.hill.def.geometry.inrunFrictionMu * (this.crouching ? inrun.crouchMuMult : 1);
+    const dragArea = this.crouching ? inrun.dragAreaCrouch : inrun.dragAreaStanding;
+    const q = 0.5 * this.density * speed * speed;
+    const acc =
+      -this.gravity * Math.sin(surf.angleRad) -
+      Math.max(0, mu * normalAcc) -
+      (q * dragArea) / this.mass;
+    this.v = Math.max(0, this.v + acc * this.dt);
+    this.s += this.v * this.dt;
+
+    if (this.s >= marks.tableEdgeS) {
+      this.doTakeoff(marks.tableEdgeS);
+    } else {
+      const p = this.hill.poly.atS(this.s);
+      this.x = p.x;
+      this.y = p.y;
+    }
+  }
+
+  private doTakeoff(edgeS: number): void {
+    if (this.takeoffDone) return;
+    this.takeoffDone = true;
+    const tk = this.profile.takeoff;
+    const idealS = edgeS - tk.idealLeadM;
+    let timingErrorS: number;
+    let scale: number;
+    if (this.pressS === null) {
+      timingErrorS = tk.timingTauS * 1.5; // no press: passive hop
+      scale = tk.passiveScale * (0.35 + 0.65 * this.charge);
+    } else {
+      timingErrorS = (this.pressS - idealS) / Math.max(this.v, 1);
+      const quality = Math.exp(-((timingErrorS / tk.timingTauS) ** 2));
+      scale = quality * (0.35 + 0.65 * this.charge);
+    }
+    const quality = clamp(scale, 0, 1);
+    const impulse = tk.impulseMs * scale;
+    const surf = this.hill.poly.atS(edgeS);
+    const tx = Math.cos(surf.angleRad);
+    const ty = Math.sin(surf.angleRad);
+    const nx = surf.nx;
+    const ny = surf.ny;
+    this.vx = tx * this.v + (tx * (1 - tk.normalBlend) + nx * tk.normalBlend) * impulse;
+    this.vy = ty * this.v + (ty * (1 - tk.normalBlend) + ny * tk.normalBlend) * impulse;
+    this.x = surf.x;
+    this.y = surf.y;
+    this.chordRad = surf.angleRad + 2 * DEG_TO_RAD; // slight nose-up attitude at the edge
+    this.wobble = clamp(
+      Math.abs(timingErrorS) * 2.2 + (this.pressS === null ? 0.4 : 0) + 0.02,
+      0,
+      0.9,
+    );
+    this.phase = 'flight';
+    this.flightAge = 0;
+    this.events.push({
+      kind: 'takeoff',
+      tick: this.tick,
+      timeS: this.timeS,
+      timingErrorS,
+      quality,
+      impulseMs: impulse,
+    });
+  }
+
+  // ── Flight ───────────────────────────────────────────────────────────────
+
+  private stepFlight(): void {
+    const speed = Math.hypot(this.vx, this.vy);
+    // Substeps: ≤ 0.2 m of travel each (collision resolution) and ≤ 4 ms (accuracy).
+    const substeps = Math.max(
+      2,
+      Math.ceil((speed * this.dt) / 0.2),
+      Math.ceil(this.dt / MAX_SUB_DT),
+    );
+    const h = this.dt / substeps;
+    for (let i = 0; i < substeps; i++) {
+      this.flightSubstep(h);
+      if (this.phase !== 'flight') break; // landed mid-substep
+    }
+    this.flightAge += this.dt;
+  }
+
+  private flightSubstep(h: number): void {
+    const st = this.profile.stability;
+    const wind = this.wind.at(this.x, this.timeS);
+    const vax = this.vx - wind.x;
+    const vay = this.vy - wind.y;
+    const va = Math.hypot(vax, vay);
+    const airAngle = Math.atan2(vay, vax);
+    // Angle of attack = body line above the relative wind (nose-up positive).
+    this.alphaRad = clamp(this.chordRad - airAngle, -15 * DEG_TO_RAD, 55 * DEG_TO_RAD);
+    const alphaDeg = this.alphaRad * RAD2DEG;
+
+    // Stability dynamics (simplified short/long oscillation coupling).
+    // Risk is asymmetric: α above the style band (ski too vertical → stall-side)
+    // destabilises strongly; below the band (collapsed/flat) is milder.
+    const bandMax = st.comfortCenterDeg + st.comfortHalfWidthDeg;
+    const bandMin = st.comfortCenterDeg - st.comfortHalfWidthDeg;
+    const excessHigh = Math.max(0, alphaDeg - bandMax) / 10;
+    const excessLow = Math.max(0, bandMin - alphaDeg) / 10;
+    let dw = st.growthPerS * (excessHigh + 0.35 * excessLow) - st.decayPerS * this.wobble;
+    if (excessHigh === 0 && excessLow === 0)
+      dw -= (st.dampActivePerS + this.assist.dampingBonusPerS) * this.wobble;
+    if (alphaDeg > st.stallAlphaDeg) dw += 0.8;
+    if (this.flightAge < 0.25 && this.vOpen > 0.6) dw += (this.vOpen - 0.6) * 0.8;
+    this.wobble = clamp(this.wobble + dw * h, 0, 1.2);
+    if (!this.instabilityNotified && this.wobble > 0.7) {
+      this.instabilityNotified = true;
+      this.events.push({
+        kind: 'instability',
+        tick: this.tick,
+        timeS: this.timeS,
+        severity: this.wobble,
+      });
+    }
+
+    // V-style rate control and pitch (chord angle) rate control.
+    const vCmd = clamp(this.active.vOpen ?? 0, 0, 1);
+    this.vOpen = clamp(this.vOpen + clamp(vCmd - this.vOpen, -1.5 * h, 1.5 * h), 0, 1);
+    const pitchCmd = clamp(this.active.pitch ?? 0, -1, 1);
+    // +pitch raises the ski line against the airflow (increases α). Top
+    // jumpers reach stable flight style within ~0.5 s of takeoff, hence the
+    // high rate; real landings fly tips above horizontal, hence wide top clamp.
+    this.chordRad = clamp(
+      this.chordRad + pitchCmd * 60 * DEG_TO_RAD * h,
+      -45 * DEG_TO_RAD,
+      12 * DEG_TO_RAD,
+    );
+
+    const areas = aeroAreas(this.profile.aero, this.alphaRad, this.vOpen, this.wobble, {
+      liftLoss: st.liftLoss,
+      dragGain: st.dragGain,
+      liftScale: this.profile.liftScale,
+      dragScale: this.profile.dragScale,
+    });
+    const q = 0.5 * this.density * va * va;
+    // Ground effect boosts lift as the gap to the surface closes (final flare).
+    const gapNow = Math.max(0, this.y - this.hill.poly.atX(this.x).y);
+    const groundMult =
+      1 +
+      this.profile.aero.groundEffectGain *
+        Math.exp(-gapNow / this.profile.aero.groundEffectScaleHeightM);
+    const lift = q * areas.liftArea * groundMult;
+    const drag = q * areas.dragArea;
+    // Lift ⟂ relative wind, rotated "up"; drag opposes relative wind.
+    const lx = -vay / va;
+    const ly = vax / va;
+    const fx = lift * lx - drag * (vax / va);
+    const fy = lift * ly - drag * (vay / va) - this.gravity * this.mass;
+    this.vx += (fx / this.mass) * h;
+    this.vy += (fy / this.mass) * h;
+    this.x += this.vx * h;
+    this.y += this.vy * h;
+
+    if (this.active.telemark && !this.telemarkStance) {
+      this.telemarkStance = true;
+      this.telemarkPressT = this.timeS;
+    }
+
+    // Swept landing detection: sign change of height above surface within substep.
+    const xMax = this.hill.poly.xs[this.hill.poly.pointCount - 1]!;
+    if (this.x >= xMax) {
+      this.landing(true);
+      return;
+    }
+    const surf = this.hill.poly.atX(this.x);
+    if (this.y <= surf.y) {
+      this.landing(false);
+    }
+  }
+
+  private landing(flewOffEnd = false): void {
+    if (this.phase !== 'flight') return;
+    const surf = this.hill.poly.atX(
+      clamp(this.x, this.hill.poly.xs[0]!, this.hill.poly.xs[this.hill.poly.pointCount - 1]!),
+    );
+    const l = this.profile.landing;
+    const tx = Math.cos(surf.angleRad);
+    const ty = Math.sin(surf.angleRad);
+    const vn = Math.max(0, -(this.vx * surf.nx + this.vy * surf.ny)); // normal impact speed
+    const vt = this.vx * tx + this.vy * ty;
+    const mismatch = Math.abs(Math.atan2(this.vy, this.vx) - surf.angleRad);
+
+    const pressDelta = this.telemarkPressT === null ? Infinity : this.timeS - this.telemarkPressT;
+    const teleOk = pressDelta >= -0.05 && pressDelta <= l.telemarkWindowS;
+    const teleQuality = teleOk ? 1 - Math.abs(pressDelta - 0.15) / l.telemarkWindowS : 0;
+
+    const outcome = classifyLanding(vn, mismatch, teleOk, l, flewOffEnd);
+
+    const clean = outcome === 'telemark' || outcome === 'landed' || outcome === 'jump-out';
+    this.distanceM = Math.max(0, surf.s - this.hill.poly.marks.tableEdgeS);
+    this.crashed = !clean;
+    this.phase = 'outrun';
+    this.s = surf.s;
+    this.x = surf.x;
+    this.y = surf.y;
+    this.v = Math.max(0.5, vt - (clean ? 0 : vn * 0.25));
+    this.landed = true;
+    this.lastOutcome = outcome;
+    this.lastLandingT = this.timeS;
+    this.events.push({
+      kind: 'landing',
+      tick: this.tick,
+      timeS: this.timeS,
+      distanceM: this.distanceM,
+      normalImpactMs: vn,
+      tangentialMs: vt,
+      angleMismatchRad: mismatch,
+      telemarkQuality: clamp(teleQuality, 0, 1),
+      outcome,
+      contactS: surf.s,
+    });
+  }
+
+  // ── Outrun ───────────────────────────────────────────────────────────────
+
+  private stepOutrun(): void {
+    const l = this.profile.landing;
+    const surf = this.hill.poly.atS(this.s);
+    const speed = Math.max(this.v, 0.01);
+    const mu = this.crashed
+      ? l.crashMu
+      : this.s > this.hill.poly.marks.outrunFlatS + 30
+        ? l.brakeMu
+        : l.slideMu;
+    const dragArea = this.crashed ? l.crashDragArea : 0.35;
+    const q = 0.5 * this.density * speed * speed;
+    const acc =
+      -this.gravity * Math.sin(surf.angleRad) -
+      mu * (this.gravity * Math.cos(surf.angleRad) + speed * speed * surf.curvature) -
+      (q * dragArea) / this.mass;
+    this.v = Math.max(0, this.v + acc * this.dt);
+    this.s += this.v * this.dt;
+    const p = this.hill.poly.atS(Math.min(this.s, this.hill.poly.lengthM - 0.01));
+    this.x = p.x;
+    this.y = p.y;
+    if (this.v < l.stopSpeedMs || this.s >= this.hill.poly.lengthM - 0.05) {
+      this.phase = 'stopped';
+      this.events.push({
+        kind: 'finish',
+        tick: this.tick,
+        timeS: this.timeS,
+        distanceM: this.distanceM,
+        outcome: this.lastOutcome,
+      });
+    }
+  }
+}
+
+export function createSimulation(cfg: SimConfig): Simulation {
+  return new Simulation(cfg);
+}

@@ -12,7 +12,8 @@ Version 0.1 · Status legend: `[x]` done · `[~]` in progress · `[ ]` planned
 - [x] Documentation: README, AGENTS, GDD, architecture, physics model, hill catalog
 - [x] ADRs 0001–0009 for all fundamental decisions
 - [x] Placeholder 3D scene served via `pnpm dev`
-- [~] Research pass: lift/drag-area tables + calibration data retrieval (during M3)
+- [x] Research pass: lift/drag-area tables + calibration data retrieval (Funato & Sakurai
+      2026 review — anchors re-grounded, see docs/physics.md §7–8)
 
 ## Phase 1 — Playable physics prototype — active
 
@@ -27,11 +28,15 @@ Parametric hill definitions + builder (inrun/table/landing/outrun), geometry que
 Acceptance: unit tests — K-point/HS distances hit definition values within 0.5 m; normals
 /curvature sane; extreme hill builds and queries without degenerate segments.
 
-### Milestone 3 — Physics core (headless) `[ ]`
+### Milestone 3 — Physics core (headless) `[x]`
 
 Integrator, inrun friction, takeoff window, aero tables, wobble/stability, wind field,
 swept landing detection, crash/outrun, events. Headless CLI: `jump` (telemetry CSV),
-`sweep`, `fuzz`.
+`sweep`, `check` (calibration gates), `fuzz`.
+Done 2026-12-07: all gates pass — §7 anchors green (`cli.ts check`), fuzz 10,000 jumps
+clean (41 % crash rate at chaotic policy inputs), timing sensitivity 15 %, 1,000 jumps
+7.7 s. Aero tables fitted to Funato & Sakurai 2026 force anchors (corrects v0.1 L/D and
+flight-time assumptions — see docs/physics.md §7).
 Acceptance (hard gates):
 
 - Calibration anchors of docs/physics.md §7 within stated bands (`realistic`).

@@ -1,0 +1,238 @@
+import { buildHill, getHill, type HillDefinition } from '@esj/hills';
+import { clamp, createRng, type Rng } from '@esj/shared';
+import {
+  createSimulation,
+  PROFILES,
+  type SimEvent,
+  type SimState,
+  type TuningProfile,
+} from '@esj/sim';
+
+/**
+ * Scripted-policy runner: drives the sim with a parametric "ideal-ish" jumper.
+ * The same controller shape will grow into the Phase-2 AI bots.
+ */
+export interface PolicySkill {
+  /** Takeoff press position error σ (m). 0 = perfect. */
+  timingSigmaM: number;
+  /** Angle-of-attack control target (deg); default = profile comfort center. */
+  alphaTargetDeg?: number;
+  /** Angle-of-attack control noise/target offset σ (deg). */
+  alphaSigmaDeg: number;
+  /** Line-of-sight lookahead (s) toward the landing zone. */
+  lookaheadS: number;
+  /** Telemark gap threshold when pressing (m). */
+  telemarkGapM: number;
+  /** Chance fraction to skip telemark entirely (mistake). */
+  telemarkSkipChance: number;
+}
+
+export const IDEAL_POLICY: PolicySkill = {
+  timingSigmaM: 0,
+  alphaSigmaDeg: 0,
+  lookaheadS: 2.0,
+  telemarkGapM: 1.8,
+  telemarkSkipChance: 0,
+};
+
+export interface RunOptions {
+  hillId: string;
+  profileId?: 'realistic' | 'arcade';
+  /** Full profile object for calibration/sandbox runs. */
+  profile?: TuningProfile;
+  windSeed?: number;
+  gravityScale?: number;
+  assist?: 'off' | 'standard' | 'beginner';
+  skill?: Partial<PolicySkill>;
+  /** Deterministic takeoff press offset (m, + = late); for sensitivity gates. */
+  timingOffsetM?: number;
+  seed?: number;
+  maxTimeS?: number;
+  telemetryEvery?: number;
+}
+
+export interface TelemetryRow {
+  tick: number;
+  timeS: number;
+  phase: SimState['phase'];
+  x: number;
+  y: number;
+  speed: number;
+  alphaDeg: number;
+  wobble: number;
+  vOpen: number;
+  gap: number;
+}
+
+export interface JumpResult {
+  hillId: string;
+  distanceM: number;
+  outcome: string;
+  crashed: boolean;
+  timeOfFlightS: number | null;
+  exitSpeedMs: number | null;
+  maxSpeedMs: number;
+  events: SimEvent[];
+  telemetry: TelemetryRow[];
+  state: SimState;
+}
+
+export function runJump(opts: RunOptions): JumpResult {
+  const hill = getHill(opts.hillId);
+  return runJumpOnHill(hill, opts);
+}
+
+// Hill geometry is immutable per definition object — build once per hill and
+// reuse. Keeps fuzz/sweep throughput high without touching determinism.
+const buildCache = new WeakMap<HillDefinition, ReturnType<typeof buildHill>>();
+function getBuilt(hill: HillDefinition) {
+  let b = buildCache.get(hill);
+  if (!b) {
+    b = buildHill(hill);
+    buildCache.set(hill, b);
+  }
+  return b;
+}
+
+export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResult {
+  const built = getBuilt(hill);
+  const edgeS = built.poly.marks.tableEdgeS;
+  // Steering target: 30 m into the flat outrun, so the line of sight flattens
+  // naturally during the final flare instead of degenerating at the HS point.
+  const landingZoneX = built.poly.atS(built.poly.marks.outrunFlatS + 30).x;
+  const skill: PolicySkill = { ...IDEAL_POLICY, ...opts.skill };
+  const profile = opts.profile ?? PROFILES[opts.profileId ?? 'realistic'];
+  const rng: Rng = createRng(opts.seed ?? 1);
+  const timingErrM = rng.next() * 2 - 1; // ±1σ band sample
+  const pressTargetS =
+    edgeS -
+    profile.takeoff.idealLeadM +
+    (opts.timingOffsetM ?? 0) +
+    skill.timingSigmaM * timingErrM;
+  const skipTele = rng.next() < skill.telemarkSkipChance;
+
+  const alphaTargetDeg = skill.alphaTargetDeg ?? profile.stability.comfortCenterDeg;
+
+  const sim = createSimulation({
+    hill,
+    profileId: opts.profileId ?? 'realistic',
+    profile: opts.profile,
+    windSeed: opts.windSeed ?? 42,
+    physicsOverrides: opts.gravityScale ? { gravityScale: opts.gravityScale } : undefined,
+    assist: opts.assist,
+  });
+
+  const events: SimEvent[] = [];
+  const telemetry: TelemetryRow[] = [];
+  const telEvery = opts.telemetryEvery ?? 8;
+  const maxTicks = Math.round((opts.maxTimeS ?? 120) * 240);
+
+  let pressSent = false;
+  let teleSent = false;
+  let teleArmed = false; // telemark may only be pressed after the gap has opened
+  let takeoffT: number | null = null;
+  let landingT: number | null = null;
+  let exitSpeed: number | null = null;
+  let maxSpeed = 0;
+  let finish: Extract<SimEvent, { kind: 'finish' }> | null = null;
+
+  for (let i = 0; i < maxTicks; i++) {
+    const s = sim.getState();
+    maxSpeed = Math.max(maxSpeed, s.speed);
+    if (s.phase === 'inrun') {
+      sim.pushCommand(sim.tick, { crouch: true });
+      if (!pressSent && s.trackS >= pressTargetS) {
+        sim.pushCommand(sim.tick, { takeoff: true });
+        pressSent = true;
+      }
+    } else if (s.phase === 'flight') {
+      const alphaDeg = (s.alphaRad * 180) / Math.PI;
+      // Style control: fly the line of sight toward the landing zone. Early on
+      // this aims below the knoll (steep dive that matches real trajectories);
+      // near the hill it flattens naturally as the target angle converges.
+      const xT = Math.min(s.x + s.speed * skill.lookaheadS, landingZoneX);
+      const tp = built.poly.atX(xT);
+      const gammaDes = clamp(
+        (Math.atan2(tp.y - s.y, Math.max(1e-6, xT - s.x)) * 180) / Math.PI,
+        -40,
+        5,
+      );
+      const pathDeg = (Math.atan2(s.vy, s.vx) * 180) / Math.PI;
+      // Limited style authority: a real jumper cannot add lift beyond style.
+      const alphaBias = clamp((gammaDes - pathDeg) * 1.0, -10, 4);
+      const alphaDes = clamp(
+        alphaTargetDeg + alphaBias + skill.alphaSigmaDeg * (rng.next() * 2 - 1),
+        6,
+        44,
+      );
+      if (s.heightAboveSurfaceM > 4) teleArmed = true;
+      if (
+        !skipTele &&
+        !teleSent &&
+        teleArmed &&
+        s.heightAboveSurfaceM < skill.telemarkGapM &&
+        s.vy < 0
+      ) {
+        sim.pushCommand(sim.tick, { telemark: true });
+        teleSent = true;
+      }
+      sim.pushCommand(sim.tick, {
+        pitch: clamp((alphaDes - alphaDeg) / 8, -1, 1),
+        vOpen: s.timeS > (takeoffT ?? 0) + 0.3 ? 1 : 0,
+      });
+    }
+    sim.step(1);
+    for (const e of sim.drainEvents()) {
+      events.push(e);
+      if (e.kind === 'takeoff') {
+        takeoffT = e.timeS;
+        exitSpeed = sim.getState().speed;
+      }
+      if (e.kind === 'landing') landingT = e.timeS;
+      if (e.kind === 'finish') finish = e;
+    }
+    if (i % telEvery === 0) {
+      const st = sim.getState();
+      telemetry.push({
+        tick: st.tick,
+        timeS: st.timeS,
+        phase: st.phase,
+        x: st.x,
+        y: st.y,
+        speed: st.speed,
+        alphaDeg: (st.alphaRad * 180) / Math.PI,
+        wobble: st.wobble,
+        vOpen: st.vOpen,
+        gap: st.heightAboveSurfaceM,
+      });
+    }
+    if (finish) break;
+  }
+
+  const st = sim.getState();
+  return {
+    hillId: hill.id,
+    distanceM: st.distanceM,
+    outcome: finish?.outcome ?? 'no-finish',
+    crashed: st.crashed,
+    timeOfFlightS: takeoffT !== null && landingT !== null ? landingT - takeoffT : null,
+    exitSpeedMs: exitSpeed,
+    maxSpeedMs: maxSpeed,
+    events,
+    telemetry,
+    state: st,
+  };
+}
+
+export function telemetryToCsv(rows: TelemetryRow[]): string {
+  const head = 'tick,time_s,phase,x,y,speed_mps,alpha_deg,wobble,v_open,gap_m';
+  const body = rows
+    .map(
+      (r) =>
+        `${r.tick},${r.timeS.toFixed(3)},${r.phase},${r.x.toFixed(2)},${r.y.toFixed(2)},` +
+        `${r.speed.toFixed(2)},${r.alphaDeg.toFixed(1)},${r.wobble.toFixed(3)},` +
+        `${r.vOpen.toFixed(2)},${r.gap.toFixed(2)}`,
+    )
+    .join('\n');
+  return `${head}\n${body}\n`;
+}

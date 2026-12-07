@@ -14,20 +14,21 @@ export const vikersund240: HillDefinition = {
   kM: 200,
   geometry: {
     inrunAngleDeg: 28,
-    inrunLengthM: 55,
-    inrunFrictionMu: 0.11, // [seed]
+    inrunLengthM: 76,
+    inrunFrictionMu: 0.042, // [seed]
     transitionRadiusM: 150, // ≈0.73·K [~]
     tableAngleDeg: 10.7,
     tableLengthM: 6.8,
-    landingAngleAtKDeg: 34, // [~] ski-flying landing angles are steep (~35°+ region)
-    landingEndAngleDeg: 36,
+    landingStartAngleDeg: 35, // [~] ski-flying knolls are steep; flattens toward HS
+    landingAngleAtKDeg: 30, // [~] flying hills are deeper than the 0.50–0.55 normal-hill drop rule
     outrunArcRadiusM: 450,
     outrunFlatLengthM: 180,
   },
   environment: {
     altitudeM: 200,
     temperatureC: -3,
-    defaultWind: { baseHeadwindMs: 0.4, crosswindMs: 0.6, gustiness: 1.2 },
+    // [seed] flying hills are also held with light headwind.
+    defaultWind: { baseHeadwindMs: 1.2, crosswindMs: 0.6, gustiness: 1.2 },
   },
   provenance: {
     hs: 'verified',

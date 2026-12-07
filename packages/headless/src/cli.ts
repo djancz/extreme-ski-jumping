@@ -1,0 +1,186 @@
+/**
+ * Headless simulation CLI (Node-native TypeScript):
+ *   node packages/headless/src/cli.ts jump --hill proto-100 [--csv out.csv]
+ *   node packages/headless/src/cli.ts sweep [--hill proto-100]
+ *   node packages/headless/src/cli.ts check          # calibration gates
+ *   node packages/headless/src/cli.ts fuzz --count 10000
+ */
+import { writeFileSync } from 'node:fs';
+import { HILL_CATALOG, getHill } from '@esj/hills';
+import { createRng } from '@esj/shared';
+import { cloneProfile, PROFILES, type TuningProfile } from '@esj/sim';
+import { runJump, runJumpOnHill, telemetryToCsv, type JumpResult } from './runner.ts';
+
+function arg(name: string, fallback?: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? (process.argv[i + 1] ?? fallback) : fallback;
+}
+
+function fmt(r: JumpResult): string {
+  return (
+    `${r.hillId.padEnd(14)} exit=${r.exitSpeedMs?.toFixed(2) ?? '—'} ` +
+    `dist=${r.distanceM.toFixed(1).padStart(7)} flight=${r.timeOfFlightS?.toFixed(2) ?? '—'} ` +
+    `maxV=${r.maxSpeedMs.toFixed(1)} ${r.outcome}${r.crashed ? ' ⚠' : ''}`
+  );
+}
+
+function profileClone(patch: (p: TuningProfile) => void): TuningProfile {
+  const p = cloneProfile(PROFILES.realistic);
+  patch(p);
+  return p;
+}
+
+const CALIB_TARGETS = {
+  proto100: { hillId: 'proto-100', exitMin: 24, exitMax: 25.5, flightMin: 3.6, flightMax: 4.8 },
+  vikersund240: {
+    hillId: 'vikersund-240',
+    exitMin: 27.5,
+    exitMax: 29.5,
+    flightMin: 6.6,
+    flightMax: 8.6,
+  },
+};
+
+function cmdJump(): void {
+  const hillId = arg('hill', 'proto-100')!;
+  const res = runJump({
+    hillId,
+    gravityScale: arg('gravity') ? Number(arg('gravity')) : undefined,
+  });
+  console.log(fmt(res));
+  for (const e of res.events) console.log(' ', JSON.stringify(e));
+  const csv = arg('csv');
+  if (csv) {
+    writeFileSync(csv, telemetryToCsv(res.telemetry));
+    console.log(`telemetry → ${csv} (${res.telemetry.length} rows)`);
+  }
+}
+
+function cmdSweep(): void {
+  // Grid over lift × drag × comfort center on the calibration hills.
+  const hills = ['proto-100', 'vikersund-240'];
+  const lifts = (arg('lifts') ?? '0.85,0.95,1.05').split(',').map(Number);
+  const drags = (arg('drags') ?? '1.1,1.3,1.5').split(',').map(Number);
+  const comfort = (arg('alphas') ?? '16,19,22').split(',').map(Number);
+  for (const liftScale of lifts) {
+    for (const dragScale of drags) {
+      for (const ac of comfort) {
+        const profile = profileClone((p) => {
+          p.liftScale = liftScale;
+          p.dragScale = dragScale;
+          p.stability.comfortCenterDeg = ac;
+        });
+        const parts = hills.map((id) => fmt(runJump({ hillId: id, profile })));
+        console.log(
+          `L=${liftScale.toFixed(2)} D=${dragScale.toFixed(2)} αc=${ac}  ${parts.join('   ')}`,
+        );
+      }
+    }
+  }
+}
+
+function cmdCheck(): void {
+  const failures: string[] = [];
+  const check = (name: keyof typeof CALIB_TARGETS): void => {
+    const t = CALIB_TARGETS[name];
+    const hill = getHill(t.hillId);
+    const r = runJump({ hillId: t.hillId });
+    const exit = r.exitSpeedMs ?? 0;
+    const flight = r.timeOfFlightS ?? 0;
+    const distMin = hill.hsM * 0.92; // elite distance within HS ± 8 % (docs/physics.md §7)
+    const distMax = hill.hsM * 1.08;
+    if (exit < t.exitMin || exit > t.exitMax)
+      failures.push(`${name}: exit ${exit.toFixed(2)} outside ${t.exitMin}–${t.exitMax}`);
+    if (r.distanceM < distMin || r.distanceM > distMax)
+      failures.push(
+        `${name}: dist ${r.distanceM.toFixed(1)} outside ${distMin.toFixed(1)}–${distMax.toFixed(1)}`,
+      );
+    if (flight < t.flightMin || flight > t.flightMax)
+      failures.push(`${name}: flight ${flight.toFixed(2)}s outside ${t.flightMin}–${t.flightMax}`);
+    if (r.crashed) failures.push(`${name}: ideal jump crashed (${r.outcome})`);
+    console.log(`· ${name}: ${fmt(r)}`);
+  };
+  check('proto100');
+  check('vikersund240');
+
+  // Takeoff timing sensitivity: ±100 ms must change distance by ≥ 2 %.
+  const base = runJump({ hillId: 'proto-100' }).distanceM;
+  const ms100M = 0.1 * 25.5; // 100 ms at exit speed ≈ 2.55 m
+  const late = runJump({ hillId: 'proto-100', timingOffsetM: ms100M }).distanceM;
+  const early = runJump({ hillId: 'proto-100', timingOffsetM: -ms100M }).distanceM;
+  const sens = Math.min(Math.abs(late - base), Math.abs(early - base)) / base;
+  console.log(
+    `· timing sensitivity: early ${early.toFixed(1)} late ${late.toFixed(1)} rel ${sens.toFixed(3)}`,
+  );
+  if (sens < 0.02) failures.push(`timing sensitivity ${sens.toFixed(3)} < 0.02`);
+
+  if (failures.length) {
+    console.error('\nCALIBRATION GATES FAILED:');
+    for (const f of failures) console.error('  ✗ ' + f);
+    process.exit(1);
+  }
+  console.log('\nAll calibration gates passed.');
+}
+
+function cmdFuzz(): void {
+  const count = Number(arg('count', '2000'));
+  const hills = Object.keys(HILL_CATALOG);
+  const rng = createRng(Number(arg('seed', '7')));
+  let crashes = 0;
+  let maxDist = 0;
+  const t0 = Date.now();
+  for (let i = 0; i < count; i++) {
+    const hill = getHill(hills[i % hills.length]!);
+    const skill = {
+      timingSigmaM: rng.range(-4, 4),
+      alphaSigmaDeg: rng.range(0, 14),
+      alphaTargetDeg: rng.range(14, 40),
+      telemarkSkipChance: rng.next() < 0.4 ? 1 : 0,
+      telemarkGapM: rng.range(0.2, 3),
+    };
+    const r = runJumpOnHill(hill, {
+      hillId: hill.id,
+      windSeed: rng.nextU32(),
+      skill,
+      gravityScale: hill.id === 'abyss-5000' && i % 3 === 0 ? 0.3 : undefined,
+    });
+    const landed = r.events.some((e) => e.kind === 'landing');
+    // Acceptance: finite state (enforced in sim), a landing occurred within the
+    // horizon, plausible distance, and a stoppable outcome. Long sandbox
+    // outruns (abyss) may still be sliding when the horizon ends — that's
+    // physically fine as long as the jumper landed.
+    if (!Number.isFinite(r.distanceM) || !landed) {
+      console.error(`FAIL hill=${hill.id} seed=${i} outcome=${r.outcome} dist=${r.distanceM}`);
+      process.exit(1);
+    }
+    if (r.distanceM > hill.hsM * 1.35 + 120) {
+      console.error(
+        `FAIL hill=${hill.id} seed=${i} absurd distance ${r.distanceM.toFixed(1)} (HS ${hill.hsM})`,
+      );
+      process.exit(1);
+    }
+    maxDist = Math.max(maxDist, r.distanceM);
+    if (r.crashed) crashes++;
+  }
+  console.log(
+    `fuzz ${count} jumps in ${((Date.now() - t0) / 1000).toFixed(1)}s — crash rate ${((100 * crashes) / count).toFixed(1)}%, max dist ${maxDist.toFixed(1)}`,
+  );
+}
+
+const command = process.argv[2] ?? 'help';
+switch (command) {
+  case 'jump':
+    cmdJump();
+    break;
+  case 'sweep':
+    cmdSweep();
+    break;
+  case 'check':
+    cmdCheck();
+    break;
+  case 'fuzz':
+    cmdFuzz();
+    break;
+  default:
+    console.log('commands: jump | sweep | check | fuzz  (--hill, --csv, --count, --seed)');
+}

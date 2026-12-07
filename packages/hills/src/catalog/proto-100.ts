@@ -14,19 +14,20 @@ export const proto100: HillDefinition = {
   geometry: {
     inrunAngleDeg: 25,
     inrunLengthM: 82,
-    inrunFrictionMu: 0.12, // [seed] lumped friction incl. technique/aero losses; M3 calibration
+    inrunFrictionMu: 0.05, // [seed] lumped wax/technique friction; calibrated to exit-speed band
     transitionRadiusM: 66, // ≈0.73·K design rule [~]
     tableAngleDeg: 10.5, // FIS range 9.7–11 [V rule]
     tableLengthM: 6.8,
-    landingAngleAtKDeg: 32, // [~] typical normal-hill landing angle at K
-    landingEndAngleDeg: 33.2, // [~] parabola reaches this just before HS=100
+    landingStartAngleDeg: 32, // [~] breakover under the knoll
+    landingAngleAtKDeg: 25.5, // [~] set so average landing slope honours the FIS h/n ≈ 0.50–0.55 drop rule [V]
     outrunArcRadiusM: 300,
     outrunFlatLengthM: 130,
   },
   environment: {
     altitudeM: 600,
     temperatureC: -5,
-    defaultWind: { baseHeadwindMs: 0.5, crosswindMs: 0.3, gustiness: 1 },
+    // [seed] competition jumps are held in 1–3 m/s headwind; conditions verified per-jump.
+    defaultWind: { baseHeadwindMs: 1.5, crosswindMs: 0.3, gustiness: 1 },
   },
   provenance: {
     hs: 'approximated',

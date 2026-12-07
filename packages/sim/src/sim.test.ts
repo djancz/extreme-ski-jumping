@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { buildHill, proto100 } from '@esj/hills';
+import { createSimulation } from './sim.ts';
+import { PROFILES } from './tuning.ts';
+import type { SimConfig, SimEvent } from './types.ts';
+
+/** Minimal "competent jumper" policy for tests (the full one lives in @esj/headless). */
+function jump(
+  cfg: SimConfig,
+  quality = 1,
+): { events: SimEvent[]; distanceM: number; exitSpeed: number } {
+  const edgeS = buildHill(cfg.hill).poly.marks.tableEdgeS;
+  const sim = createSimulation(cfg);
+  const pressOffset = (1 - quality) * 8; // worse quality presses late
+  let pressSent = false;
+  let teleSent = false;
+  let teleArmed = false;
+  let takeoffT = -1;
+  let exitSpeed = 0;
+  const events: SimEvent[] = [];
+  for (let i = 0; i < 240 * 60; i++) {
+    const s = sim.getState();
+    if (s.phase === 'inrun') {
+      sim.pushCommand(sim.tick, { crouch: true });
+      if (!pressSent && s.trackS > edgeS - 2.4 + pressOffset) {
+        sim.pushCommand(sim.tick, { takeoff: true });
+        pressSent = true;
+      }
+    } else if (s.phase === 'flight') {
+      const a = (s.alphaRad * 180) / Math.PI;
+      const trim = Math.max(0, s.speed - 25) * 1.2;
+      sim.pushCommand(sim.tick, {
+        pitch: Math.max(-1, Math.min(1, (26 - trim - a) / 10)),
+        vOpen: s.timeS > takeoffT + 0.3 ? 1 : 0,
+      });
+      if (s.heightAboveSurfaceM > 4) teleArmed = true;
+      if (!teleSent && teleArmed && s.heightAboveSurfaceM < 0.6 && s.vy < 0) {
+        sim.pushCommand(sim.tick, { telemark: true });
+        teleSent = true;
+      }
+    }
+    sim.step(1);
+    for (const e of sim.drainEvents()) {
+      events.push(e);
+      if (e.kind === 'takeoff') {
+        takeoffT = e.timeS;
+        exitSpeed = sim.getState().speed;
+      }
+    }
+    if (sim.getState().phase === 'stopped') break;
+  }
+  return { events, distanceM: sim.getState().distanceM, exitSpeed };
+}
+
+const baseCfg: SimConfig = {
+  hill: proto100,
+  profileId: 'realistic',
+  windSeed: 1234,
+};
+
+describe('simulation smoke', () => {
+  it('completes a full jump with all expected events in order', () => {
+    const r = jump(baseCfg);
+    const kinds = r.events.map((e) => e.kind);
+    expect(kinds).toEqual(['takeoff', 'landing', 'finish']);
+    expect(r.distanceM).toBeGreaterThan(30);
+    expect(r.exitSpeed).toBeGreaterThanOrEqual(23);
+    expect(r.exitSpeed).toBeLessThanOrEqual(27);
+  });
+
+  it('is deterministic: identical config + policy → identical distance', () => {
+    const a = jump(baseCfg);
+    const b = jump(baseCfg);
+    expect(a.distanceM).toBe(b.distanceM);
+    expect(a.events.map((e) => e.kind + e.tick)).toEqual(b.events.map((e) => e.kind + e.tick));
+  });
+
+  it('takeoff timing is a skill lever: perfect vs late press changes distance', () => {
+    const good = jump(baseCfg, 1);
+    const late = jump(baseCfg, 0.8);
+    expect(Math.abs(good.distanceM - late.distanceM) / good.distanceM).toBeGreaterThan(0.02);
+  });
+
+  it('never produces non-finite state across phases', () => {
+    const sim = createSimulation(baseCfg);
+    const edgeS = buildHill(baseCfg.hill).poly.marks.tableEdgeS;
+    let pressSent = false;
+    for (let i = 0; i < 240 * 30; i++) {
+      const s = sim.getState();
+      if (s.phase === 'inrun') {
+        sim.pushCommand(sim.tick, { crouch: true });
+        if (!pressSent && s.trackS > edgeS) {
+          sim.pushCommand(sim.tick, { takeoff: true });
+          pressSent = true;
+        }
+      }
+      if (s.phase === 'flight') sim.pushCommand(sim.tick, { pitch: 1, vOpen: 1 }); // nose-up worst case
+      sim.step(1);
+      const st = sim.getState();
+      expect(Number.isFinite(st.x)).toBe(true);
+      expect(Number.isFinite(st.y)).toBe(true);
+      expect(Number.isFinite(st.speed)).toBe(true);
+      expect(Number.isFinite(st.alphaRad)).toBe(true);
+      expect(Number.isFinite(st.wobble)).toBe(true);
+      if (st.phase === 'stopped') break;
+    }
+  });
+
+  it('profiles differ observably (arcade lifts harder)', () => {
+    expect(PROFILES.arcade.liftScale).toBeGreaterThan(PROFILES.realistic.liftScale);
+    expect(PROFILES.arcade.takeoff.timingTauS).toBeGreaterThan(
+      PROFILES.realistic.takeoff.timingTauS,
+    );
+  });
+});

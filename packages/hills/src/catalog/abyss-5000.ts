@@ -14,13 +14,13 @@ export const abyss5000: HillDefinition = {
   kM: 4200,
   geometry: {
     inrunAngleDeg: 32,
-    inrunLengthM: 400, // absurd by design — sandbox flavor
+    inrunLengthM: 200, // absurd by design — sandbox flavor
     inrunFrictionMu: 0.05,
-    transitionRadiusM: 1200,
+    transitionRadiusM: 500,
     tableAngleDeg: 10.5,
     tableLengthM: 12,
-    landingAngleAtKDeg: 24, // shallow so a terminal-glide trajectory survives toward HS
-    landingEndAngleDeg: 26,
+    landingStartAngleDeg: 20, // shallow so a terminal-glide trajectory survives toward HS
+    landingAngleAtKDeg: 16,
     outrunArcRadiusM: 2000,
     outrunFlatLengthM: 2500,
   },

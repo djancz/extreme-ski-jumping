@@ -1,0 +1,212 @@
+/**
+ * Tuning profiles (ADR-0007): coefficient tables and behavior parameters per mode.
+ * All numbers [seed] per docs/physics.md §2 unless noted, calibrated by the
+ * Milestone-3 headless sweeps (`pnpm --filter @esj/headless ...` CLI).
+ */
+
+export interface AeroTable {
+  /** Ascending angles of attack (deg). */
+  alphaDeg: number[];
+  /** Lift areas S_L (m²) at closed skis. */
+  liftArea: number[];
+  /** Drag areas S_D (m²) at closed skis. */
+  dragArea: number[];
+  /** Multipliers at full V-open configuration. */
+  vOpenLiftMult: number;
+  vOpenDragMult: number;
+  /**
+   * Ground effect ([~] Seo et al. via Funato 2026 review: maintaining the V
+   * close to the hill increases lift): extra lift fraction near the surface,
+   * decaying exponentially with the gap.
+   */
+  groundEffectGain: number;
+  groundEffectScaleHeightM: number;
+}
+
+export interface StabilityParams {
+  /** Comfort band center / half-width for α (deg). */
+  comfortCenterDeg: number;
+  comfortHalfWidthDeg: number;
+  /** Wobble growth per second per unit of α excess outside comfort. */
+  growthPerS: number;
+  /** Natural wobble decay per second. */
+  decayPerS: number;
+  /** Extra decay when the player holds α inside comfort (active damping). */
+  dampActivePerS: number;
+  /** Aero penalties at full wobble: lift ×(1−liftLoss), drag ×(1+dragGain). */
+  liftLoss: number;
+  dragGain: number;
+  /** α (deg) beyond which lift collapses and wobble spikes (tip catch/stall). */
+  stallAlphaDeg: number;
+}
+
+export interface TakeoffParams {
+  /** Ideal press point before the table edge (m). */
+  idealLeadM: number;
+  /** Gaussian timing tolerance (s). */
+  timingTauS: number;
+  /** Max impulse Δv at perfect timing and full charge (m/s). */
+  impulseMs: number;
+  /** Impulse scale without any press (passive hop). */
+  passiveScale: number;
+  /** Table-normal fraction of the impulse vector (rest is along-track). */
+  normalBlend: number;
+}
+
+export interface LandingParams {
+  /** Normal impact thresholds (m/s) driving the outcome matrix. */
+  fallNormalMs: number;
+  jumpOutNormalMs: number;
+  telemarkMaxNormalMs: number;
+  /** Angle-mismatch threshold (deg) for clean outcomes. */
+  maxMismatchDeg: number;
+  /** Telemark press must land within this window around contact (s). */
+  telemarkWindowS: number;
+  /** On-surface friction while sliding out / crashing. */
+  slideMu: number;
+  brakeMu: number;
+  crashMu: number;
+  crashDragArea: number;
+  stopSpeedMs: number;
+}
+
+export interface InrunParams {
+  /** Drag areas standing vs crouched (m²). */
+  dragAreaStanding: number;
+  dragAreaCrouch: number;
+  /** Friction multiplier while crouched (multiplied onto the hill's μ). */
+  crouchMuMult: number;
+  /** Seconds of crouch needed for a full takeoff charge. */
+  chargeTimeS: number;
+}
+
+export interface WindParams {
+  /** Multiplier on the hill's gustiness regime. */
+  gustScale: number;
+  /** Spatial frequency of the gust field (cycles/m). */
+  spatialFreq: number;
+  /** Temporal drift of the gust field (cycles/s). */
+  timeFreq: number;
+  /** Vertical gust amplitude as a fraction of horizontal gusts. */
+  verticalFraction: number;
+}
+
+export interface TuningProfile {
+  id: string;
+  aero: AeroTable;
+  /** Global aero scales (calibration/sandbox knobs; 1.0 = table as-is). */
+  liftScale: number;
+  dragScale: number;
+  stability: StabilityParams;
+  takeoff: TakeoffParams;
+  landing: LandingParams;
+  inrun: InrunParams;
+  wind: WindParams;
+  /** Global scale switches (extreme/sandbox); 1.0 = honest physics. */
+  gravityScale: number;
+  airDensityScale: number;
+}
+
+const ALPHA = [5, 10, 15, 20, 25, 30, 35, 40, 45];
+
+export const REALISTIC: TuningProfile = {
+  id: 'realistic',
+  liftScale: 0.96, // [cal→M3] Milestone-3 calibration sweep (see docs/physics.md §7)
+  dragScale: 1.0,
+  aero: {
+    alphaDeg: ALPHA,
+    // [seed→cal] Total lift/drag AREAS for the V-style, fitted to measured
+    // force magnitudes for a 134 m jump (Virmavirta 2017, and Gardan et al.,
+    // both cited in Funato & Sakurai 2026, CC BY): L ≈ D ≈ 80 N at takeoff,
+    // L ≈ 430 N / D ≈ 360 N at landing (α ≈ 40°), effective trajectory
+    // L/D ≈ 0.7 → 1.2, tangential speed rising 26→32 m/s over the flight.
+    liftArea: [0.25, 0.36, 0.44, 0.53, 0.61, 0.68, 0.75, 0.8, 0.82],
+    dragArea: [0.23, 0.29, 0.35, 0.43, 0.5, 0.57, 0.64, 0.8, 0.88],
+    vOpenLiftMult: 1.15,
+    vOpenDragMult: 0.85,
+    groundEffectGain: 0.6, // [seed→cal] enables the final flare at normal-hill speeds
+    groundEffectScaleHeightM: 3.2,
+  },
+  stability: {
+    comfortCenterDeg: 36, // [~] measured landing α ≈ 40°; style operates high
+    comfortHalfWidthDeg: 7,
+    growthPerS: 0.9,
+    decayPerS: 0.35,
+    dampActivePerS: 1.1,
+    liftLoss: 0.25,
+    dragGain: 0.5,
+    stallAlphaDeg: 46,
+  },
+  takeoff: {
+    idealLeadM: 2.4,
+    timingTauS: 0.085,
+    impulseMs: 3.1,
+    passiveScale: 0.35,
+    normalBlend: 0.8,
+  },
+  landing: {
+    // [seed] Calibrated to measured landings: impact force 1.5–3× body weight
+    // absorbed by the telemark (Virmavirta/Komi via Funato 2026 review) at
+    // ≈ 5–7 m/s normal velocity; clean telemarks below ~4.5 m/s.
+    fallNormalMs: 8.5,
+    jumpOutNormalMs: 3.5,
+    telemarkMaxNormalMs: 6.0,
+    maxMismatchDeg: 12,
+    telemarkWindowS: 0.45,
+    slideMu: 0.02,
+    brakeMu: 0.12,
+    crashMu: 0.35,
+    crashDragArea: 1.2,
+    stopSpeedMs: 0.4,
+  },
+  inrun: {
+    dragAreaStanding: 0.3,
+    dragAreaCrouch: 0.16,
+    crouchMuMult: 0.85,
+    chargeTimeS: 0.9,
+  },
+  wind: { gustScale: 1, spatialFreq: 0.013, timeFreq: 0.31, verticalFraction: 0.25 },
+  gravityScale: 1,
+  airDensityScale: 1,
+};
+
+/** Arcade: forgiving aero, wider timing, tamer gusts — same code paths (ADR-0007). */
+export const ARCADE: TuningProfile = {
+  ...REALISTIC,
+  id: 'arcade',
+  liftScale: REALISTIC.liftScale * 1.08,
+  dragScale: REALISTIC.dragScale * 0.9,
+  stability: { ...REALISTIC.stability, growthPerS: 0.5, dampActivePerS: 1.6 },
+  takeoff: { ...REALISTIC.takeoff, timingTauS: 0.14, impulseMs: 3.6 },
+  landing: { ...REALISTIC.landing, fallNormalMs: 10, jumpOutNormalMs: 5.5 },
+  wind: { ...REALISTIC.wind, gustScale: 0.5 },
+};
+
+export const PROFILES: Record<'realistic' | 'arcade', TuningProfile> = {
+  realistic: REALISTIC,
+  arcade: ARCADE,
+};
+
+/**
+ * Deep copy of a profile (profiles are plain JSON data). Used instead of
+ * `structuredClone` so `@esj/sim` stays free of environment-specific APIs
+ * (hard invariant 1: deterministic, platform-neutral simulation).
+ */
+export function cloneProfile(p: TuningProfile): TuningProfile {
+  return JSON.parse(JSON.stringify(p)) as TuningProfile;
+}
+
+/** Assist scaling — affects disturbances/damping only, never hidden physics. */
+export function assistFactors(assist: 'off' | 'standard' | 'beginner'): {
+  gustScale: number;
+  dampingBonusPerS: number;
+} {
+  switch (assist) {
+    case 'beginner':
+      return { gustScale: 0.5, dampingBonusPerS: 0.8 };
+    case 'standard':
+      return { gustScale: 0.8, dampingBonusPerS: 0.25 };
+    case 'off':
+      return { gustScale: 1, dampingBonusPerS: 0 };
+  }
+}
