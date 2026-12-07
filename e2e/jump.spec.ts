@@ -59,7 +59,7 @@ async function waitForRun(page: Page): Promise<void> {
  */
 async function flyJump(
   page: Page,
-  opts: { shots: boolean },
+  opts: { shots: boolean; onFlightStart?(): Promise<void>; onFlightShot?(): Promise<void> },
 ): Promise<{ last: Probe | undefined; projectionSeen: boolean; projectionText: string }> {
   await waitForRun(page);
   // Software-rendered Chromium: use the low tier for stable frame pacing.
@@ -73,6 +73,8 @@ async function flyJump(
   let pitchUp = false;
   let vOpen = false;
   let telemarked = false;
+  let flightHookDone = false;
+  let flightShotDone = false;
   let shotTakeoff = false;
   let shotFlight = false;
   let projectionText = '';
@@ -108,9 +110,17 @@ async function flyJump(
         await page.keyboard.up('Space');
         spaceUp = true;
       }
+      if (opts.onFlightStart && !flightHookDone) {
+        flightHookDone = true;
+        await opts.onFlightStart();
+      }
       if (opts.shots && !shotTakeoff) {
         shotTakeoff = true;
         await page.screenshot({ path: '/tmp/esj/m5-shots/01-takeoff.png' });
+      }
+      if (opts.onFlightShot && !flightShotDone && (p.takeoffAgeS ?? 0) > 1.0 && p.gapM > 2) {
+        flightShotDone = true;
+        await opts.onFlightShot();
       }
       if (!projectionText) {
         // Causal feedback spine: live landing projection during flight.
@@ -286,6 +296,55 @@ test.describe('playable prototype — full jump loop', () => {
     await flyJump(page, { shots: false });
     expect(await page.getByTestId('hud-distance').innerText()).toMatch(/\d+/);
     await page.screenshot({ path: '/tmp/esj/m5-shots/06-willingen.png' });
+  });
+
+  test('broadcast cameras: number keys and C drive the live rig', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await waitForRun(page);
+
+    const cam = page.getByTestId('hud-camera');
+    await page.keyboard.press('Digit4');
+    // The HUD snapshot republishes ~8×/s; poll its text atomically.
+    await expect.poll(() => cam.innerText(), { timeout: 5_000 }).toContain('TV broadcast');
+
+    let fanSeen = '';
+    await flyJump(page, {
+      shots: false,
+      onFlightStart: async () => {
+        await page.keyboard.press('Digit5'); // fan POV mid-flight
+        await expect.poll(() => cam.innerText(), { timeout: 5_000 }).toContain('Fan POV');
+        fanSeen = await cam.innerText();
+      },
+    });
+
+    expect(fanSeen, 'fan POV never became the live camera').toContain('Fan POV');
+    await expect(cam).toContainText('Fan POV');
+    await page.screenshot({ path: '/tmp/esj/m5-shots/07-fan-cam.png' });
+
+    // C cycles to the next rig in the catalog.
+    await page.keyboard.press('c');
+    await expect(cam).toContainText('Overview');
+
+    // Visual record: each broadcast rig mid-flight — the jumper must be in
+    // frame in every shot (checked by eye).
+    for (const [digit, label] of [
+      ['4', 'TV broadcast'],
+      ['5', 'Fan POV'],
+      ['6', 'Overview'],
+    ] as const) {
+      // The sim rests in 'stopped' after a jump — R launches the next attempt.
+      await page.keyboard.press('r');
+      await waitForRun(page);
+      await page.keyboard.press(`Digit${digit}`);
+      await flyJump(page, {
+        shots: false,
+        onFlightShot: async () => {
+          await page.screenshot({ path: `/tmp/esj/m5-shots/cam-${label}.png` });
+        },
+      });
+      await expect(cam).toContainText(label);
+    }
   });
 
   test('profile switch relabels and changes physics honestly', async ({ page }) => {

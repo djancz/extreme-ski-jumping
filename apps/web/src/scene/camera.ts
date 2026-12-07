@@ -1,0 +1,146 @@
+import type { BuiltHill } from '@esj/hills';
+import type { SimState } from '@esj/sim';
+
+/**
+ * Broadcast camera rigs (roadmap M12, docs/game-design.md §10).
+ *
+ * Pure math, no Three.js: `cameraRig` turns the interpolated sim state plus
+ * the built hill into a desired pose (eye, look-at, fov, smoothing rate) that
+ * GameScene critically damps toward. Read-only w.r.t. physics — every rig is
+ * a viewing choice, never a simulation input.
+ */
+export type CameraMode = 'side' | 'chase' | 'cockpit' | 'broadcast' | 'low' | 'overview';
+
+export const CAMERA_MODES: CameraMode[] = [
+  'side',
+  'chase',
+  'cockpit',
+  'broadcast',
+  'low',
+  'overview',
+];
+
+export const CAMERA_LABELS: Record<CameraMode, string> = {
+  side: 'Side pan',
+  chase: 'Chase',
+  cockpit: 'Cockpit',
+  broadcast: 'TV broadcast',
+  low: 'Fan POV',
+  overview: 'Overview',
+};
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface CameraPose {
+  pos: Vec3;
+  target: Vec3;
+  fov: number;
+  /** Exponential follow rate (1/s); high = rigid attach, low = lazy pan. */
+  k: number;
+  firstPerson: boolean;
+}
+
+/** Jumper eye height above the point mass (cockpit seat). */
+const EYE_Y = 0.9;
+
+/**
+ * Hill-size scale: rigs are authored for a K90 normal hill and stretch with
+ * the hill so flying hills (K200+) keep the jumper framed at the same relative
+ * distance rather than staring at empty air 100 m away.
+ */
+export function rigScale(built: BuiltHill): number {
+  return Math.max(1, built.def.kM / 90);
+}
+
+export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose {
+  const s = rigScale(built);
+  const vel = Math.max(1e-3, Math.hypot(view.vx, view.vy));
+  const dirX = view.vx / vel;
+  const dirY = view.vy / vel;
+  const px = view.x;
+  const py = view.y + EYE_Y;
+  const edge = built.tableEdge;
+  const b = built.bounds;
+
+  switch (mode) {
+    case 'side':
+      // Classic trackside pan: parallel dolly, slightly behind and above.
+      return {
+        pos: { x: px + 14 * s, y: py + 11 * s, z: 44 * s },
+        target: { x: px, y: py - 2, z: 0 },
+        fov: 34,
+        k: 2.4,
+        firstPerson: false,
+      };
+    case 'chase': {
+      // Rear chase riding the velocity vector; during flight the look is
+      // biased up so the landing hill stays framed, not the drop.
+      const d = (view.phase === 'inrun' ? 10 : 9) * s;
+      const target =
+        view.phase === 'flight'
+          ? { x: px + dirX * 16 * s, y: py + dirY * 8 + 1.4, z: 0 }
+          : { x: px + dirX * 14 * s, y: py + dirY * 14 - 1.5, z: 0 };
+      return {
+        pos: { x: px - dirX * d, y: py - dirY * d + 4.2, z: 6.5 * s },
+        target,
+        fov: 55,
+        k: 7,
+        firstPerson: false,
+      };
+    }
+    case 'cockpit':
+      // First person: skis-only rig, hard-attached to the point mass.
+      return {
+        pos: { x: px + dirX * 0.15, y: py - 0.15 + dirY * 0.15, z: 0.25 },
+        target: { x: px + dirX * 22, y: py + dirY * 22 - 3, z: 0 },
+        fov: 78,
+        k: 18,
+        firstPerson: true,
+      };
+    case 'broadcast': {
+      // TV crane alongside the landing hill — a broadcast long lens tracking
+      // the jumper against the sky; from this height the takeoff tower stays
+      // in the upper frame for scale and the hill fills the lower half.
+      // Dollies with the jumper (crane rig, not a fixed pillar).
+      return {
+        pos: { x: px + 8 * s, y: py + 24 * s, z: 46 * s },
+        target: { x: px, y: py - 1, z: 0 },
+        fov: 25,
+        k: 6,
+        firstPerson: false,
+      };
+    }
+    case 'low': {
+      // Fan POV at the bottom of the landing hill: looking up the slope as
+      // the jumper sails overhead. Position sits back along the slope and
+      // out to the side, scaled by how far down the hill the jumper is.
+      const drop = Math.max(0, edge.y - py);
+      const run = Math.max(0, px - edge.x);
+      return {
+        pos: {
+          x: px + (18 + 0.3 * run) * s,
+          y: Math.max(b.minY - 4, py - 0.85 * drop - 8),
+          z: (20 + 0.45 * drop) * s,
+        },
+        target: { x: px - 6 * s, y: py + 3 * s, z: 0 },
+        fov: 50,
+        k: 2.6,
+        firstPerson: false,
+      };
+    }
+    case 'overview':
+      // Static establishing shot: the entire hill in one frame; the jumper
+      // is a moving spec. Fixed pose — no tracking at all.
+      return {
+        pos: { x: (b.minX + b.maxX) / 2, y: b.maxY + 90 * s, z: 0.7 * (b.maxX - b.minX) },
+        target: { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, z: 0 },
+        fov: 50,
+        k: 1.5,
+        firstPerson: false,
+      };
+  }
+}

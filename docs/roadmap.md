@@ -138,7 +138,13 @@ infoboxes (found and fixed four wrong v0.1 values: Willingen K130 not K145, Zako
 K125, Sapporo Ōkurayama HS137/K123, Lahti K116); geometry from the documented design
 rules [~], each hill headless-validated (exit-speed band + σ1.2-human median within
 ±3 % of K, zero jump-outs/crashes); venue wind regimes seeded [~]. Catalog doc rebuilt
-(docs/hills/hill-catalog.md v0.2). Remaining Phase 2 scope: visual identity, cameras,
+(docs/hills/hill-catalog.md v0.2).
+**M12 (2026-12-07):** ✅ broadcast cameras — six rigs (side pan, chase, cockpit, TV
+broadcast long-lens crane, fan POV below the hill, static overview), rig math extracted to
+a pure, unit-tested module (`apps/web/src/scene/camera.ts`), hill-size-scaled so flying
+hills stay framed; keys 1–6 + C, HUD names the live rig; overview doubles as the opening
+establishing shot; mid-flight screenshots checked for every broadcast rig.
+Remaining Phase 2 scope: visual identity, cameras,
 Training mode, difficulty-axes UI, stats/records screens, per-hill wind-factor sheets
 from FIS jury PDFs (interpolations currently [~]).
 

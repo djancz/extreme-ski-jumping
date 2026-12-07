@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ProfileId } from '@esj/sim';
 import type { GameEngine, HudCue, HudSnapshot } from '../game/engine.ts';
+import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
 
 const CUE_TEXT: Record<HudCue, string> = {
@@ -153,8 +154,9 @@ function Hud({ engine }: { engine: GameEngine }) {
         <p>
           α {s.alphaDeg.toFixed(0)}° · wobble {(s.wobble * 100).toFixed(0)}%
         </p>
-        <p className="dim">
-          cam {s.cameraMode} · fps <span data-testid="hud-fps">{s.fps.toFixed(0)}</span>
+        <p className="dim" data-testid="hud-camera">
+          cam {CAMERA_MODES.indexOf(s.cameraMode) + 1}/{CAMERA_MODES.length} {s.cameraLabel} · fps{' '}
+          <span data-testid="hud-fps">{s.fps.toFixed(0)}</span>
           {s.overlayOn ? ' · overlay on (O)' : ''}
         </p>
       </div>
@@ -297,6 +299,8 @@ function Hud({ engine }: { engine: GameEngine }) {
 
       <div className="panel panel-br dim">
         SPACE crouch/takeoff · ↑↓ pitch · V style · L telemark · R restart · C camera · O debug
+        <br />
+        cameras 1–{CAMERA_MODES.length}: side · chase · cockpit · TV · fan POV · overview
       </div>
     </>
   );

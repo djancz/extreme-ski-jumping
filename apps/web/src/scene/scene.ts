@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import type { SimState } from '@esj/sim';
 import type { BuiltHill } from '@esj/hills';
 import { buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
+import { cameraRig, type CameraMode } from './camera.ts';
 import { JumperRig } from './jumper.ts';
 import { DebugOverlay } from './debug-overlay.ts';
 import { Windsock } from './windsock.ts';
 
-/** Camera rigs (roadmap M5): side pan, chase behind, cockpit. */
-export type CameraMode = 'side' | 'chase' | 'cockpit';
-export const CAMERA_MODES: CameraMode[] = ['side', 'chase', 'cockpit'];
+export type { CameraMode };
+export { CAMERA_MODES, CAMERA_LABELS } from './camera.ts';
 
 export type QualityTier = 'low' | 'medium' | 'high';
 
@@ -129,9 +129,17 @@ export class GameScene {
     this.sun.target.updateMatrixWorld();
     (this.scene.fog as THREE.Fog).far = Math.max(1600, half * 6);
 
-    const edge = built.tableEdge;
-    this.smoothPos.set(edge.x - 60, edge.y + 40, 150);
-    this.smoothTarget.set(edge.x, edge.y - 20, 0);
+    // Opening shot: the established static overview, then the engine's rig
+    // takes over from the first update tick.
+    const gateS = built.poly.marks.tableEdgeS - 80;
+    const gate = built.poly.atS(Math.max(0, gateS));
+    const opening = cameraRig(
+      'overview',
+      { x: gate.x, y: gate.y + 0.9, vx: 0, vy: 0 } as Parameters<typeof cameraRig>[1],
+      built,
+    );
+    this.smoothPos.set(opening.pos.x, opening.pos.y, opening.pos.z);
+    this.smoothTarget.set(opening.target.x, opening.target.y, opening.target.z);
     this.camera.position.copy(this.smoothPos);
   }
 
@@ -155,46 +163,13 @@ export class GameScene {
     const surf = poly.atX(clampedX);
 
     this.jumper.update(view, surf.angleRad, dt);
-    this.jumper.setFirstPerson(cameraMode === 'cockpit');
+    const rig = cameraRig(cameraMode, view, this.built);
+    this.jumper.setFirstPerson(rig.firstPerson);
     this.windsock?.setWind(wind.alongMs, wind.verticalMs, dt);
 
-    const vel = Math.max(1e-3, Math.hypot(view.vx, view.vy));
-    const dirX = view.vx / vel;
-    const dirY = view.vy / vel;
-    const px = view.x;
-    const py = view.y + 0.9;
-
-    let k: number; // exponential smoothing rate (1/s)
-    switch (cameraMode) {
-      case 'side': {
-        this.desiredPos.set(px + 14, py + 11, 44);
-        this.desiredTarget.set(px, py - 2, 0);
-        this.fovTarget = 34;
-        k = 2.4;
-        break;
-      }
-      case 'chase': {
-        const d = view.phase === 'inrun' ? 10 : 9;
-        this.desiredPos.set(px - dirX * d, py - dirY * d + 4.2, 6.5);
-        // During flight damp the downward look and bias slightly up, so the
-        // landing hill stays framed instead of the camera staring at the fall.
-        if (view.phase === 'flight') {
-          this.desiredTarget.set(px + dirX * 16, py + dirY * 8 + 1.4, 0);
-        } else {
-          this.desiredTarget.set(px + dirX * 14, py + dirY * 14 - 1.5, 0);
-        }
-        this.fovTarget = 55;
-        k = 7;
-        break;
-      }
-      case 'cockpit': {
-        this.desiredPos.set(px + dirX * 0.15, py + 0.75 + dirY * 0.15, 0.25);
-        this.desiredTarget.set(px + dirX * 22, py + dirY * 22 - 3, 0);
-        this.fovTarget = 78;
-        k = 18;
-        break;
-      }
-    }
+    this.desiredPos.set(rig.pos.x, rig.pos.y, rig.pos.z);
+    this.desiredTarget.set(rig.target.x, rig.target.y, rig.target.z);
+    this.fovTarget = rig.fov;
     // Crash camera shake (visual only).
     if (view.crashed && view.phase === 'outrun') {
       const s = Math.min(1, view.speed / 10) * 0.35;
@@ -209,7 +184,7 @@ export class GameScene {
       this.desiredPos.y += Math.sin(view.timeS * 23 + 1.3) * s;
     }
 
-    const a = 1 - Math.exp(-k * dt);
+    const a = 1 - Math.exp(-rig.k * dt);
     this.smoothPos.lerp(this.desiredPos, Math.min(1, a));
     this.smoothTarget.lerp(this.desiredTarget, Math.min(1, a));
     this.camera.position.copy(this.smoothPos);

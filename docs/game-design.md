@@ -139,6 +139,11 @@ Side, rear-chase, cockpit/first-person, front-tracking, TV broadcast (auto-pans,
 marks), cinematic (auto-directed with slow-mo on takeoff/landing), free, static overview.
 All read-only w.r.t. physics; smooth critically-damped transitions; configurable default.
 
+Implemented (M12): side pan, chase, cockpit, TV broadcast (long-lens crane tracking the
+flight), fan POV (below the hill, looking up the slope), static overview (establishing
+shot). Rigs are pure functions of sim state + hill geometry, scaled by hill size; keys
+1–6 select, C cycles. Cinematic auto-direction and free cam land with the replay theater.
+
 ## 11. Audio direction (Phase 3)
 
 Procedural WebAudio: wind noise driven by airspeed, inrun carving filtered by speed,

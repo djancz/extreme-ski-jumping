@@ -31,7 +31,13 @@ import {
   type MeetState,
 } from './meet.ts';
 import { InputController } from './input.ts';
-import { CAMERA_MODES, type CameraMode, GameScene, type QualityTier } from '../scene/scene.ts';
+import {
+  CAMERA_LABELS,
+  CAMERA_MODES,
+  type CameraMode,
+  GameScene,
+  type QualityTier,
+} from '../scene/scene.ts';
 
 const TICK_HZ = 240;
 const SIM_DT = 1 / TICK_HZ;
@@ -93,6 +99,7 @@ export interface HudSnapshot {
   retryHint: string;
   fps: number;
   cameraMode: CameraMode;
+  cameraLabel: string;
   overlayOn: boolean;
   quality: QualityTier;
 }
@@ -618,6 +625,7 @@ export class GameEngine {
       retryHint: this.retryHint(),
       fps: this.fps,
       cameraMode: this.cameraMode,
+      cameraLabel: CAMERA_LABELS[this.cameraMode],
       overlayOn: this.overlayOn,
       quality: this.scene.qualityTier,
     };
