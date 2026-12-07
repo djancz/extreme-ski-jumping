@@ -46,11 +46,13 @@ Acceptance (hard gates):
 - Perf: 1,000 HS130-class jumps < 60 s.
 - Unit tests: aero monotonicity, landing outcome matrix, event ordering.
 
-### Milestone 4 — Tuning & parameter tooling `[ ]`
+### Milestone 4 — Tuning & parameter tooling `[x]`
 
-`realistic/arcade/extreme` profiles as data; CLI sweeps over tuning; telemetry overlay
-contract defined. Acceptance: arcade profile visibly ≥ 10% longer at equal inputs;
-extreme profile switches labeled in config output.
+`realistic/arcade/extreme` profiles as data; CLI `sweep` over tuning + `profiles`
+command; versioned telemetry overlay contract (`@esj/headless` `TelemetryStream`,
+contract v1). Done 2026-12-07: arcade ≥ 10 % longer at equal inputs (test), every
+profile/hill/config deviation surfaces via `tuningLabels` ("not record-legal" for
+explicit switches — ADR-0007 honesty).
 
 ### Milestone 5 — Playable prototype in browser `[ ]`
 

@@ -28,7 +28,7 @@ export type AssistLevel = 'off' | 'standard' | 'beginner';
 
 export interface SimConfig {
   hill: HillDefinition;
-  profileId?: 'realistic' | 'arcade';
+  profileId?: 'realistic' | 'arcade' | 'extreme';
   /** Full profile object (calibration/sandbox); overrides profileId when present. */
   profile?: TuningProfile;
   /** Extra labeled physics deviations (extreme hills / sandbox). */

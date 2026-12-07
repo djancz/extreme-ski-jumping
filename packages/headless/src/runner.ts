@@ -37,7 +37,7 @@ export const IDEAL_POLICY: PolicySkill = {
 
 export interface RunOptions {
   hillId: string;
-  profileId?: 'realistic' | 'arcade';
+  profileId?: 'realistic' | 'arcade' | 'extreme';
   /** Full profile object for calibration/sandbox runs. */
   profile?: TuningProfile;
   windSeed?: number;
@@ -57,8 +57,12 @@ export interface TelemetryRow {
   phase: SimState['phase'];
   x: number;
   y: number;
+  vx: number;
+  vy: number;
   speed: number;
   alphaDeg: number;
+  /** Ski/body line angle (deg, negative = tips down). */
+  pitchDeg: number;
   wobble: number;
   vOpen: number;
   gap: number;
@@ -199,8 +203,11 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
         phase: st.phase,
         x: st.x,
         y: st.y,
+        vx: st.vx,
+        vy: st.vy,
         speed: st.speed,
         alphaDeg: (st.alphaRad * 180) / Math.PI,
+        pitchDeg: (st.chordRad * 180) / Math.PI,
         wobble: st.wobble,
         vOpen: st.vOpen,
         gap: st.heightAboveSurfaceM,
@@ -225,13 +232,14 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
 }
 
 export function telemetryToCsv(rows: TelemetryRow[]): string {
-  const head = 'tick,time_s,phase,x,y,speed_mps,alpha_deg,wobble,v_open,gap_m';
+  const head =
+    'tick,time_s,phase,x,y,vx_mps,vy_mps,speed_mps,alpha_deg,pitch_deg,wobble,v_open,gap_m';
   const body = rows
     .map(
       (r) =>
         `${r.tick},${r.timeS.toFixed(3)},${r.phase},${r.x.toFixed(2)},${r.y.toFixed(2)},` +
-        `${r.speed.toFixed(2)},${r.alphaDeg.toFixed(1)},${r.wobble.toFixed(3)},` +
-        `${r.vOpen.toFixed(2)},${r.gap.toFixed(2)}`,
+        `${r.vx.toFixed(2)},${r.vy.toFixed(2)},${r.speed.toFixed(2)},${r.alphaDeg.toFixed(1)},` +
+        `${r.pitchDeg.toFixed(1)},${r.wobble.toFixed(3)},${r.vOpen.toFixed(2)},${r.gap.toFixed(2)}`,
     )
     .join('\n');
   return `${head}\n${body}\n`;

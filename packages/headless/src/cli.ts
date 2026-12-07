@@ -1,14 +1,15 @@
 /**
  * Headless simulation CLI (Node-native TypeScript):
- *   node packages/headless/src/cli.ts jump --hill proto-100 [--csv out.csv]
+ *   node packages/headless/src/cli.ts jump --hill proto-100 [--profile arcade] [--csv out.csv]
  *   node packages/headless/src/cli.ts sweep [--hill proto-100]
- *   node packages/headless/src/cli.ts check          # calibration gates
+ *   node packages/headless/src/cli.ts profiles     # tuning data + deviation labels
+ *   node packages/headless/src/cli.ts check        # calibration gates
  *   node packages/headless/src/cli.ts fuzz --count 10000
  */
 import { writeFileSync } from 'node:fs';
 import { HILL_CATALOG, getHill } from '@esj/hills';
 import { createRng } from '@esj/shared';
-import { cloneProfile, PROFILES, type TuningProfile } from '@esj/sim';
+import { cloneProfile, PROFILES, tuningLabels, type TuningProfile } from '@esj/sim';
 import { runJump, runJumpOnHill, telemetryToCsv, type JumpResult } from './runner.ts';
 
 function arg(name: string, fallback?: string): string | undefined {
@@ -43,10 +44,14 @@ const CALIB_TARGETS = {
 
 function cmdJump(): void {
   const hillId = arg('hill', 'proto-100')!;
-  const res = runJump({
-    hillId,
-    gravityScale: arg('gravity') ? Number(arg('gravity')) : undefined,
-  });
+  const profileId = (arg('profile', 'realistic') ?? 'realistic') as
+    'realistic' | 'arcade' | 'extreme';
+  const gravity = arg('gravity') ? Number(arg('gravity')) : undefined;
+  const res = runJump({ hillId, profileId, gravityScale: gravity });
+  const labels = tuningLabels(PROFILES[profileId]!, { gravityScale: gravity });
+  console.log(`config: hill=${hillId} profile=${profileId}`);
+  for (const l of labels) console.log(`  ! ${l}`);
+  if (!labels.length) console.log('  honest physics (record-legal)');
   console.log(fmt(res));
   for (const e of res.events) console.log(' ', JSON.stringify(e));
   const csv = arg('csv');
@@ -167,6 +172,26 @@ function cmdFuzz(): void {
   );
 }
 
+function cmdProfiles(): void {
+  // Tuning profiles as data + honest labels (M4 acceptance: every extreme/
+  // arcade switch is named in config output).
+  for (const id of Object.keys(PROFILES) as (keyof typeof PROFILES)[]) {
+    const p = PROFILES[id]!;
+    console.log(
+      `profile ${id}: liftScale=${p.liftScale.toFixed(3)} dragScale=${p.dragScale.toFixed(3)} gustScale=${p.wind.gustScale} takeoffTau=${p.takeoff.timingTauS}s fallAt=${p.landing.fallNormalMs}m/s gravityScale=${p.gravityScale}`,
+    );
+    const labels = tuningLabels(p, {});
+    for (const l of labels) console.log(`  ! ${l}`);
+    if (!labels.length) console.log('  baseline (honest physics, record-legal)');
+  }
+  for (const hill of Object.values(HILL_CATALOG)) {
+    if (!hill.physics) continue;
+    const labels = tuningLabels(PROFILES.realistic!, hill.physics);
+    console.log(`hill ${hill.id}:`);
+    for (const l of labels) console.log(`  ! ${l}`);
+  }
+}
+
 const command = process.argv[2] ?? 'help';
 switch (command) {
   case 'jump':
@@ -175,6 +200,9 @@ switch (command) {
   case 'sweep':
     cmdSweep();
     break;
+  case 'profiles':
+    cmdProfiles();
+    break;
   case 'check':
     cmdCheck();
     break;
@@ -182,5 +210,8 @@ switch (command) {
     cmdFuzz();
     break;
   default:
-    console.log('commands: jump | sweep | check | fuzz  (--hill, --csv, --count, --seed)');
+    console.log(
+      'commands: jump | sweep | profiles | check | fuzz\n' +
+        '  (--hill, --profile, --csv, --gravity, --count, --seed, --lifts, --drags, --alphas)',
+    );
 }

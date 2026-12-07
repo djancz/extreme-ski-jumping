@@ -182,9 +182,22 @@ export const ARCADE: TuningProfile = {
   wind: { ...REALISTIC.wind, gustScale: 0.5 },
 };
 
-export const PROFILES: Record<'realistic' | 'arcade', TuningProfile> = {
+/**
+ * Extreme mode (ADR-0007): honest baseline — identical numbers to `realistic`.
+ * Its identity is _permission + honesty_: extreme hills and explicit config
+ * switches (gravityScale, airDensityScale) are allowed, and every deviation
+ * must surface through `tuningLabels` in UI/telemetry output and be excluded
+ * from competitive records. No hidden physics changes.
+ */
+export const EXTREME: TuningProfile = {
+  ...REALISTIC,
+  id: 'extreme',
+};
+
+export const PROFILES: Record<'realistic' | 'arcade' | 'extreme', TuningProfile> = {
   realistic: REALISTIC,
   arcade: ARCADE,
+  extreme: EXTREME,
 };
 
 /**
@@ -194,6 +207,41 @@ export const PROFILES: Record<'realistic' | 'arcade', TuningProfile> = {
  */
 export function cloneProfile(p: TuningProfile): TuningProfile {
   return JSON.parse(JSON.stringify(p)) as TuningProfile;
+}
+
+/** Explicit non-real physics switches (mirrors `SimTuningOverrides`). */
+export interface PhysicsDeviationConfig {
+  gravityScale?: number;
+  airDensityScale?: number;
+}
+
+/**
+ * Human-readable tuning labels for config/UI output (ADR-0007 honesty rule):
+ * every deviation from the calibrated `realistic` baseline — profile knobs
+ * and explicit per-run/per-hill physics switches — must be named. An empty
+ * list means honest physics, record-legal.
+ */
+export function tuningLabels(profile: TuningProfile, dev: PhysicsDeviationConfig = {}): string[] {
+  const out: string[] = [];
+  if (profile.liftScale !== REALISTIC.liftScale)
+    out.push(`lift ×${(profile.liftScale / REALISTIC.liftScale).toFixed(2)} vs realistic`);
+  if (profile.dragScale !== REALISTIC.dragScale)
+    out.push(`drag ×${(profile.dragScale / REALISTIC.dragScale).toFixed(2)} vs realistic`);
+  if (profile.wind.gustScale !== REALISTIC.wind.gustScale)
+    out.push(
+      `gusts ×${(profile.wind.gustScale / REALISTIC.wind.gustScale).toFixed(2)} vs realistic`,
+    );
+  if (profile.takeoff.timingTauS !== REALISTIC.takeoff.timingTauS)
+    out.push(`wider takeoff window (τ ${profile.takeoff.timingTauS} s vs realistic)`);
+  if (profile.landing.fallNormalMs !== REALISTIC.landing.fallNormalMs)
+    out.push(`landing forgiveness ↑ (fall at ${profile.landing.fallNormalMs} m/s normal)`);
+  const label = (what: string, v: number) =>
+    `${what} ×${v.toFixed(2)} — LABELED deviation, not record-legal`;
+  if (dev.gravityScale !== undefined && dev.gravityScale !== 1)
+    out.push(label('gravity', dev.gravityScale));
+  if (dev.airDensityScale !== undefined && dev.airDensityScale !== 1)
+    out.push(label('air density', dev.airDensityScale));
+  return out;
 }
 
 /** Assist scaling — affects disturbances/damping only, never hidden physics. */
