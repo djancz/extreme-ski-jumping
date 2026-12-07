@@ -21,6 +21,7 @@ import {
 import { computeJumpScore, type JumpScore } from '@esj/scoring';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, predictLandingM, type Attribution } from './analysis.ts';
+import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
 import { InputController } from './input.ts';
 import { CAMERA_MODES, type CameraMode, GameScene, type QualityTier } from '../scene/scene.ts';
 
@@ -59,6 +60,10 @@ export interface HudSnapshot {
   attribution: Attribution | null;
   /** FIS-style competition score for the last jump (ruleset-fis-v1). */
   score: JumpScore | null;
+  /** Personal best for the current hill+profile (persisted locally). */
+  pb: JumpRecordEntry | null;
+  /** The last jump beat that personal best. */
+  newRecord: boolean;
   fps: number;
   cameraMode: CameraMode;
   overlayOn: boolean;
@@ -123,6 +128,9 @@ export class GameEngine {
   private landing: LandingEvent | null = null;
   private attribution: Attribution | null = null;
   private score: JumpScore | null = null;
+  private records = createRecordStore();
+  private pbEntry: JumpRecordEntry | null = null;
+  private newRecord = false;
   private flightWindSum = 0;
   private flightWindTicks = 0;
   private takeoffExitV = 25;
@@ -148,6 +156,7 @@ export class GameEngine {
     this.sim = this.createSim();
     this.curr = this.sim.getState();
     this.prev = this.curr;
+    this.refreshPb();
     this.snapshot = this.buildSnapshot();
   }
 
@@ -204,6 +213,8 @@ export class GameEngine {
     this.landing = null;
     this.attribution = null;
     this.score = null;
+    this.newRecord = false;
+    this.refreshPb();
     this.flightWindSum = 0;
     this.flightWindTicks = 0;
     this.predSmoothed = null;
@@ -387,6 +398,22 @@ export class GameEngine {
         seed: 2000 + this.jumpIndex,
       },
     );
+    const entry: JumpRecordEntry = {
+      hillId: def.id,
+      profileId: this.profileId,
+      distanceM: e.distanceM,
+      points: this.score.totalPoints,
+      outcome: e.outcome,
+      tsMs: Date.now(),
+    };
+    this.newRecord = isRecord(this.records.load(), entry);
+    this.records.add(entry);
+    this.pbEntry = bestFor(this.records.load(), def.id, this.profileId);
+  }
+
+  private refreshPb(): void {
+    const def = this.hillDef();
+    this.pbEntry = bestFor(this.records.load(), def.id, this.profileId);
   }
 
   /**
@@ -489,6 +516,8 @@ export class GameEngine {
       telemarkLocked: this.teleLockedT !== null && s.timeS - this.teleLockedT < 1.2,
       attribution: this.attribution,
       score: this.score,
+      pb: this.pbEntry,
+      newRecord: this.newRecord,
       fps: this.fps,
       cameraMode: this.cameraMode,
       overlayOn: this.overlayOn,

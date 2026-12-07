@@ -103,6 +103,11 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="high">high</option>
           </select>
         </label>
+        {s.pb && (
+          <p className="pb" data-testid="hud-pb">
+            ★ PB {s.pb.points.toFixed(1)} pts · {s.pb.distanceM.toFixed(1)} m
+          </p>
+        )}
         {s.labels.map((l) => (
           <p className="label-deviation" key={l}>
             ⚠ {l}
@@ -172,6 +177,11 @@ function Hud({ engine }: { engine: GameEngine }) {
           <div className="outcome-note">{outcomeNote(s.landing.distanceM, s.kM, s.hsM)}</div>
           {s.score && (
             <div className="score" data-testid="hud-points">
+              {s.newRecord && (
+                <div className="record" data-testid="hud-record">
+                  ★ NEW HILL RECORD
+                </div>
+              )}
               <span className="points">{s.score.totalPoints.toFixed(1)} pts</span>
               <div className="score-parts">
                 DIST {s.score.distancePoints.toFixed(1)} · STYLE {s.score.stylePoints.toFixed(1)} ·

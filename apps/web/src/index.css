@@ -255,6 +255,20 @@ body {
   opacity: 0.4;
   text-decoration: line-through;
 }
+.pb {
+  color: var(--esj-warn);
+  font-weight: 600;
+  font-size: 13px;
+  margin-top: 6px;
+}
+.record {
+  color: var(--esj-warn);
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  animation: dist-pop 0.5s ease-out;
+  margin-bottom: 2px;
+}
 
 /* Live landing projection (flight) — causal feedback while it still matters. */
 .projection {

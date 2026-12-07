@@ -169,6 +169,9 @@ test.describe('playable prototype — full jump loop', () => {
     expect(pts).toContain('STYLE');
     const judges = (await page.getByTestId('hud-judges').innerText()).split(/\s+/).filter(Boolean);
     expect(judges.length).toBe(5);
+    // Hill record: first scored jump in a fresh profile is the new best.
+    await expect(page.getByTestId('hud-record')).toBeVisible();
+    await expect(page.getByTestId('hud-pb')).toContainText('PB');
 
     // Telemetry overlay contract v1 recorded the whole flight.
     const s = await stream(page);
