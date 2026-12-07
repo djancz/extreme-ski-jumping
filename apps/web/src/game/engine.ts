@@ -22,6 +22,7 @@ import { computeJumpScore, type JumpScore } from '@esj/scoring';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, predictLandingM, type Attribution } from './analysis.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
+import { buildMeet, playerRank, type MeetResult } from './meet.ts';
 import { InputController } from './input.ts';
 import { CAMERA_MODES, type CameraMode, GameScene, type QualityTier } from '../scene/scene.ts';
 
@@ -64,6 +65,11 @@ export interface HudSnapshot {
   pb: JumpRecordEntry | null;
   /** The last jump beat that personal best. */
   newRecord: boolean;
+  /** 5-bot competition round (deterministic headless opponents). */
+  meetMode: boolean;
+  meet: { name: string; country: string; distanceM: number; points: number }[];
+  /** Player rank among the field once scored (1-based); null while jumping. */
+  rank: number | null;
   fps: number;
   cameraMode: CameraMode;
   overlayOn: boolean;
@@ -131,6 +137,8 @@ export class GameEngine {
   private records = createRecordStore();
   private pbEntry: JumpRecordEntry | null = null;
   private newRecord = false;
+  private mode: 'quick' | 'meet' = 'quick';
+  private meet: MeetResult[] = [];
   private flightWindSum = 0;
   private flightWindTicks = 0;
   private takeoffExitV = 25;
@@ -215,6 +223,8 @@ export class GameEngine {
     this.score = null;
     this.newRecord = false;
     this.refreshPb();
+    this.meet =
+      this.mode === 'meet' ? buildMeet(this.hillDef(), this.profileId, this.jumpIndex) : [];
     this.flightWindSum = 0;
     this.flightWindTicks = 0;
     this.predSmoothed = null;
@@ -234,6 +244,11 @@ export class GameEngine {
 
   setProfile(id: ProfileId): void {
     this.profileId = id;
+    this.restart();
+  }
+
+  setMode(mode: 'quick' | 'meet'): void {
+    this.mode = mode;
     this.restart();
   }
 
@@ -518,6 +533,14 @@ export class GameEngine {
       score: this.score,
       pb: this.pbEntry,
       newRecord: this.newRecord,
+      meetMode: this.mode === 'meet',
+      meet: this.meet.map((b) => ({
+        name: b.name,
+        country: b.country,
+        distanceM: b.distanceM,
+        points: b.points,
+      })),
+      rank: this.meet.length > 0 ? playerRank(this.meet, this.score?.totalPoints ?? null) : null,
       fps: this.fps,
       cameraMode: this.cameraMode,
       overlayOn: this.overlayOn,

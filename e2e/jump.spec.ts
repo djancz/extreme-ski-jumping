@@ -52,6 +52,108 @@ async function waitForRun(page: Page): Promise<void> {
   await expect.poll(async () => (await probe(page))?.phase, { timeout: 15_000 }).toBe('inrun');
 }
 
+/**
+ * Shared automated pilot: charges on the inrun, presses at the ideal point
+ * through the command pipeline, steers by keys during flight and telemarks —
+ * returns the final probe plus what the live projection showed.
+ */
+async function flyJump(
+  page: Page,
+  opts: { shots: boolean },
+): Promise<{ last: Probe | undefined; projectionSeen: boolean; projectionText: string }> {
+  await waitForRun(page);
+  // Software-rendered Chromium: use the low tier for stable frame pacing.
+  await page.getByTestId('hud-quality-select').selectOption('low');
+  await waitForRun(page);
+
+  await page.keyboard.down('Space'); // crouch/charge on the inrun
+
+  let pressQueued = false;
+  let spaceUp = false;
+  let pitchUp = false;
+  let vOpen = false;
+  let telemarked = false;
+  let shotTakeoff = false;
+  let shotFlight = false;
+  let projectionText = '';
+  const deadline = Date.now() + 90_000;
+  let last: Probe | undefined;
+
+  while (Date.now() < deadline) {
+    const p = await probe(page);
+    if (!p) break;
+    last = p;
+
+    if (p.phase === 'inrun') {
+      if (!pressQueued) {
+        const ticksToIdeal = ((p.tableEdgeS - p.idealLeadM - p.trackS) / p.speedMs) * 240;
+        // Queue with a 1 s window: the queue is tick-accurate, and software
+        // rendering at ≤ 5 fps can skip past a narrower window between polls.
+        if (ticksToIdeal < 240) {
+          // Tick-accurate press at the ideal point through the command
+          // pipeline (keyboard release kept as human-path fallback below).
+          await page.evaluate(
+            (x) => (window as unknown as EsjWindow).__esj?.queueTakeoffAt(x),
+            p.tableEdgeS - p.idealLeadM,
+          );
+          pressQueued = true;
+        }
+      }
+      if (pressQueued && !spaceUp && p.trackS >= p.tableEdgeS - p.idealLeadM + 0.35) {
+        await page.keyboard.up('Space'); // queued press already fired; release cleanly
+        spaceUp = true;
+      }
+    } else if (p.phase === 'flight') {
+      if (!spaceUp) {
+        await page.keyboard.up('Space');
+        spaceUp = true;
+      }
+      if (opts.shots && !shotTakeoff) {
+        shotTakeoff = true;
+        await page.screenshot({ path: '/tmp/esj/m5-shots/01-takeoff.png' });
+      }
+      if (!projectionText) {
+        // Causal feedback spine: live landing projection during flight.
+        // Atomic read (presence + text in one evaluate): at low fps the panel
+        // can unmount between separate roundtrips, and an auto-waiting locator
+        // would then hang until the test budget dies. Retries each poll until
+        // the panel shows; empty text at the end fails the final assert.
+        projectionText = await page.evaluate(() => {
+          const kd = document.querySelector('[data-testid="hud-kdelta"]');
+          const proj = document.querySelector('[data-testid="hud-projection"]');
+          return proj && kd ? (kd.textContent ?? '') : '';
+        });
+      }
+      if (p.alphaDeg < 30 && !pitchUp) {
+        await page.keyboard.down('ArrowUp');
+        pitchUp = true;
+      } else if (p.alphaDeg > 35 && pitchUp) {
+        await page.keyboard.up('ArrowUp');
+        pitchUp = false;
+      }
+      if (!vOpen && (p.takeoffAgeS ?? 0) > 0.5) {
+        await page.keyboard.down('v');
+        vOpen = true;
+      }
+      if (!telemarked && p.gapM < 1.6 && p.vyMs < -2) {
+        await page.keyboard.press('l');
+        telemarked = true;
+      }
+      if (pitchUp && opts.shots && !shotFlight && (p.takeoffAgeS ?? 0) > 2) {
+        shotFlight = true;
+        await page.screenshot({ path: '/tmp/esj/m5-shots/02-flight.png' });
+      }
+    } else if (p.phase === 'stopped') {
+      break;
+    }
+    await page.waitForTimeout(40);
+  }
+
+  if (pitchUp) await page.keyboard.up('ArrowUp');
+  if (vOpen) await page.keyboard.up('v');
+  return { last, projectionSeen: projectionText !== '', projectionText };
+}
+
 test.describe('playable prototype — full jump loop', () => {
   test.beforeAll(() => mkdirSync('/tmp/esj/m5-shots', { recursive: true }));
 
@@ -59,87 +161,8 @@ test.describe('playable prototype — full jump loop', () => {
     test.setTimeout(150_000);
     await page.goto('/');
     await expect(page.getByTestId('game-canvas')).toBeVisible();
-    await waitForRun(page);
 
-    // Software-rendered Chromium: use the low tier for stable frame pacing.
-    await page.getByTestId('hud-quality-select').selectOption('low');
-    await waitForRun(page);
-
-    await page.keyboard.down('Space'); // crouch/charge on the inrun
-
-    let pressQueued = false;
-    let spaceUp = false;
-    let pitchUp = false;
-    let vOpen = false;
-    let telemarked = false;
-    let shotTakeoff = false;
-    let shotFlight = false;
-    let projectionSeen = false;
-    let projectionText = '';
-    const deadline = Date.now() + 90_000;
-    let last: Probe | undefined;
-
-    while (Date.now() < deadline) {
-      const p = await probe(page);
-      if (!p) break;
-      last = p;
-
-      if (p.phase === 'inrun') {
-        if (!pressQueued) {
-          const ticksToIdeal = ((p.tableEdgeS - p.idealLeadM - p.trackS) / p.speedMs) * 240;
-          if (ticksToIdeal < 90) {
-            // Tick-accurate press at the ideal point through the command
-            // pipeline (keyboard release kept as human-path fallback below).
-            await page.evaluate(
-              (x) => (window as unknown as EsjWindow).__esj?.queueTakeoffAt(x),
-              p.tableEdgeS - p.idealLeadM,
-            );
-            pressQueued = true;
-          }
-        }
-        if (pressQueued && !spaceUp && p.trackS >= p.tableEdgeS - p.idealLeadM + 0.35) {
-          await page.keyboard.up('Space'); // queued press already fired; release cleanly
-          spaceUp = true;
-        }
-      } else if (p.phase === 'flight') {
-        if (!spaceUp) {
-          await page.keyboard.up('Space');
-          spaceUp = true;
-        }
-        if (!shotTakeoff) {
-          shotTakeoff = true;
-          await page.screenshot({ path: '/tmp/esj/m5-shots/01-takeoff.png' });
-        }
-        if (!projectionSeen) {
-          // Causal feedback spine: live landing projection during flight.
-          projectionSeen = true;
-          await expect(page.getByTestId('hud-projection')).toBeVisible({ timeout: 3_000 });
-          projectionText = await page.getByTestId('hud-kdelta').innerText();
-        }
-        if (p.alphaDeg < 30 && !pitchUp) {
-          await page.keyboard.down('ArrowUp');
-          pitchUp = true;
-        } else if (p.alphaDeg > 35 && pitchUp) {
-          await page.keyboard.up('ArrowUp');
-          pitchUp = false;
-        }
-        if (!vOpen && (p.takeoffAgeS ?? 0) > 0.5) {
-          await page.keyboard.down('v');
-          vOpen = true;
-        }
-        if (!telemarked && p.gapM < 1.6 && p.vyMs < -2) {
-          await page.keyboard.press('l');
-          telemarked = true;
-        }
-        if (pitchUp && !shotFlight && (p.takeoffAgeS ?? 0) > 2) {
-          shotFlight = true;
-          await page.screenshot({ path: '/tmp/esj/m5-shots/02-flight.png' });
-        }
-      } else if (p.phase === 'stopped') {
-        break;
-      }
-      await page.waitForTimeout(40);
-    }
+    const { last, projectionSeen, projectionText } = await flyJump(page, { shots: true });
 
     expect(last?.phase, 'jump did not finish within timeout').toBe('stopped');
     expect(last?.distanceM, 'sim recorded a plausible jump distance').toBeGreaterThan(50);
@@ -185,8 +208,6 @@ test.describe('playable prototype — full jump loop', () => {
     );
 
     // Restart must be instant (< 1 s to a fresh inrun).
-    if (pitchUp) await page.keyboard.up('ArrowUp');
-    if (vOpen) await page.keyboard.up('v');
     const t0 = Date.now();
     await page.keyboard.press('r');
     await expect.poll(async () => (await probe(page))?.phase, { timeout: 1_000 }).toBe('inrun');
@@ -194,6 +215,31 @@ test.describe('playable prototype — full jump loop', () => {
     const fresh = await probe(page);
     expect(fresh?.takeoffAgeS).toBeNull();
     expect(fresh?.distanceM).toBe(0);
+  });
+
+  test('bot meet: five rivals jump first, the player is ranked on landing', async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.goto('/');
+    await waitForRun(page);
+    await page.getByTestId('hud-mode-select').selectOption('meet');
+    await waitForRun(page); // mode switch restarts the jump and generates the round
+
+    // The five headless rivals have already jumped: standing is on screen.
+    const meet = page.getByTestId('hud-meet');
+    await expect(meet).toBeVisible();
+    await expect(meet.locator('p')).toHaveCount(6); // 5 bots + player placeholder
+    const meetText = await meet.innerText();
+    expect(meetText).toContain('Solheim');
+    expect(meetText).toContain('YOU');
+
+    const { last } = await flyJump(page, { shots: false });
+    expect(last?.phase, 'jump did not finish within timeout').toBe('stopped');
+
+    // Landing inserts the player into the standing with a rank badge.
+    await expect(page.getByTestId('hud-rank')).toHaveText(/P[1-6]\/6/);
+    const finalText = await meet.innerText();
+    expect(finalText).toContain('YOU');
+    await page.screenshot({ path: '/tmp/esj/m5-shots/04-meet.png' });
   });
 
   test('profile switch relabels and changes physics honestly', async ({ page }) => {

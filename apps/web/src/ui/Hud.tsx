@@ -52,6 +52,54 @@ function judgeDropped(marks: number[], i: number): boolean {
   return i === lowIdx || i === highIdx;
 }
 
+interface StandingRow {
+  pos: string;
+  name: string;
+  country: string;
+  distanceM: number;
+  points: string;
+  isPlayer: boolean;
+}
+
+/** Bots ranked by points; the player sits among them once scored, pinned last with "…" while jumping. */
+function rankedRows(s: HudSnapshot): StandingRow[] {
+  const scored = s.score !== null && s.landing !== null;
+  const done: StandingRow[] = s.meet
+    .map((b) => ({
+      name: b.name,
+      country: b.country,
+      distanceM: b.distanceM,
+      pts: b.points,
+    }))
+    .sort((a, b) => b.pts - a.pts)
+    .map((b, i) => ({
+      pos: `${i + 1}`,
+      name: b.name,
+      country: b.country,
+      distanceM: b.distanceM,
+      points: b.pts.toFixed(1),
+      isPlayer: false,
+    }));
+  if (scored && s.score && s.landing) {
+    const me: StandingRow = {
+      pos: s.rank !== null ? `${s.rank}` : '·',
+      name: 'YOU',
+      country: '',
+      distanceM: s.landing.distanceM,
+      points: s.score.totalPoints.toFixed(1),
+      isPlayer: true,
+    };
+    const firstWorse = done.findIndex((r) => parseFloat(r.points) < s.score!.totalPoints);
+    if (firstWorse === -1) done.push(me);
+    else done.splice(firstWorse, 0, me);
+    return done.map((r, i) => ({ ...r, pos: `${i + 1}` }));
+  }
+  return [
+    ...done,
+    { pos: '·', name: 'YOU', country: '', distanceM: 0, points: '…', isPlayer: true },
+  ];
+}
+
 function Hud({ engine }: { engine: GameEngine }) {
   const s = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const fresh = (tS: number): boolean => s.timeS - tS < 4;
@@ -101,6 +149,17 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="low">low</option>
             <option value="medium">medium</option>
             <option value="high">high</option>
+          </select>
+        </label>
+        <label>
+          Mode
+          <select
+            data-testid="hud-mode-select"
+            value={s.meetMode ? 'meet' : 'quick'}
+            onChange={(e) => engine.setMode(e.target.value as 'quick' | 'meet')}
+          >
+            <option value="quick">Quick Jump</option>
+            <option value="meet">5-Bot Meet</option>
           </select>
         </label>
         {s.pb && (
@@ -175,6 +234,11 @@ function Hud({ engine }: { engine: GameEngine }) {
             {OUTCOME_TEXT[s.landing.outcome] ?? s.landing.outcome}
           </div>
           <div className="outcome-note">{outcomeNote(s.landing.distanceM, s.kM, s.hsM)}</div>
+          {s.rank !== null && (
+            <div className="rank" data-testid="hud-rank">
+              P{s.rank}/{s.meet.length + 1}
+            </div>
+          )}
           {s.score && (
             <div className="score" data-testid="hud-points">
               {s.newRecord && (
@@ -198,6 +262,25 @@ function Hud({ engine }: { engine: GameEngine }) {
             </div>
           )}
           {s.phase === 'stopped' && <div className="retry">Press R to jump again</div>}
+        </div>
+      )}
+
+      {s.meetMode && s.meet.length > 0 && (
+        <div className="meet" data-testid="hud-meet">
+          <h3>Round standing</h3>
+          {rankedRows(s).map((r) => (
+            <p key={r.name} className={r.isPlayer ? 'me-you' : ''}>
+              <span className="me-pos">{r.pos}</span>
+              <span className="me-name">
+                {r.name}
+                {r.country ? ` ${r.country}` : ''}
+              </span>
+              <span className="me-dist">
+                {r.points === '…' ? '' : `${r.distanceM.toFixed(1)} m`}
+              </span>
+              <span className="me-pts">{r.points}</span>
+            </p>
+          ))}
         </div>
       )}
 

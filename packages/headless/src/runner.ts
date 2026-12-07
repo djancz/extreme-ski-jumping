@@ -106,6 +106,8 @@ export interface JumpResult {
   events: SimEvent[];
   telemetry: TelemetryRow[];
   state: SimState;
+  /** Tick-averaged headwind along the hill during flight (ruleset scoring input). */
+  flightAvgWindMs: number;
 }
 
 export function runJump(opts: RunOptions): JumpResult {
@@ -155,6 +157,8 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
   });
 
   const events: SimEvent[] = [];
+  let windSum = 0;
+  let windTicks = 0;
   const telemetry: TelemetryRow[] = [];
   const telEvery = opts.telemetryEvery ?? 8;
   const maxTicks = Math.round((opts.maxTimeS ?? 120) * 240);
@@ -248,6 +252,10 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
       });
     }
     sim.step(1);
+    if (sim.getState().phase === 'flight') {
+      windSum += sim.sampleWind().alongMs;
+      windTicks++;
+    }
     for (const e of sim.drainEvents()) {
       events.push(e);
       if (e.kind === 'takeoff') {
@@ -290,6 +298,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
     events,
     telemetry,
     state: st,
+    flightAvgWindMs: windTicks > 0 ? windSum / windTicks : 0,
   };
 }
 

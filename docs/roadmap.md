@@ -115,6 +115,17 @@ in-game integration. Anchors, judge model and wind factors documented in
 STYLE · WIND, five judge marks with the dropped high/low struck through). Judging is
 seeded-deterministic (replayable); score + attribution card coexist post-jump.
 
+**M8 (2026-12-07):** ✅ hill records — localStorage-backed personal bests keyed
+hill+profile, "★ NEW HILL RECORD" flash, strictly-greater rule (same-seed replays
+are not re-records).
+
+**M9 (2026-12-07):** ✅ bot meet v1 — 5-Bot Meet mode: five fictional competitors
+(NOR/FIN/CZE/AUT/FRA) jump the same hill+profile via the deterministic headless
+runner on the measured keyboard-human skill ladder (σ 0.4–2.6 m), each facing their
+own seeded wind with ruleset compensation doing its job. Live standing during
+flight, player rank (`P4/6`) on landing. One round per hill for now; the 2-round
+format + difficulty-axes UI come with the competition-mode milestone.
+
 ## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
 
 `@esj/replay` v1 codec + Replay Theater UI (timeline, slow-mo, frame-step, cameras,

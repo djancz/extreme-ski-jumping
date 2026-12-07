@@ -36,6 +36,12 @@ describe('headless runner (M4 acceptance)', () => {
     expect(a.outcome).toBe(b.outcome);
   });
 
+  it('records tick-averaged flight wind for the scoring ruleset', () => {
+    const r = hkJump(9101, 7101);
+    expect(Number.isFinite(r.flightAvgWindMs)).toBe(true);
+    expect(Math.abs(r.flightAvgWindMs)).toBeLessThan(8); // sane regime magnitude
+  });
+
   it('keyboard-human presses register telemark quality (arming/press bug gate)', () => {
     // Regression: presses used to fire during knoll rise (quality 0 forever),
     // so no keyboard player could ever register a telemark.

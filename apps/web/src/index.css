@@ -270,6 +270,49 @@ body {
   margin-bottom: 2px;
 }
 
+/* Bot meet standings + rank badge. */
+.meet {
+  position: absolute;
+  right: 16px;
+  top: 96px;
+  width: 240px;
+  background: var(--esj-panel);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.meet h3 {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.8;
+  margin-bottom: 6px;
+}
+.meet p {
+  display: grid;
+  grid-template-columns: 18px 1fr auto 52px;
+  gap: 6px;
+  font-size: 13px;
+  padding: 1px 0;
+}
+.meet .me-pos {
+  opacity: 0.75;
+}
+.meet .me-pts {
+  text-align: right;
+  font-weight: 600;
+}
+.meet .me-you {
+  color: var(--esj-warn);
+  font-weight: 700;
+}
+.rank {
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--esj-warn);
+}
+
 /* Live landing projection (flight) — causal feedback while it still matters. */
 .projection {
   position: absolute;
