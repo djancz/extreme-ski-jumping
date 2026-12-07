@@ -61,6 +61,12 @@ export interface SimState {
   charge: number; // takeoff charge 0..1
   /** Along-track position (inrun/outrun) or arc-length under the jumper (flight). */
   trackS: number;
+  /**
+   * True during the short hold-off window after the table edge while the
+   * takeoff impulse is still unresolved (release late up to the window limit
+   * and the push still lands, graded like an early press).
+   */
+  takeoffPending: boolean;
   /** Vertical gap above the hill surface (m); 0 while on-surface. */
   heightAboveSurfaceM: number;
   telemarkStance: boolean;

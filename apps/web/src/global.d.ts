@@ -6,6 +6,8 @@ import type { TelemetryStream } from '@esj/headless';
 export interface EsjDebug {
   /** Live simulation reference (dev debugging; privates visible only from JS). */
   sim: unknown;
+  /** GameScene reference for scene-graph debugging (dev only). */
+  scene: unknown;
   probe(): E2eProbe;
   restart(): void;
   setProfile(id: ProfileId): void;

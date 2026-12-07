@@ -45,6 +45,12 @@ export interface TakeoffParams {
   idealLeadM: number;
   /** Gaussian timing tolerance (s). */
   timingTauS: number;
+  /**
+   * Impulse scale floor for any pressed takeoff, however mistimed (docs/physics.md
+   * §"timing error scales 1.0 → 0.4"). Without it the Gaussian tail turned an
+   * early release into a 0 m hop-down — a cliff, not a skill gradient.
+   */
+  minQuality: number;
   /** Max impulse Δv at perfect timing and full charge (m/s). */
   impulseMs: number;
   /** Impulse scale without any press (passive hop). */
@@ -139,7 +145,15 @@ export const REALISTIC: TuningProfile = {
   },
   takeoff: {
     idealLeadM: 2.4,
-    timingTauS: 0.085,
+    // τ widened 0.085 → 0.15 s [playtest-calibrated 2026-12-07]: with the old
+    // τ the 90 %-quality window was ±25 ms (±0.7 m at 26 m/s) — a precision no
+    // keyboard player can perceive, while ±100 ms already cost −20 m. The
+    // realism balance is readable-but-honest (±50 ms ≈ 90 %, ±100 ms ≈
+    // 64 %, floor below that). The Gaussian shape, impulse and every ideal-
+    // timing calibration anchor are unchanged; docs/physics.md ±100 ms
+    // sensitivity band (5–20 %) still holds (measured ≈ 10 %).
+    timingTauS: 0.15,
+    minQuality: 0.4,
     impulseMs: 3.1,
     passiveScale: 0.35,
     normalBlend: 0.8,
@@ -176,7 +190,7 @@ export const ARCADE: TuningProfile = {
   liftScale: REALISTIC.liftScale * 1.08,
   dragScale: REALISTIC.dragScale * 0.9,
   stability: { ...REALISTIC.stability, growthPerS: 0.5, dampActivePerS: 1.6 },
-  takeoff: { ...REALISTIC.takeoff, timingTauS: 0.14, impulseMs: 3.6 },
+  takeoff: { ...REALISTIC.takeoff, timingTauS: 0.2, impulseMs: 3.6 },
   landing: { ...REALISTIC.landing, fallNormalMs: 10 },
   wind: { ...REALISTIC.wind, gustScale: 0.5 },
 };

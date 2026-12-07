@@ -9,6 +9,12 @@ import { computeJumpScore, type JumpScore, type ScoredOutcome } from '@esj/scori
  * compensation (ruleset-fis-v1) levels the playing field. Competitors are
  * FICTIONAL athletes (no real-name likenesses); skill tiers mirror the
  * measured keyboard-human ladder (docs/physics.md).
+ *
+ * timingSigmaM was re-scaled ×1.7 (2026-12-07) when realistic takeoff τ
+ * widened 0.085 → 0.15 s: a metre of timing error now costs less distance,
+ * so the same distance-spread tiers need proportionally wider press spread.
+ * Verified headless: per-bot distance σ on proto-100/Willingen matches the
+ * pre-change ladder (0.8–6.0 m / 1.6–8.9 m).
  */
 
 export interface BotDef {
@@ -23,35 +29,35 @@ export const BOTS: readonly BotDef[] = [
   {
     name: 'E. Solheim',
     country: 'NOR',
-    timingSigmaM: 0.4,
+    timingSigmaM: 0.7,
     alphaSigmaDeg: 1.0,
     telemarkSkipChance: 0,
   },
   {
     name: 'K. Aaltonen',
     country: 'FIN',
-    timingSigmaM: 0.7,
+    timingSigmaM: 1.2,
     alphaSigmaDeg: 1.5,
     telemarkSkipChance: 0,
   },
   {
     name: 'M. Novák',
     country: 'CZE',
-    timingSigmaM: 1.2,
+    timingSigmaM: 2.0,
     alphaSigmaDeg: 2.0,
     telemarkSkipChance: 0,
   },
   {
     name: 'T. Gruber',
     country: 'AUT',
-    timingSigmaM: 1.8,
+    timingSigmaM: 3.1,
     alphaSigmaDeg: 2.5,
     telemarkSkipChance: 0.1,
   },
   {
     name: 'J. Duval',
     country: 'FRA',
-    timingSigmaM: 2.6,
+    timingSigmaM: 4.4,
     alphaSigmaDeg: 3.0,
     telemarkSkipChance: 0.3,
   },

@@ -189,6 +189,13 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
         pressSent = true;
       }
     } else if (s.phase === 'flight') {
+      // A press placed past the table edge fires inside the hold-off window
+      // and is graded as a late takeoff — sensitivity gates must measure the
+      // graded curve, not the old post-edge passive collapse.
+      if (!pressSent && s.takeoffPending && s.trackS >= pressTargetS) {
+        sim.pushCommand(sim.tick, { takeoff: true });
+        pressSent = true;
+      }
       const alphaDeg = (s.alphaRad * 180) / Math.PI;
       // Style control: fly the line of sight toward the landing zone. Early on
       // this aims below the knoll (steep dive that matches real trajectories);

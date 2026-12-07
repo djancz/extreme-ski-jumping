@@ -85,6 +85,12 @@ export class Simulation {
   private crouching = false;
   private pressS: number | null = null;
   private takeoffDone = false;
+  private pendingTakeoff = false;
+  private crossTimeS = 0;
+  private crossV = 1;
+  private crossEdgeS = 0;
+  private crossEdgeY = 0;
+  private edgeFrame: { tx: number; ty: number; nx: number; ny: number } | null = null;
   private telemarkPressT: number | null = null;
   private telemarkArmed = false;
   private prevGapNow = 0;
@@ -157,6 +163,7 @@ export class Simulation {
       wobble: this.wobble,
       charge: this.charge,
       trackS,
+      takeoffPending: this.pendingTakeoff,
       heightAboveSurfaceM: gap,
       telemarkStance:
         this.telemarkPressT !== null &&
@@ -243,7 +250,7 @@ export class Simulation {
     this.s += this.v * this.dt;
 
     if (this.s >= marks.tableEdgeS) {
-      this.doTakeoff(marks.tableEdgeS);
+      this.crossTable(marks.tableEdgeS);
     } else {
       const p = this.hill.poly.atS(this.s);
       this.x = p.x;
@@ -251,40 +258,82 @@ export class Simulation {
     }
   }
 
-  private doTakeoff(edgeS: number): void {
+  /**
+   * Leaving the table edge. A press that arrived on-track resolves the impulse
+   * here — identical to the pre-hold-off model. With no press yet the jumper
+   * flies ballistic through a short hold-off window in which the legs can
+   * still push: late releases are graded like early ones instead of collapsing
+   * into the passive hop (playtest 2026-12-07 — every release even 10 ms after
+   * the edge silently became a −20 m hop, an invisible cliff).
+   */
+  private crossTable(edgeS: number): void {
     if (this.takeoffDone) return;
+    const surf = this.hill.poly.atS(edgeS);
+    this.edgeFrame = {
+      tx: Math.cos(surf.angleRad),
+      ty: Math.sin(surf.angleRad),
+      nx: surf.nx,
+      ny: surf.ny,
+    };
+    this.vx = this.edgeFrame.tx * this.v;
+    this.vy = this.edgeFrame.ty * this.v;
+    this.x = surf.x;
+    this.y = surf.y;
+    this.chordRad = surf.angleRad + 2 * DEG_TO_RAD; // slight nose-up attitude at the edge
+    this.phase = 'flight';
+    this.flightAge = 0;
+    this.crossTimeS = this.timeS;
+    this.crossV = Math.max(this.v, 1);
+    this.crossEdgeS = edgeS;
+    this.crossEdgeY = surf.y;
+    if (this.pressS !== null) {
+      this.resolveTakeoff('on-track');
+    } else {
+      this.pendingTakeoff = true;
+    }
+  }
+
+  /**
+   * Apply the takeoff impulse once its timing is known: on-track press
+   * (graded by press position, the original model), late press (graded by
+   * time past the edge), or none at all (passive hop). Late/passive pushes
+   * come off the table-tip/knoll surface the skis are still touching.
+   */
+  private resolveTakeoff(kind: 'on-track' | 'late' | 'passive'): void {
+    if (this.takeoffDone || !this.edgeFrame) return;
     this.takeoffDone = true;
+    this.pendingTakeoff = false;
     const tk = this.profile.takeoff;
-    const idealS = edgeS - tk.idealLeadM;
+    let { tx, ty, nx, ny } = this.edgeFrame;
+    if (kind !== 'on-track') {
+      const surf = this.hill.poly.atS(clamp(this.s, 0, this.hill.poly.marks.endS));
+      tx = Math.cos(surf.angleRad);
+      ty = Math.sin(surf.angleRad);
+      nx = surf.nx;
+      ny = surf.ny;
+    }
     let timingErrorS: number;
     let scale: number;
-    if (this.pressS === null) {
+    if (kind === 'passive') {
       timingErrorS = tk.timingTauS * 1.5; // no press: passive hop
       scale = tk.passiveScale * (0.35 + 0.65 * this.charge);
     } else {
-      timingErrorS = (this.pressS - idealS) / Math.max(this.v, 1);
-      const quality = Math.exp(-((timingErrorS / tk.timingTauS) ** 2));
+      timingErrorS =
+        kind === 'late'
+          ? this.timeS - this.crossTimeS + tk.idealLeadM / this.crossV
+          : ((this.pressS ?? this.crossEdgeS) - (this.crossEdgeS - tk.idealLeadM)) / this.crossV;
+      const quality = Math.max(tk.minQuality, Math.exp(-((timingErrorS / tk.timingTauS) ** 2)));
       scale = quality * (0.35 + 0.65 * this.charge);
     }
     const quality = clamp(scale, 0, 1);
     const impulse = tk.impulseMs * scale;
-    const surf = this.hill.poly.atS(edgeS);
-    const tx = Math.cos(surf.angleRad);
-    const ty = Math.sin(surf.angleRad);
-    const nx = surf.nx;
-    const ny = surf.ny;
-    this.vx = tx * this.v + (tx * (1 - tk.normalBlend) + nx * tk.normalBlend) * impulse;
-    this.vy = ty * this.v + (ty * (1 - tk.normalBlend) + ny * tk.normalBlend) * impulse;
-    this.x = surf.x;
-    this.y = surf.y;
-    this.chordRad = surf.angleRad + 2 * DEG_TO_RAD; // slight nose-up attitude at the edge
+    this.vx += (tx * (1 - tk.normalBlend) + nx * tk.normalBlend) * impulse;
+    this.vy += (ty * (1 - tk.normalBlend) + ny * tk.normalBlend) * impulse;
     this.wobble = clamp(
-      Math.abs(timingErrorS) * 2.2 + (this.pressS === null ? 0.4 : 0) + 0.02,
+      Math.abs(timingErrorS) * 2.2 + (kind === 'passive' ? 0.4 : 0) + 0.02,
       0,
       0.9,
     );
-    this.phase = 'flight';
-    this.flightAge = 0;
     this.events.push({
       kind: 'takeoff',
       tick: this.tick,
@@ -297,7 +346,17 @@ export class Simulation {
 
   // ── Flight ───────────────────────────────────────────────────────────────
 
+  /** Push-off stays possible this long after the edge — legs keep working. */
+  private static readonly LATE_TAKEOFF_WINDOW_S = 0.2;
+  /** ...and only while the surface has not dropped further than this below
+   * the edge (deep in the knoll no leg can launch a flight — honest hop). */
+  private static readonly LATE_TAKEOFF_DROP_TOL_M = 0.3;
+
   private stepFlight(): void {
+    if (this.pendingTakeoff) {
+      if (this.active.takeoff === true) this.resolveTakeoff('late');
+      else if (this.flightAge >= Simulation.LATE_TAKEOFF_WINDOW_S) this.resolveTakeoff('passive');
+    }
     const speed = Math.hypot(this.vx, this.vy);
     // Substeps: ≤ 0.2 m of travel each (collision resolution) and ≤ 4 ms (accuracy).
     const substeps = Math.max(
@@ -307,10 +366,38 @@ export class Simulation {
     );
     const h = this.dt / substeps;
     for (let i = 0; i < substeps; i++) {
-      this.flightSubstep(h);
+      if (this.pendingTakeoff) {
+        this.pendingSubstep(h);
+      } else {
+        this.flightSubstep(h);
+      }
       if (this.phase !== 'flight') break; // landed mid-substep
     }
     this.flightAge += this.dt;
+  }
+
+  /**
+   * Hold-off flight: the skis stay on the table-tip/knoll surface (a ballistic
+   * parabola sinks under the convex tip within ~40 ms — legs push *from* it),
+   * sliding on-surface until the push resolves or the window closes.
+   */
+  private pendingSubstep(h: number): void {
+    const endS = this.hill.poly.marks.endS;
+    this.s = Math.min(this.s + this.v * h, endS);
+    const surf = this.hill.poly.atS(this.s);
+    this.x = surf.x;
+    this.y = surf.y;
+    const tx = Math.cos(surf.angleRad);
+    const ty = Math.sin(surf.angleRad);
+    this.vx = tx * this.v;
+    this.vy = ty * this.v;
+    this.chordRad = surf.angleRad + 2 * DEG_TO_RAD;
+    // The knoll has dropped out from under the skis — no push can launch a
+    // flight from here; resolve the honest hop now (a press arriving later is
+    // physically too late and is ignored, exactly like reality after takeoff).
+    if (this.crossEdgeY - surf.y > Simulation.LATE_TAKEOFF_DROP_TOL_M) {
+      this.resolveTakeoff('passive');
+    }
   }
 
   private flightSubstep(h: number): void {

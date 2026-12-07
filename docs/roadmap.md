@@ -151,6 +151,17 @@ target read against the projection, and an orange ghost band drawn across the
 landing hill at the drill target. Training deliberately measures, never ranks:
 no records, no FIS points, no rivals — while the causal-feedback spine
 (projection + attribution card) stays on, because that is the training tool.
+**M14 (2026-12-07):** ✅ Playable-feel pack (root cause measured: 90 %-quality takeoff
+window ±25 ms, early-release cliff to 0.3 m, and every post-edge release silently
+collapsing to the passive hop). Realism call (ADR-0010): realistic τ 0.085→0.15 s with
+impulse floor 0.4 (per physics.md's own model), arcade τ 0.20; late presses graded
+symmetrically through an on-surface hold-off window (≤0.2 s / ≤0.15 m drop, sim.ts
+crossTable/resolveTakeoff); bot timingSigma ×1.7 to keep the measured σ ladder.
+Readability: pulsing takeoff gate at the ideal release point (scene.setTakeoffGate),
+instant takeoff flash with ms+quality, track-edge rails + distance ticks for speed/scale,
+landing card ranked by biggest factor. Gates: anchors untouched (96.4 m proto, 239.4
+Vikersund), ±100 ms sensitivity ≈11 % symmetric, σ1.2 keyboard-human medians land K±1.3 %,
+per-bot σ ladder re-verified, 95 unit tests, E2E 9/9.
 Remaining Phase 2 scope: visual identity, difficulty-axes UI, stats/records
 screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
 currently [~]).

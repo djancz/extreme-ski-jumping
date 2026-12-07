@@ -9,9 +9,16 @@ function jump(
   cfg: SimConfig,
   quality = 1,
 ): { events: SimEvent[]; distanceM: number; exitSpeed: number } {
+  return jumpAt(cfg, (1 - quality) * 8); // worse quality presses late
+}
+
+/** Same pilot but pressing at a signed offset from the ideal point (m; +=late). */
+function jumpAt(
+  cfg: SimConfig,
+  pressOffsetM: number,
+): { events: SimEvent[]; distanceM: number; exitSpeed: number } {
   const edgeS = buildHill(cfg.hill).poly.marks.tableEdgeS;
   const sim = createSimulation(cfg);
-  const pressOffset = (1 - quality) * 8; // worse quality presses late
   let pressSent = false;
   let teleSent = false;
   let teleArmed = false;
@@ -22,11 +29,18 @@ function jump(
     const s = sim.getState();
     if (s.phase === 'inrun') {
       sim.pushCommand(sim.tick, { crouch: true });
-      if (!pressSent && s.trackS > edgeS - 2.4 + pressOffset) {
+      if (!pressSent && s.trackS > edgeS - 2.4 + pressOffsetM) {
         sim.pushCommand(sim.tick, { takeoff: true });
         pressSent = true;
       }
     } else if (s.phase === 'flight') {
+      // Late presses land inside the hold-off window, graded like early ones.
+      if (!pressSent && s.takeoffPending && s.trackS > edgeS - 2.4 + pressOffsetM) {
+        sim.pushCommand(sim.tick, { takeoff: true });
+        pressSent = true;
+      }
+    }
+    if (s.phase === 'flight') {
       const a = (s.alphaRad * 180) / Math.PI;
       const trim = Math.max(0, s.speed - 25) * 1.2;
       sim.pushCommand(sim.tick, {
@@ -135,6 +149,30 @@ describe('simulation smoke', () => {
     const good = jump(baseCfg, 1);
     const late = jump(baseCfg, 0.8);
     expect(Math.abs(good.distanceM - late.distanceM) / good.distanceM).toBeGreaterThan(0.02);
+  });
+
+  it('takeoff window is keyboard-readable: ±50 ms still yields quality ≥ 0.85', () => {
+    // proto-100 exit ≈ 25.4 m/s → 50 ms ≈ 1.3 m of press offset.
+    for (const offM of [1.3, -1.3]) {
+      const tk = jumpAt(baseCfg, offM).events.find((e) => e.kind === 'takeoff');
+      expect(tk?.kind === 'takeoff' && tk.quality).toBeGreaterThanOrEqual(0.85);
+    }
+  });
+
+  it('mistiming degrades gracefully: badly mistimed presses never die', () => {
+    const ideal = jump(baseCfg, 1);
+    // Early presses stay graded down to the documented impulse floor of 0.4
+    // (docs/physics.md "scales 1.0 → 0.4") — no cliff into a 0 m hop-down.
+    const early = jumpAt(baseCfg, -6); // ≈ −240 ms
+    const tk = early.events.find((e) => e.kind === 'takeoff');
+    expect(tk?.kind === 'takeoff' && tk.quality).toBeGreaterThanOrEqual(0.4);
+    expect(early.distanceM / ideal.distanceM).toBeGreaterThan(0.5);
+    // A press far past the edge is beyond the moment legs can still push off
+    // the surface: physically there is no flight, but the jumper hops and
+    // lands — never the old silent collapse toward 0 m.
+    const late = jumpAt(baseCfg, 6);
+    expect(late.distanceM).toBeGreaterThan(5);
+    expect(late.distanceM / ideal.distanceM).toBeGreaterThan(0.5);
   });
 
   it('never produces non-finite state across phases', () => {

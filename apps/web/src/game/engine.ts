@@ -65,7 +65,12 @@ export interface HudSnapshot {
   cue: HudCue;
   timeS: number;
   takeoffAgeS: number | null;
-  takeoff: { qualityPct: number; timeS: number } | null;
+  takeoff: {
+    qualityPct: number;
+    timeS: number;
+    errMs: number;
+    verdict: 'perfect' | 'early' | 'late';
+  } | null;
   landing: { distanceM: number; outcome: LandingOutcome; crashed: boolean; timeS: number } | null;
   /** Projected landing distance if current style is held (flight only). */
   predDistanceM: number | null;
@@ -202,6 +207,8 @@ export class GameEngine {
     this.scene = new GameScene(mount);
     this.scene.setQuality(this.readQuality());
     this.scene.setHill(this.built());
+    this.scene.setTakeoffGate(this.profile().takeoff.idealLeadM);
+    this.gateLeadM = this.profile().takeoff.idealLeadM;
     this.input = new InputController({
       onRestart: () => this.restart(),
       onCycleCamera: () => this.cycleCamera(),
@@ -224,6 +231,7 @@ export class GameEngine {
     if (import.meta.env.DEV) {
       window.__esj = {
         sim: this.sim,
+        scene: this.scene,
         probe: () => this.probe(),
         restart: () => this.restart(),
         setProfile: (id: ProfileId) => this.setProfile(id),
@@ -281,6 +289,7 @@ export class GameEngine {
     this.teleLockedT = null;
     this.scene.resetVisual();
     this.syncGhostTarget();
+    this.syncGate();
     this.notify();
   }
 
@@ -290,6 +299,15 @@ export class GameEngine {
   private syncGhostTarget(): void {
     const uses = this.mode === 'training' && drillById(this.drill).usesTarget;
     this.scene.setTargetMarker(uses ? this.hillDef().kM : null);
+  }
+
+  /** Gate marks the profile's ideal release point — retune on profile switch. */
+  private gateLeadM: number | null = null;
+  private syncGate(): void {
+    const lead = this.profile().takeoff.idealLeadM;
+    if (lead === this.gateLeadM) return;
+    this.gateLeadM = lead;
+    this.scene.setTakeoffGate(lead);
   }
 
   setHill(id: string): void {
@@ -474,7 +492,13 @@ export class GameEngine {
     for (const e of events) {
       if (e.kind === 'takeoff') {
         this.takeoffT = e.timeS;
-        this.takeoff = { qualityPct: Math.round(e.quality * 100), timeS: e.timeS };
+        const errMs = Math.round(e.timingErrorS * 1000);
+        this.takeoff = {
+          qualityPct: Math.round(e.quality * 100),
+          timeS: e.timeS,
+          errMs,
+          verdict: e.quality >= 0.9 ? 'perfect' : e.timingErrorS < 0 ? 'early' : 'late',
+        };
         this.takeoffExitV = this.curr.speed;
         this.takeoffTimingErrS = e.timingErrorS;
         this.notify();
@@ -618,7 +642,7 @@ export class GameEngine {
     if (s.phase === 'inrun') {
       const lead = this.profile().takeoff.idealLeadM;
       const edgeS = this.built().poly.marks.tableEdgeS;
-      if (s.charge > 0.03) return s.trackS > edgeS - lead - 6 ? 'release' : 'crouch';
+      if (s.charge > 0.03) return s.trackS > edgeS - lead - 3 ? 'release' : 'crouch';
       return 'roll-in';
     }
     if (s.phase === 'flight') {

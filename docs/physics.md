@@ -64,10 +64,15 @@ effect. The earlier v0.1 assumption "S_L ≈ 1.5 m², trim lift ≈ weight" was 
 μ(v) and small aero; crouch posture lowers μ and drag slightly and arms the takeoff
 charge. Exit speeds are a calibration gate, not an input.
 
-**Takeoff** — window centered just before the table edge (distance-based, timing-error
-Δt). Impulse magnitude = f(charge, timing-error); mistimed takeoffs reduce impulse and
-inject wobble amplitude. Too-late takeoff produces a low "table-scrape" launch; missed
-window still yields a weak passive hop (never a silent dead-flat launch).
+**Takeoff** — the push is graded against the ideal point just before the table edge
+(press lead distance → timing error Δt; Gaussian τ = 0.15 s [playtest-calibrated
+2026-12-07], impulse scale floored at 0.4 as the table above promises). A press
+arriving after the edge crossing is graded symmetrically inside a short hold-off
+window — skis still touching the table tip, up to 0.2 s and 0.15 m of surface drop —
+so late releases degrade smoothly instead of collapsing (pre-2026-12-07 builds turned
+every post-edge release into a passive −20 m hop: an invisible cliff). Past the window
+(and with no press at all): a weak passive hop — physically honest "no push was
+possible any more", never a silent 0 m. Mistimed takeoffs also inject wobble.
 
 **Flight** — full aerodynamics; player drives θ and u targets (rate-limited); wobble
 dynamics: `da/dt = coupling·(α − α_comfort)·(1 − damping_input) − natural_decay`.
@@ -133,7 +138,7 @@ inrun measurements).
 | Airspeed through flight            | rises moderately (26 → 32 m/s large-hill example)                             | **pass** — 25.4 → 28.1 (HS100), 28.2 → 32.1 (HS240)                                                                                                                                                                              |
 | Landing α                          | ≈ 40° ski-vs-slope (body-ski system larger)                                   | **pass** — α ≈ 36–41° at landing                                                                                                                                                                                                 |
 | Landing normal impact              | telemark absorbs 1.5–3× BW routinely (≈ 4–7 m/s normal load)                  | **pass** — in-hill landings absorb up to vn 6 m/s **as telemarks**; jump-out judged positionally (distance > HS). M5 post-mortem corrected an earlier load-based jump-out misreading that made routine telemark loads impossible |
-| Takeoff timing sensitivity         | ±100 ms → 5–20 % distance swing (real world ±1.5 m typical)                   | **pass** — 15 % on proto-100                                                                                                                                                                                                     |
+| Takeoff timing sensitivity         | ±100 ms → 5–20 % distance swing (real world ±1.5 m typical)                   | **pass** — ≈11 % symmetric (early −10.3 %, late −11 %) on proto-100 after the readability calibration 2026-12-07 (was ~15 % and cliffed to −98 % on the early side)                                                              |
 | Hill drop rule (geometry)          | FIS h/n (drop/horizontal to K) ≈ 0.50–0.55 normal hills                       | **pass** — builder gate 0.45–0.62                                                                                                                                                                                                |
 
 Corrected from v0.1: the old anchors "Flight L/D 2.7–3.7" and "~5.5–6.5 s HS100 flight"

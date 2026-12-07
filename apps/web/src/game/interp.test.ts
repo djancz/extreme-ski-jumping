@@ -18,6 +18,7 @@ function state(over: Partial<SimState>): SimState {
     wobble: 0,
     charge: 0,
     trackS: 0,
+    takeoffPending: false,
     heightAboveSurfaceM: 0,
     telemarkStance: false,
     crashed: false,

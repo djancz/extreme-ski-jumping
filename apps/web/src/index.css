@@ -420,6 +420,35 @@ b.minus {
 .attrib p {
   margin-top: 8px;
 }
+.attrib-head {
+  font-size: 15px;
+}
+.attrib-head b {
+  font-size: 15px;
+}
+.attrib-sub {
+  opacity: 0.75;
+  font-size: 12px;
+}
+.attrib-sub b {
+  font-size: 12px;
+}
+
+/* Instant takeoff read: verdict + milliseconds + push quality. Sits under
+   the flight projection panel so the two never collide. */
+.toast.flash-perfect,
+.toast.flash-early,
+.toast.flash-late {
+  top: 26%;
+  white-space: nowrap;
+}
+.toast.flash-perfect {
+  color: var(--esj-good);
+}
+.toast.flash-early,
+.toast.flash-late {
+  color: #ff9d95;
+}
 
 .dim {
   opacity: 0.75;

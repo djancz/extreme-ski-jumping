@@ -33,6 +33,10 @@ across an abyss. The tension is always the same: _master the flight, survive the
    stability.
 3. **Takeoff** — a timing window ~100 ms before the table edge; impulse magnitude and
    direction depend on charge and timing. The highest-frequency skill moment.
+   Implemented (M13→M14): the window is made readable — a pulsing gate on the inrun track
+   at the profile's ideal release point, a ±~100 ms graded band (τ 0.15 s, impulse floor
+   0.4), late releases graded through a short on-surface hold-off, and an instant
+   post-takeoff flash reporting ms and push quality (ADR-0010).
 4. **Flight** — player manages angle of attack (torso pitch), V-style opening, and
    stability; disturbances (gusts, takeoff imperfections) require active damping.
 5. **Landing preparation** — flatten posture, commit to telemark stance at the right

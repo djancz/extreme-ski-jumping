@@ -39,8 +39,19 @@ type EsjWindow = {
     restart(): void;
     telemetryStream(): Stream;
     queueTakeoffAt(ticksAhead: number): void;
+    scene: GameSceneRef;
   };
 };
+
+/** Structural view of the GameScene privates we assert on (dev handle). */
+type GameSceneRef = {
+  built: { poly: { marks: { tableEdgeS: number }; atS(s: number): { x: number } } };
+  gateS: number | null;
+  gate: { children: unknown[] } | null;
+};
+
+const sceneRef = (page: Page): Promise<GameSceneRef> =>
+  page.evaluate(() => (window as unknown as EsjWindow).__esj!.scene);
 
 const probe = (page: Page): Promise<Probe | undefined> =>
   page.evaluate(() => (window as unknown as EsjWindow).__esj?.probe());
@@ -387,6 +398,46 @@ test.describe('playable prototype — full jump loop', () => {
     await expect(page.getByTestId('hud-points')).toHaveCount(0);
     await expect(page.getByTestId('hud-meet')).toHaveCount(0);
     await page.screenshot({ path: '/tmp/esj/m5-shots/08-training.png' });
+  });
+
+  test('feel pack: gate sits at the release point, flash reports ms, card ranks factors', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await waitForRun(page);
+    await page.getByTestId('hud-quality-select').selectOption('low');
+
+    // 1) The takeoff gate exists — bar + two posts — exactly at the ideal
+    //    release point of the active profile (edge − idealLeadM).
+    const gate = await sceneRef(page);
+    expect(gate.gate).not.toBeNull();
+    expect(gate.gate!.children.length).toBe(3);
+    expect(gate.built.poly.marks.tableEdgeS - (gate.gateS ?? 0)).toBeCloseTo(2.4, 1);
+
+    // 2) Takeoff flash: verdict + milliseconds + push quality, mid-flight.
+    let flashText = '';
+    await flyJump(page, {
+      shots: false,
+      onFlightStart: async () => {
+        flashText = await page.getByTestId('hud-takeoff-flash').innerText();
+      },
+    });
+    expect(flashText).toMatch(/(Perfect|early|late) takeoff · [+−]\d+ ms · \d+% push/);
+
+    // 3) Attribution card leads with the biggest factor (rows ranked by |m|).
+    const attrib = page.getByTestId('hud-attrib');
+    await expect(attrib).toBeVisible({ timeout: 5_000 });
+    const rows = await page.locator('[data-testid="hud-attrib"] li').allInnerTexts();
+    expect(rows.length).toBe(3);
+    const mag = (t: string): number => Math.abs(parseFloat(t.replace(/[^\d.]/g, '')));
+    const mags = rows.map(mag);
+    const big = mags[0] ?? 0;
+    const mid = mags[1] ?? 0;
+    const small = mags[2] ?? 0;
+    expect(big).toBeGreaterThanOrEqual(mid);
+    expect(mid).toBeGreaterThanOrEqual(small);
+    await page.screenshot({ path: '/tmp/esj/m5-shots/16-attrib-ranked.png' });
   });
 
   test('profile switch relabels and changes physics honestly', async ({ page }) => {

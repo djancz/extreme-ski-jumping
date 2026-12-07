@@ -170,6 +170,49 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   group.add(pointMarker(built, poly.marks.kPointS, 0xff3b30, `K ${built.def.kM}`));
   group.add(pointMarker(built, poly.marks.hsPointS, 0xffffff, `HS ${built.def.hsM}`));
 
+  // Scale & speed cues: continuous dark rails at the track edges and distance
+  // ticks across the landing hill. Without lateral references a flight over a
+  // featureless white slope reads as if nothing happened.
+  const railPts: number[] = [];
+  for (let i = 0; i < N - 1; i++) {
+    const a = samples[i]!;
+    const b = samples[i + 1]!;
+    if (a.track && b.track && a.w < 2) continue; // skip the narrow inrun channel
+    railPts.push(a.x, a.y + 0.05, -a.w + 0.25, b.x, b.y + 0.05, -b.w + 0.25);
+    railPts.push(a.x, a.y + 0.05, a.w - 0.25, b.x, b.y + 0.05, b.w - 0.25);
+  }
+  const railGeo = new THREE.BufferGeometry();
+  railGeo.setAttribute('position', new THREE.Float32BufferAttribute(railPts, 3));
+  group.add(
+    new THREE.LineSegments(
+      railGeo,
+      new THREE.LineBasicMaterial({ color: 0x5d7a94, transparent: true, opacity: 0.7 }),
+    ),
+  );
+
+  const tickPts: number[] = [];
+  const m = poly.marks;
+  for (let d = 20; m.tableEdgeS + d < m.outrunStartS + 20; d += 20) {
+    const s = m.tableEdgeS + d;
+    if (s > m.endS) break;
+    for (let t = 0; t < 4; t++) {
+      const p0 = built.poly.atS(s + t * 0.3);
+      const p1 = built.poly.atS(Math.min(s + t * 0.3 + 0.3, m.endS));
+      const hw = halfWidth(built, s);
+      tickPts.push(p0.x, p0.y + 0.04, -hw, p0.x, p0.y + 0.04, hw);
+      tickPts.push(p0.x, p0.y + 0.04, -hw, p1.x, p1.y + 0.04, -hw);
+      tickPts.push(p0.x, p0.y + 0.04, hw, p1.x, p1.y + 0.04, hw);
+    }
+  }
+  const tickGeo = new THREE.BufferGeometry();
+  tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(tickPts, 3));
+  group.add(
+    new THREE.LineSegments(
+      tickGeo,
+      new THREE.LineBasicMaterial({ color: 0x8aa6c0, transparent: true, opacity: 0.35 }),
+    ),
+  );
+
   // Valley floor.
   const width = Math.max(4000, (built.bounds.maxX - built.bounds.minX) * 3);
   const floor = new THREE.Mesh(

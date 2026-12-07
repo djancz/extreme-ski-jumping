@@ -38,6 +38,25 @@ function outcomeNote(distM: number, kM: number, hsM: number): string {
   return `${Math.abs(dK).toFixed(1)} m short of K`;
 }
 
+/** Attribution rows ranked by impact — the card's headline is the biggest factor. */
+function attribRows(
+  a: HudSnapshot['attribution'],
+): { label: string; displayM: number; lost: boolean }[] {
+  if (!a) return [];
+  return [
+    { label: 'Takeoff timing', displayM: -a.timingM, lost: -a.timingM < -0.05, weight: a.timingM },
+    {
+      label: 'Flight & landing',
+      displayM: -a.controlM,
+      lost: -a.controlM < -0.05,
+      weight: a.controlM,
+    },
+    { label: 'Wind today', displayM: a.windM, lost: a.windM < -0.05, weight: a.windM },
+  ]
+    .sort((x, y) => Math.abs(y.weight) - Math.abs(x.weight))
+    .map(({ label, displayM, lost }) => ({ label, displayM, lost }));
+}
+
 /** Signed meters with a causal label (attribution card rows). */
 function meterText(m: number): string {
   if (Math.abs(m) < 0.05) return '±0 m';
@@ -198,7 +217,11 @@ function Hud({ engine }: { engine: GameEngine }) {
       </div>
 
       {s.takeoff && fresh(s.takeoff.timeS) && (
-        <div className="toast">Takeoff {s.takeoff.qualityPct}%</div>
+        <div className={`toast flash-${s.takeoff.verdict}`} data-testid="hud-takeoff-flash">
+          {s.takeoff.verdict === 'perfect'
+            ? `✓ Perfect takeoff · ${s.takeoff.errMs > 0 ? '+' : '−'}${Math.abs(s.takeoff.errMs)} ms · ${s.takeoff.qualityPct}% push`
+            : `✗ ${s.takeoff.verdict} takeoff · ${s.takeoff.errMs > 0 ? '+' : '−'}${Math.abs(s.takeoff.errMs)} ms · ${s.takeoff.qualityPct}% push`}
+        </div>
       )}
 
       {s.phase === 'flight' && s.predDistanceM !== null && (
@@ -322,24 +345,12 @@ function Hud({ engine }: { engine: GameEngine }) {
             Same-wind perfect pilot: <b>{s.attribution.refDistanceM.toFixed(1)} m</b>
           </p>
           <ul>
-            <li>
-              <span>Takeoff timing</span>
-              <b className={-s.attribution.timingM < -0.05 ? 'minus' : 'plus'}>
-                {meterText(-s.attribution.timingM)}
-              </b>
-            </li>
-            <li>
-              <span>Flight &amp; landing</span>
-              <b className={-s.attribution.controlM < -0.05 ? 'minus' : 'plus'}>
-                {meterText(-s.attribution.controlM)}
-              </b>
-            </li>
-            <li>
-              <span>Wind today</span>
-              <b className={s.attribution.windM < -0.05 ? 'minus' : 'plus'}>
-                {meterText(s.attribution.windM)}
-              </b>
-            </li>
+            {attribRows(s.attribution).map((r, i) => (
+              <li key={r.label} className={i === 0 ? 'attrib-head' : 'attrib-sub'}>
+                <span>{r.label}</span>
+                <b className={r.lost ? 'minus' : 'plus'}>{meterText(r.displayM)}</b>
+              </li>
+            ))}
           </ul>
           <p className="dim">
             {s.takeoff ? `Takeoff ${s.takeoff.qualityPct}%` : ''}

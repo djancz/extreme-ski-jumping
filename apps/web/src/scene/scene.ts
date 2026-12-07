@@ -37,6 +37,11 @@ export class GameScene {
   private hillGroup: THREE.Group | null = null;
   private windsock: Windsock | null = null;
   private targetMarker: THREE.LineSegments | null = null;
+  private gate: THREE.Group | null = null;
+  private gateS: number | null = null;
+  private gateLeadM: number | null = null;
+  private gateBright = 1;
+  private gateMats: { mat: THREE.MeshBasicMaterial; base: THREE.Color }[] = [];
   private built: BuiltHill | null = null;
 
   private readonly smoothPos = new THREE.Vector3(40, 60, 140);
@@ -108,6 +113,7 @@ export class GameScene {
     }
     this.built = built;
     this.setTargetMarker(null); // old hill's ghost must not float over new terrain
+    if (this.gateLeadM !== null) this.setTakeoffGate(this.gateLeadM); // rebuilt hill, same gate
     this.hillGroup = buildHillGroup(built);
     this.scene.add(this.hillGroup);
 
@@ -180,6 +186,60 @@ export class GameScene {
     this.scene.add(this.targetMarker);
   }
 
+  /**
+   * Takeoff gate: the one readable timing reference on the inrun — a bright
+   * blue line with posts exactly where the release should happen for the
+   * active profile. Brightens as the jumper approaches it.
+   */
+  setTakeoffGate(leadM: number): void {
+    this.gateLeadM = leadM;
+    if (this.gate) {
+      this.scene.remove(this.gate);
+      disposeGroup(this.gate);
+      this.gate = null;
+      this.gateS = null;
+      this.gateMats = [];
+    }
+    if (!this.built) return;
+    const built = this.built;
+    const s = built.poly.marks.tableEdgeS - leadM;
+    const p = built.poly.atS(s);
+    const hw = halfWidth(built, s);
+    const gate = new THREE.Group();
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 0.1, 2 * hw),
+      new THREE.MeshBasicMaterial({ color: 0x1f6fff }),
+    );
+    bar.position.set(p.x, p.y + 0.14, 0);
+    bar.rotation.z = p.angleRad;
+    gate.add(bar);
+    const postMat = new THREE.MeshBasicMaterial({ color: 0x79aaff });
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.6, 0.25), postMat);
+      post.position.set(p.x, p.y + 1.2, side * (hw + 0.5));
+      gate.add(post);
+    }
+    this.scene.add(gate);
+    this.gate = gate;
+    this.gateS = s;
+    this.gateBright = 1;
+    this.gateMats = [
+      { mat: bar.material as THREE.MeshBasicMaterial, base: new THREE.Color(0x1f6fff) },
+      { mat: postMat, base: new THREE.Color(0x79aaff) },
+    ];
+  }
+
+  /** Gate proximity pulse — legs-up cue just before the release point. */
+  private updateGatePulse(view: SimState, dt: number): void {
+    if (this.gateS === null) return;
+    const near =
+      view.phase === 'inrun' && view.trackS > this.gateS - 8 && view.trackS < this.gateS + 2;
+    const approach = Math.min(1, Math.max(0, (2 + (this.gateS - view.trackS)) / 8));
+    const target = near ? 1 + 1.6 * approach : 1;
+    this.gateBright += (target - this.gateBright) * Math.min(1, dt * 12);
+    for (const g of this.gateMats) g.mat.color.copy(g.base).multiplyScalar(this.gateBright);
+  }
+
   update(
     view: SimState,
     dt: number,
@@ -194,6 +254,7 @@ export class GameScene {
     const surf = poly.atX(clampedX);
 
     this.jumper.update(view, surf.angleRad, dt);
+    this.updateGatePulse(view, dt);
     const rig = cameraRig(cameraMode, view, this.built);
     this.jumper.setFirstPerson(rig.firstPerson);
     this.windsock?.setWind(wind.alongMs, wind.verticalMs, dt);
