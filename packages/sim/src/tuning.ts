@@ -54,9 +54,9 @@ export interface TakeoffParams {
 }
 
 export interface LandingParams {
-  /** Normal impact thresholds (m/s) driving the outcome matrix. */
+  /** Normal impact thresholds (m/s) driving the outcome matrix. Jump-out is
+   * positional (distance > HS), never load-based — see landing.ts. */
   fallNormalMs: number;
-  jumpOutNormalMs: number;
   telemarkMaxNormalMs: number;
   /** Angle-mismatch threshold (deg) for clean outcomes. */
   maxMismatchDeg: number;
@@ -149,7 +149,6 @@ export const REALISTIC: TuningProfile = {
     // absorbed by the telemark (Virmavirta/Komi via Funato 2026 review) at
     // ≈ 5–7 m/s normal velocity; clean telemarks below ~4.5 m/s.
     fallNormalMs: 8.5,
-    jumpOutNormalMs: 3.5,
     telemarkMaxNormalMs: 6.0,
     maxMismatchDeg: 12,
     telemarkWindowS: 0.45,
@@ -178,7 +177,7 @@ export const ARCADE: TuningProfile = {
   dragScale: REALISTIC.dragScale * 0.9,
   stability: { ...REALISTIC.stability, growthPerS: 0.5, dampActivePerS: 1.6 },
   takeoff: { ...REALISTIC.takeoff, timingTauS: 0.14, impulseMs: 3.6 },
-  landing: { ...REALISTIC.landing, fallNormalMs: 10, jumpOutNormalMs: 5.5 },
+  landing: { ...REALISTIC.landing, fallNormalMs: 10 },
   wind: { ...REALISTIC.wind, gustScale: 0.5 },
 };
 

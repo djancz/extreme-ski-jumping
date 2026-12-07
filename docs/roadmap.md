@@ -15,7 +15,7 @@ Version 0.1 · Status legend: `[x]` done · `[~]` in progress · `[ ]` planned
 - [x] Research pass: lift/drag-area tables + calibration data retrieval (Funato & Sakurai
       2026 review — anchors re-grounded, see docs/physics.md §7–8)
 
-## Phase 1 — Playable physics prototype — active
+## Phase 1 — Playable physics prototype — `[~]` exit gate FAILED 2026-12-07 → fun-repair spike
 
 ### Milestone 1 — Foundations `[x]`
 
@@ -64,12 +64,13 @@ Acceptance: Playwright E2E completes a jump and reads a distance from the HUD; m
 playtest session with tuning notes; ≥ 50 FPS on integrated-GPU profile at medium tier.
 
 Done 2026-12-07: full loop playable; 3 Playwright E2E tests green twice consecutively (HUD
-distance read-out, restart < 1 s, keyboard wiring, telemetry contract v1 overlay). **Open
-sub-gate:** the integrated-GPU FPS figure could not be measured here (no GPU; SwiftShader
-only, ~7–11 fps at 1280×720, software-bound) — re-verify on real hardware at the Phase-1
-exit gate.
+distance read-out, restart < 1 s, keyboard wiring, telemetry contract v1 overlay). FPS
+sub-gate **closed 2026-12-07**: ≥ 50 FPS at medium tier on real hardware.
 
-**Phase 1 exit gate: a playtest finds the jump loop fun enough to continue.**
+**Phase 1 exit gate: a playtest finds the jump loop fun enough to continue.** Attempted
+2026-12-07: **FAILED**. Landing outcome unreadable, telemark press feels dead, no
+input→distance link, flights read as "dying" short of K; target feel: _realistic
+ski-jumping broadcast_. Phase 2 blocked pending a fun-repair spike.
 
 ## Phase 2 — Core single-player game `[ ]`
 
@@ -119,3 +120,11 @@ recorded as ADRs or dated notes at the bottom of this file.
 - 2026-12-07: M5 delivered browser prototype; automated pilots are frame-pacing-bound
   under software rendering — keyboard-timing asserts live in the headless suite, E2E
   asserts wiring + HUD. Integrated-GPU FPS gate pending a hardware run.
+- 2026-12-07: **Phase-1 exit gate attempted and failed** (FPS sub-gate passed on real
+  hardware). Landing/telemark read and causal input→distance feedback identified as the
+  repair targets; Phase 2 blocked until a fun-repair spike re-passes the gate.
+- 2026-12-07: **Defect pack** from the gate post-mortem — telemark presses were
+  cue-firable at takeoff, latched ungated in the sim, and routine telemark loads misread
+  as load-based jump-outs, so the reward outcome was unreachable for every player. Fixed
+  with regression tests + `KEYBOARD_HUMAN` tuning model. Realistic-profile detune question
+  still open.

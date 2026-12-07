@@ -363,7 +363,10 @@ export class GameEngine {
       return 'roll-in';
     }
     if (s.phase === 'flight') {
-      return s.heightAboveSurfaceM < 2.6 && s.vy < 0 ? 'telemark' : 'flight';
+      // Telemark cue only while the gap is actively closing — right after
+      // takeoff the gap is ~0 on the table and rising; that is not a landing.
+      const closing = s.heightAboveSurfaceM < this.prev.heightAboveSurfaceM;
+      return s.heightAboveSurfaceM < 2.6 && s.vy < 0 && closing ? 'telemark' : 'flight';
     }
     if (s.phase === 'outrun') return s.crashed ? 'crash' : 'outrun';
     return 'finished';

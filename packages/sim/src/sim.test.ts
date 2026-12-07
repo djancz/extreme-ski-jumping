@@ -58,6 +58,62 @@ const baseCfg: SimConfig = {
   windSeed: 1234,
 };
 
+/** Drive proto-100 with the test jumper; `earlyTele` presses L during knoll rise. */
+function jumpWithTelemark(earlyTele: boolean): SimEvent {
+  const sim = createSimulation(baseCfg);
+  const edgeS = buildHill(proto100).poly.marks.tableEdgeS;
+  let pressSent = false;
+  let teleSent = false;
+  let teleArmed = false;
+  let earlySent = false;
+  let landing: SimEvent | undefined;
+  for (let i = 0; i < 240 * 60; i++) {
+    const s = sim.getState();
+    if (s.phase === 'inrun') {
+      sim.pushCommand(sim.tick, { crouch: true });
+      if (!pressSent && s.trackS > edgeS - 2.4) {
+        sim.pushCommand(sim.tick, { takeoff: true });
+        pressSent = true;
+      }
+    } else if (s.phase === 'flight') {
+      const a = (s.alphaRad * 180) / Math.PI;
+      const trim = Math.max(0, s.speed - 25) * 1.2;
+      sim.pushCommand(sim.tick, {
+        pitch: Math.max(-1, Math.min(1, (26 - trim - a) / 10)),
+        vOpen: s.timeS > 0 ? 1 : 0,
+      });
+      if (earlyTele && !earlySent && s.heightAboveSurfaceM > 1.5 && s.vy < 0 && !teleArmed) {
+        // A bogus press during knoll rise (pre-arming) must not burn the
+        // landing press — latest-press-wins only counts armed presses.
+        sim.pushCommand(sim.tick, { telemark: true });
+        earlySent = true;
+      }
+      if (s.heightAboveSurfaceM > 4) teleArmed = true;
+      if (!teleSent && teleArmed && s.heightAboveSurfaceM < 0.6 && s.vy < 0) {
+        sim.pushCommand(sim.tick, { telemark: true });
+        teleSent = true;
+      }
+    }
+    sim.step(1);
+    for (const e of sim.drainEvents()) if (e.kind === 'landing') landing = e;
+    if (sim.getState().phase === 'stopped') break;
+  }
+  return landing!;
+}
+
+describe('telemark press gating', () => {
+  it('a valid near-ground press registers with high quality', () => {
+    const e = jumpWithTelemark(false);
+    expect(e.kind).toBe('landing');
+    if (e.kind === 'landing') expect(e.telemarkQuality).toBeGreaterThan(0.5);
+  });
+
+  it('an early press cannot burn the telemark window (latest press wins)', () => {
+    const e = jumpWithTelemark(true);
+    if (e.kind === 'landing') expect(e.telemarkQuality).toBeGreaterThan(0.5);
+  });
+});
+
 describe('simulation smoke', () => {
   it('completes a full jump with all expected events in order', () => {
     const r = jump(baseCfg);

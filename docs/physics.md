@@ -132,7 +132,7 @@ inrun measurements).
 | Trajectory effective L/D           | ≈ 0.7 (takeoff) → ≈ 1.2 (mid-flight)                                          | **pass** — table band 0.7–1.3             |
 | Airspeed through flight            | rises moderately (26 → 32 m/s large-hill example)                             | **pass** — 25.4 → 28.2 (HS100)            |
 | Landing α                          | ≈ 40° ski-vs-slope (body-ski system larger)                                   | **pass** — α ≈ 36–41° at landing          |
-| Landing normal impact              | telemark absorbs 1.5–3× BW routinely                                          | **pass** — ideal jump vn ≈ 6 m/s jump-out |
+| Landing normal impact              | telemark absorbs 1.5–3× BW routinely (≈ 4–7 m/s normal load)                  | **pass** — in-hill landings absorb up to vn 6 m/s **as telemarks**; jump-out judged positionally (distance > HS). M5 post-mortem corrected an earlier load-based jump-out misreading that made routine telemark loads impossible |
 | Takeoff timing sensitivity         | ±100 ms → 5–20 % distance swing (real world ±1.5 m typical)                   | **pass** — 15 % on proto-100              |
 | Hill drop rule (geometry)          | FIS h/n (drop/horizontal to K) ≈ 0.50–0.55 normal hills                       | **pass** — builder gate 0.45–0.62         |
 

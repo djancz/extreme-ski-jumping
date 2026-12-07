@@ -35,6 +35,29 @@ export const IDEAL_POLICY: PolicySkill = {
   telemarkSkipChance: 0,
 };
 
+/**
+ * Keyboard-human control model: binary pitch keys at a fixed chord rate,
+ * a perception→input reaction delay, and no proportional finesse. This is
+ * what a real player at 60 FPS actually is — the default proportional
+ * controller is an *idealized* pilot and underestimates human control error
+ * catastrophically (α noise averages out instantly there), so tuning gates
+ * that claim to speak about player experience must use this model.
+ */
+export interface HumanKeyboard {
+  /** Perception→input reaction delay (ms); the player acts on stale state. */
+  reactionMs: number;
+  /** Binary control deadband around the player's α target (deg). */
+  alphaDeadbandDeg: number;
+  /** Gap threshold (m) at which the player notices the telemark cue. */
+  telemarkCueGapM: number;
+}
+
+export const KEYBOARD_HUMAN: HumanKeyboard = {
+  reactionMs: 190,
+  alphaDeadbandDeg: 1.5,
+  telemarkCueGapM: 2.6, // mirrors the in-game HUD telemark cue
+};
+
 export interface RunOptions {
   hillId: string;
   profileId?: 'realistic' | 'arcade' | 'extreme';
@@ -44,6 +67,8 @@ export interface RunOptions {
   gravityScale?: number;
   assist?: 'off' | 'standard' | 'beginner';
   skill?: Partial<PolicySkill>;
+  /** Emulate a binary-keyboard human (reaction delay, deadband) for tuning gates. */
+  humanKeyboard?: Partial<HumanKeyboard>;
   /** Deterministic takeoff press offset (m, + = late); for sensitivity gates. */
   timingOffsetM?: number;
   seed?: number;
@@ -134,6 +159,13 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
   let pressSent = false;
   let teleSent = false;
   let teleArmed = false; // telemark may only be pressed after the gap has opened
+  const hk = opts.humanKeyboard ? { ...KEYBOARD_HUMAN, ...opts.humanKeyboard } : null;
+  const delayTicks = hk ? Math.round((hk.reactionMs * 240) / 1000) : 0;
+  // Per-tick flight history; the human player acts on entries delayTicks old.
+  const alphaHist: number[] = [];
+  const desHist: number[] = [];
+  const gapHist: number[] = [];
+  const vyHist: number[] = [];
   let takeoffT: number | null = null;
   let landingT: number | null = null;
   let exitSpeed: number | null = null;
@@ -169,19 +201,46 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
         6,
         44,
       );
-      if (s.heightAboveSurfaceM > 4) teleArmed = true;
-      if (
-        !skipTele &&
-        !teleSent &&
-        teleArmed &&
-        s.heightAboveSurfaceM < skill.telemarkGapM &&
-        s.vy < 0
-      ) {
-        sim.pushCommand(sim.tick, { telemark: true });
-        teleSent = true;
+      alphaHist.push(alphaDeg);
+      desHist.push(alphaDes);
+      gapHist.push(s.heightAboveSurfaceM);
+      vyHist.push(s.vy);
+      let pitch: number;
+      if (hk) {
+        // Binary keys on stale state: act only on what the player has
+        // actually perceived yet — no full delay window means no input.
+        const j = alphaHist.length - 1 - delayTicks;
+        if (j < 0) {
+          pitch = 0;
+        } else {
+          const err = desHist[j]! - alphaHist[j]!;
+          pitch = err > hk.alphaDeadbandDeg ? 1 : err < -hk.alphaDeadbandDeg ? -1 : 0;
+          const seenGap = gapHist[j]!;
+          const seenVy = vyHist[j]!;
+          // Knoll clearance must be *perceived* before the cue makes sense —
+          // arming off true state lets stale takeoff-phase gaps fire the press.
+          if (seenGap > hk.telemarkCueGapM * 2) teleArmed = true;
+          if (!skipTele && !teleSent && teleArmed && seenGap < hk.telemarkCueGapM && seenVy < 0) {
+            sim.pushCommand(sim.tick, { telemark: true });
+            teleSent = true;
+          }
+        }
+      } else {
+        if (s.heightAboveSurfaceM > 4) teleArmed = true;
+        if (
+          !skipTele &&
+          !teleSent &&
+          teleArmed &&
+          s.heightAboveSurfaceM < skill.telemarkGapM &&
+          s.vy < 0
+        ) {
+          sim.pushCommand(sim.tick, { telemark: true });
+          teleSent = true;
+        }
+        pitch = clamp((alphaDes - alphaDeg) / 8, -1, 1);
       }
       sim.pushCommand(sim.tick, {
-        pitch: clamp((alphaDes - alphaDeg) / 8, -1, 1),
+        pitch,
         vOpen: s.timeS > (takeoffT ?? 0) + 0.3 ? 1 : 0,
       });
     }

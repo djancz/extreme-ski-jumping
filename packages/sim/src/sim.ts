@@ -85,8 +85,10 @@ export class Simulation {
   private crouching = false;
   private pressS: number | null = null;
   private takeoffDone = false;
-  private telemarkStance = false;
   private telemarkPressT: number | null = null;
+  private telemarkArmed = false;
+  private prevGapNow = 0;
+  private gapClosingTicks = 0;
   private flightAge = 0;
   private crashed = false;
   private distanceM = 0;
@@ -156,7 +158,9 @@ export class Simulation {
       charge: this.charge,
       trackS,
       heightAboveSurfaceM: gap,
-      telemarkStance: this.telemarkStance,
+      telemarkStance:
+        this.telemarkPressT !== null &&
+        this.timeS - this.telemarkPressT <= this.profile.landing.telemarkWindowS,
       crashed: this.crashed,
       distanceM: this.distanceM,
     };
@@ -195,6 +199,11 @@ export class Simulation {
         break;
       case 'stopped':
         break;
+    }
+    // Momentary signals (edge-triggered actions) are consumed by one tick —
+    // they must not latch in `active` and re-fire or block a retry press.
+    if (this.active.telemark === true || this.active.takeoff === true) {
+      this.active = { ...this.active, telemark: false, takeoff: false };
     }
     this.tick++;
     this.timeS += this.dt;
@@ -360,6 +369,11 @@ export class Simulation {
     const q = 0.5 * this.density * va * va;
     // Ground effect boosts lift as the gap to the surface closes (final flare).
     const gapNow = Math.max(0, this.y - this.hill.poly.atX(this.x).y);
+    // Telemark arming: a press only counts after the gap has been closing
+    // since knoll clearance — nothing can be "telemarked" during takeoff.
+    this.gapClosingTicks = gapNow < this.prevGapNow - 1e-9 ? this.gapClosingTicks + 1 : 0;
+    this.prevGapNow = gapNow;
+    if (this.gapClosingTicks > 72) this.telemarkArmed = true;
     const groundMult =
       1 +
       this.profile.aero.groundEffectGain *
@@ -376,8 +390,9 @@ export class Simulation {
     this.x += this.vx * h;
     this.y += this.vy * h;
 
-    if (this.active.telemark && !this.telemarkStance) {
-      this.telemarkStance = true;
+    // Telemark press capture: armed-only (no pressing during knoll rise) and
+    // latest-press-wins, so a mistimed press can be recovered by pressing again.
+    if (this.active.telemark === true && this.telemarkArmed) {
       this.telemarkPressT = this.timeS;
     }
 
@@ -409,10 +424,17 @@ export class Simulation {
     const teleOk = pressDelta >= -0.05 && pressDelta <= l.telemarkWindowS;
     const teleQuality = teleOk ? 1 - Math.abs(pressDelta - 0.15) / l.telemarkWindowS : 0;
 
-    const outcome = classifyLanding(vn, mismatch, teleOk, l, flewOffEnd);
+    this.distanceM = Math.max(0, surf.s - this.hill.poly.marks.tableEdgeS);
+    const outcome = classifyLanding(
+      vn,
+      mismatch,
+      teleOk,
+      l,
+      flewOffEnd,
+      this.distanceM > this.hill.def.hsM,
+    );
 
     const clean = outcome === 'telemark' || outcome === 'landed' || outcome === 'jump-out';
-    this.distanceM = Math.max(0, surf.s - this.hill.poly.marks.tableEdgeS);
     this.crashed = !clean;
     this.phase = 'outrun';
     this.s = surf.s;

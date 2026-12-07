@@ -6,6 +6,17 @@ import {
   type JumpResult,
 } from './index.ts';
 
+function hkJump(seed: number, windSeed: number): JumpResult {
+  return runJump({
+    hillId: 'proto-100',
+    profileId: 'realistic',
+    seed,
+    windSeed,
+    skill: { timingSigmaM: 2.5, alphaSigmaDeg: 2.5 },
+    humanKeyboard: {},
+  });
+}
+
 function jump(profileId: 'realistic' | 'arcade'): JumpResult {
   return runJump({ hillId: 'proto-100', profileId, seed: 5, windSeed: 11 });
 }
@@ -16,6 +27,25 @@ describe('headless runner (M4 acceptance)', () => {
     const arcade = jump('arcade');
     expect(real.distanceM).toBeGreaterThan(50); // sanity: a real jump happened
     expect(arcade.distanceM / real.distanceM).toBeGreaterThanOrEqual(1.1);
+  });
+
+  it('keyboard-human model is deterministic for equal seeds', () => {
+    const a = hkJump(9001, 7001);
+    const b = hkJump(9001, 7001);
+    expect(a.distanceM).toBeCloseTo(b.distanceM, 12);
+    expect(a.outcome).toBe(b.outcome);
+  });
+
+  it('keyboard-human presses register telemark quality (arming/press bug gate)', () => {
+    // Regression: presses used to fire during knoll rise (quality 0 forever),
+    // so no keyboard player could ever register a telemark.
+    let registered = 0;
+    for (let i = 0; i < 30; i++) {
+      const r = hkJump(9000 + i, 7000 + i);
+      const land = r.events.find((e) => e.kind === 'landing');
+      if (land && land.kind === 'landing' && land.telemarkQuality > 0.5) registered++;
+    }
+    expect(registered).toBeGreaterThanOrEqual(25);
   });
 
   it('telemetry overlay contract carries versioned frames with vectors', () => {
