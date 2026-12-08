@@ -246,9 +246,18 @@ through the production path end-to-end: mean field points rise strictly club →
 identical seeds (headless over 60 draws; live E2E over three drawn rounds, worst margin
 +13.4 pts across every 3-round window). Caught an M18 leftover: the telemark cue still
 said "press L". 135 unit tests, E2E 11 tests incl. live axis assertions.
-Remaining Phase 2 scope: stats/records
-screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
-currently [~]).
+Remaining Phase 2 scope: per-hill wind-factor sheets from FIS jury PDFs
+(interpolations currently [~]).
+**M21 (2026-12-08):** ✅ Record book — stats & records screen (`P` opens a centered ledger
+over the live scene; `stats.ts` pure + 6 tests). Honest by construction (ADR-0007):
+headline stats (longest/best) rank realistic+clean jumps only; medals sit per hill AND per
+physics profile with visible tags; assisted jumps stay as tagged history ("kept as history
+— medals are clean only"), never medalling and never touching the PB board. Summary counts
+jumps/telemarks/jump-outs/falls/metres flown/hills visited; a recent-jumps ledger names
+hill, distance, points, outcome and deviation tags. The live playtest caught an ADR-0007
+slip in the first cut — an arcade jump had become "longest clean" — headline stats are now
+realistic-only, matching the rules the medal boards already followed. 141 unit tests; E2E
+flies a real jump and asserts the book through the keyboard path.
 
 ## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
 

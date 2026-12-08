@@ -6,7 +6,7 @@
  *  ↑ / ↓      raise / lower the ski line (pitch)
  *  V          hold = V-style open
  *  L          telemark stance before landing
- *  R          restart    C / 1…6 camera    O  debug overlay
+ *  R          restart    C / 1…6 camera    O  debug overlay    P  record book
  */
 
 export interface InputHeld {
@@ -28,6 +28,7 @@ export interface InputBindings {
   onCycleCamera(): void;
   onSetCamera(index: number): void;
   onToggleOverlay(): void;
+  onToggleStats(): void;
 }
 
 const GAME_CODES = new Set([
@@ -43,6 +44,7 @@ const GAME_CODES = new Set([
   'KeyR',
   'KeyC',
   'KeyO',
+  'KeyP',
   'Digit1',
   'Digit2',
   'Digit3',
@@ -132,6 +134,9 @@ export class InputController {
         break;
       case 'KeyO':
         this.bindings.onToggleOverlay();
+        break;
+      case 'KeyP':
+        this.bindings.onToggleStats();
         break;
     }
   }

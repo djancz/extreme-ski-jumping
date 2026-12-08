@@ -44,6 +44,7 @@ import {
 import { DEFAULT_DIFFICULTY, isDifficultyTier, type DifficultyTier } from './difficulty.ts';
 import { InputController } from './input.ts';
 import { drillById, evaluateDrill, kBandM, type DrillId, type DrillVerdict } from './drills.ts';
+import { buildStatsView, type StatsView } from './stats.ts';
 import {
   CAMERA_LABELS,
   CAMERA_MODES,
@@ -134,6 +135,8 @@ export interface HudSnapshot {
   difficulty: DifficultyTier;
   /** Player assist level (M20); anything but 'off' tags records (ADR-0007). */
   assist: AssistLevel;
+  /** Record book overlay (M21, key P); null while closed. */
+  stats: StatsView | null;
 }
 
 export interface E2eProbe {
@@ -250,6 +253,8 @@ export class GameEngine {
   // Difficulty axes (M20): rival field strength + player assist level.
   private difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
   private assist: AssistLevel = 'off';
+  // Record book overlay (M21).
+  private statsOpen = false;
   private pointerNy = 0.5;
   private pointerPrevY: number | null = null;
   private readonly pointerVel = new PointerVelocityEstimator();
@@ -275,6 +280,7 @@ export class GameEngine {
       onCycleCamera: () => this.cycleCamera(),
       onSetCamera: (i) => this.setCamera(i),
       onToggleOverlay: () => this.toggleOverlay(),
+      onToggleStats: () => this.toggleStats(),
     });
     this.input.attach();
     window.addEventListener('pointermove', this.onPointerMove);
@@ -608,6 +614,12 @@ export class GameEngine {
 
   toggleOverlay(): void {
     this.overlayOn = !this.overlayOn;
+    this.notify();
+  }
+
+  /** Record book (M21): honest aggregates over the local jump archive. */
+  toggleStats(): void {
+    this.statsOpen = !this.statsOpen;
     this.notify();
   }
 
@@ -978,6 +990,7 @@ export class GameEngine {
       quality: this.scene.qualityTier,
       difficulty: this.difficulty,
       assist: this.assist,
+      stats: this.statsOpen ? buildStatsView(this.records.load(), this.listHills()) : null,
     };
   }
 

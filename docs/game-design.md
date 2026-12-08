@@ -162,6 +162,9 @@ aero-efficiency loss moments — "why did this jump work?" is a first-class UI f
   as an elevation of hill sizes).
 - Screens: main menu, mode select, hill select, settings (graphics quality tiers, audio,
   controls, assists), results/standings, replay theater, stats, career (later).
+  Implemented (M21): the **record book** (`P`) — hill medals per physics profile with
+  honesty tags, headline realistic stats, and a recent-jumps ledger; menus land with
+  the replay theater.
 
 Implemented (M19): the venue itself carries the identity — every hill is dressed
 deterministically (seeded per hill id) with a conifer forest, grandstands with crowds,

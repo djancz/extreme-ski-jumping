@@ -4,6 +4,7 @@ import { DRILLS, type DrillId } from '../game/drills.ts';
 import type { GameEngine, HudCue, HudSnapshot } from '../game/engine.ts';
 import type { FlightControlMode } from '../game/flight-control.ts';
 import { DIFFICULTY_LABELS, DIFFICULTY_TIERS, type DifficultyTier } from '../game/difficulty.ts';
+import { recordTags } from '../game/stats.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
 
@@ -437,13 +438,86 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
+      {s.stats && (
+        <div className="panel panel-stats" data-testid="hud-stats">
+          <h2>Record book</h2>
+          <p className="stats-summary" data-testid="hud-stats-summary">
+            {s.stats.summary.jumps} jumps · {s.stats.summary.telemarks} telemarks ·{' '}
+            {s.stats.summary.jumpOuts} jump-outs · {s.stats.summary.falls} falls ·{' '}
+            {Math.round(s.stats.summary.totalDistanceM)} m flown · {s.stats.summary.hillsVisited}{' '}
+            hills
+          </p>
+          {s.stats.summary.longestRealisticM !== null && (
+            <p className="stats-best">
+              ★ Longest realistic {s.stats.summary.longestRealisticM.toFixed(1)} m
+              {s.stats.summary.bestRealisticPoints !== null &&
+                ` · best ${s.stats.summary.bestRealisticPoints.toFixed(1)} pts`}
+            </p>
+          )}
+          {s.stats.summary.assistedJumps > 0 && (
+            <p className="label-deviation">
+              {s.stats.summary.assistedJumps} assisted jumps kept as history — medals are clean-only
+            </p>
+          )}
+          <div className="stats-medals">
+            {s.stats.medals.length === 0 && <p className="dim">No medals yet — go fly.</p>}
+            {s.stats.medals.map((m) => (
+              <p className="stats-medal" key={m.hillId}>
+                <span className="stats-hill">{m.name}</span>
+                {m.bests.length === 0 && <span className="dim"> no clean jump</span>}
+                {m.bests.map((b, i) => (
+                  <span className="stats-entry" key={b.profileId}>
+                    {i > 0 ? ' · ' : ' '}
+                    {b.distanceM.toFixed(1)} m · {b.points.toFixed(1)} pts
+                    {recordTags(b).map((t) => (
+                      <em className="stats-tag" key={t}>
+                        {' '}
+                        {t}
+                      </em>
+                    ))}
+                  </span>
+                ))}
+                {m.assistedBest && (
+                  <em className="stats-tag">
+                    {' '}
+                    (best assisted {m.assistedBest.distanceM.toFixed(1)} m)
+                  </em>
+                )}
+              </p>
+            ))}
+          </div>
+          {s.stats.recent.length > 0 && (
+            <div className="stats-recent">
+              <h3>Recent</h3>
+              {s.stats.recent.map((r, i) => (
+                <p key={i} className="stats-entry">
+                  {new Date(r.entry.tsMs).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}{' '}
+                  {r.hillName} — {r.entry.distanceM.toFixed(1)} m · {r.entry.points.toFixed(1)} pts
+                  · {r.entry.outcome}
+                  {recordTags(r.entry).map((t) => (
+                    <em className="stats-tag" key={t}>
+                      {' '}
+                      {t}
+                    </em>
+                  ))}
+                </p>
+              ))}
+            </div>
+          )}
+          <p className="dim">P closes · records are local to this browser</p>
+        </div>
+      )}
+
       <div className="panel panel-br dim" data-testid="hud-keys">
         {s.flightControl === 'keyboard'
           ? 'SPACE crouch/takeoff · ↑↓ pitch · V style · B telemark · R restart · C camera · O debug · M sound'
           : s.flightControl === 'follow'
             ? 'SPACE crouch/takeoff · aim the ribbon with the mouse (centre = ride it) · V style · B telemark · R'
             : 'SPACE crouch/takeoff · mouse up/down = pitch rate · V style · B telemark · R'}
-        {s.muted ? ' · MUTED' : ''}
+        {s.muted ? ' · MUTED' : ''} · P record book
         <br />
         cameras 1–{CAMERA_MODES.length}: side · chase · cockpit · TV · fan POV · overview
       </div>

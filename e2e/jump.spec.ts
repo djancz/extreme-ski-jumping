@@ -392,6 +392,33 @@ test.describe('playable prototype — full jump loop', () => {
     await page.screenshot({ path: '/tmp/esj/m5-shots/26-m20-axes.png' });
   });
 
+  test('record book (M21): jumps land in a tagged, honest ledger via P', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await waitForRun(page);
+
+    const { last } = await flyJump(page, { shots: false });
+    expect(last?.phase, 'jump did not finish within timeout').toBe('stopped');
+
+    await page.keyboard.press('p');
+    const book = page.getByTestId('hud-stats');
+    await expect(book).toBeVisible();
+    await expect(page.getByTestId('hud-stats-summary')).toContainText('1 jumps');
+    // The medal list and the recent ledger both name the hill; the ledger row
+    // carries distance · points · outcome with tabular honesty.
+    await expect(book).toContainText('Local Training Hill');
+    await expect(book).toContainText(
+      /\d+\.\d m · \d+\.\d pts · (telemark|landed|jump-out|fall|crash)/,
+    );
+    // A clean jump shows no deviation tags.
+    await expect(book.locator('.stats-tag')).toHaveCount(0);
+    await page.screenshot({ path: '/tmp/esj/m5-shots/30-m21-record-book.png' });
+
+    // P closes the book.
+    await page.keyboard.press('p');
+    await expect(book).toHaveCount(0);
+  });
+
   test('real World Cup hill is playable: switch to Willingen HS147 and fly', async ({ page }) => {
     test.setTimeout(180_000);
     await page.goto('/');

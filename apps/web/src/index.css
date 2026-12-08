@@ -115,6 +115,53 @@ body {
   font-size: 12px;
 }
 
+/* Record book (M21) */
+.panel-stats {
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 460px;
+  max-height: 78vh;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+.panel-stats h2 {
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+.panel-stats h3 {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.7;
+  margin: 8px 0 2px;
+}
+.panel-stats p {
+  margin: 2px 0;
+  font-size: 13px;
+}
+.stats-summary {
+  font-variant-numeric: tabular-nums;
+}
+.stats-best {
+  color: var(--esj-accent-soft);
+}
+.stats-medal .stats-hill {
+  font-weight: 600;
+}
+.stats-entry {
+  font-variant-numeric: tabular-nums;
+}
+.stats-tag {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--esj-warn);
+  opacity: 0.85;
+}
+.dim {
+  opacity: 0.55;
+}
+
 .big {
   font-size: 42px;
   font-weight: 700;
