@@ -123,7 +123,10 @@ export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): C
       return {
         pos: {
           x: px + (18 + 0.3 * run) * s,
-          y: Math.max(b.minY - 4, py - 0.85 * drop - 8),
+          // Floor just above the stadium deck: the fan POV banks out through
+          // the grandstand corridor in z (M19), so it must never sink into
+          // crowd level — the deck top sits around minY + 12..14.
+          y: Math.max(b.minY + 16, py - 0.85 * drop - 8),
           z: (20 + 0.45 * drop) * s,
         },
         target: { x: px - 6 * s, y: py + 3 * s, z: 0 },

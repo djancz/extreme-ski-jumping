@@ -159,6 +159,14 @@ aero-efficiency loss moments — "why did this jump work?" is a first-class UI f
 - Screens: main menu, mode select, hill select, settings (graphics quality tiers, audio,
   controls, assists), results/standings, replay theater, stats, career (later).
 
+Implemented (M19): the venue itself carries the identity — every hill is dressed
+deterministically (seeded per hill id) with a conifer forest, grandstands with crowds,
+floodlight towers and cycling trackside banners along the landing hill (all instanced, a
+handful of draw calls; density follows the graphics tier, layout never changes). Gradient
+sky dome, ACES filmic tone mapping and seeded snow drift banding set the light; the
+banners double as a speed cue. The crowd is visual for now — the procedural crowd audio
+swell (M15) will grow with stand size.
+
 ## 10. Cameras
 
 Side, rear-chase, cockpit/first-person, front-tracking, TV broadcast (auto-pans, distance
@@ -169,6 +177,9 @@ Implemented (M12): side pan, chase, cockpit, TV broadcast (long-lens crane track
 flight), fan POV (below the hill, looking up the slope), static overview (establishing
 shot). Rigs are pure functions of sim state + hill geometry, scaled by hill size; keys
 1–6 select, C cycles. Cinematic auto-direction and free cam land with the replay theater.
+Since M19 the fan POV banks out through the grandstand corridor — its floor rides above
+the crowd decks, and the environment planner keeps every stand clear of the rig lane
+(unit-tested).
 
 ## 11. Audio direction (Phase 3)
 

@@ -217,7 +217,22 @@ chase camera; ribbon breathes while in-band; drag re-tuned. The pitch-authority 
 (45→55 °/s) measured unnecessary (α already moves ~55°/s at full stick) — stays unused.
 Live: aim-pilot lands 85.2 m proto; delayed-pilot corridor lag −1.1°/2.6° max (old
 −4.5°/6.3°). E2E 10/10, 117 unit tests. Visual identity now the next Phase 2 item.
-Remaining Phase 2 scope: visual identity, difficulty-axes UI, stats/records
+**M19 (2026-12-08):** ✅ Visual identity pass — the silent white valley became a dressed
+World Cup venue, all instanced (a few draw calls) and seeded per hill id (deterministic
+presentation, shared RNG): pure placement module (`scene/environment.ts`, 10 unit tests) +
+`environment-mesh.ts` renders forest (conifers with trunk+crown instances, count scaled by
+hill span and tier), grandstands with palette-colored crowds on sloped decks, floodlight
+towers and cycling trackside banners along the landing hill (a speed cue exactly where the
+slope read as empty). Layout keeps every camera lane provably clear: main stands sit past
+the profile end, tree/stadium clearance is unit-tested, and the fan-POV rig's floor was
+raised to skim above the crowd deck. The renderer gained a gradient sky dome, ACES filmic
+tone mapping and per-hill snow drift banding; quality tiers re-dress the world (low 386 →
+high 1928 trees on Willingen). The pass also caught a real geometry bug: the hill ribbon
+pushed a twisted interior quad per section (left-skirt-bottom → right-skirt-top) — the
+diamond "quilt" visible on the snow since M5 — plus self-shadow acne on the shallow slope;
+both removed (live browser verified on Willingen/proto). Sim untouched → all calibration
+gates valid unchanged. 127 unit tests, E2E extended with live dressing assertions.
+Remaining Phase 2 scope: difficulty-axes UI, stats/records
 screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
 currently [~]).
 

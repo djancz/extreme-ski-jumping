@@ -9,8 +9,10 @@ import type { BuiltHill } from '@esj/hills';
  * no hill-specific geometry here (hard invariant 3).
  */
 
-const SNOW = 0xf2f6fa;
-const SKIRT = 0xc3cfda;
+// Snow albedo sits under blown-out white: with true self-shadowing off,
+// tone and the drift banding below are what make the slope read as surface.
+const SNOW = 0xeef4fa;
+const SKIRT = 0xb6c4d2;
 const STRUCTURE = 0x33475c;
 
 /** Half-width of the jump track at arc position s (m). */
@@ -30,8 +32,8 @@ function pickStride(built: BuiltHill): number {
 }
 
 /** Shared color buffer helpers: fill a range of the color array with one rgb. */
-function fillColor(colors: number[], from: number, to: number, hex: number): void {
-  const c = new THREE.Color(hex);
+function fillColor(colors: number[], from: number, to: number, hex: number, shade = 1): void {
+  const c = new THREE.Color(hex).multiplyScalar(shade);
   for (let i = from; i < to; i += 3) {
     colors[i] = c.r;
     colors[i + 1] = c.g;
@@ -92,6 +94,9 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   const pos: number[] = [];
   const col: number[] = [];
   const floorY = built.bounds.minY - 1.5;
+  // One seeded stream per hill: snow shading, mountains — the hill always
+  // dresses itself the same way (deterministic presentation, shared RNG).
+  const rng = createRng(hashString(built.def.id));
 
   // Sampled cross-sections: [x, y, halfWidth, angle].
   const samples: { x: number; y: number; w: number; track: boolean }[] = [];
@@ -117,23 +122,35 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   }
 
   const N = samples.length;
+  // Smooth low-frequency drift banding (a seeded sine along x): the broad
+  // white slope reads as snowdrifts instead of a flat plane, without the
+  // quilting per-section noise would bake into the triangle strip (M19).
+  const phase = rng.next() * Math.PI * 2;
   // Vertices per section: 0 left-top, 1 right-top, 2 left-skirt-bottom, 3 right-skirt-bottom.
   for (let i = 0; i < N; i++) {
     const q = samples[i]!;
     pos.push(q.x, q.y, -q.w, q.x, q.y, q.w, q.x, floorY, -q.w, q.x, floorY, q.w);
   }
-  // Top strip + two skirts, vertex colors distinguish snow top from shaded skirts.
+  // Top strip + two side skirts. (Vertex order per section: 0 upper-left,
+  // 1 upper-right, 2 lower-left, 3 lower-right — the old "skirt" line that
+  // crossed b+2→b+3 was a twisted interior quad: the diamond quilting bug.)
   for (let i = 0; i < N - 1; i++) {
     const b = i * 4;
     idx.push(b, b + 4, b + 1, b + 1, b + 4, b + 5);
-    idx.push(b + 2, b + 6, b + 3, b + 3, b + 6, b + 7);
     idx.push(b + 1, b + 5, b + 3, b + 3, b + 5, b + 7);
     idx.push(b, b + 2, b + 4, b, b + 4, b + 6);
   }
   for (let i = 0; i < N; i++) {
     const isTrack = samples[i]?.track;
-    fillColor(col, i * 12 + 0, i * 12 + 6, isTrack ? 0xd9e7f4 : SNOW); // two top verts
-    fillColor(col, i * 12 + 6, i * 12 + 12, SKIRT); // two skirt-bottom verts
+    const shade = 0.9 + 0.1 * Math.sin(samples[i]!.x * 0.02 + phase);
+    fillColor(col, i * 12 + 0, i * 12 + 6, isTrack ? 0xd9e7f4 : SNOW, isTrack ? 1 : shade);
+    fillColor(
+      col,
+      i * 12 + 6,
+      i * 12 + 12,
+      SKIRT,
+      0.86 + 0.13 * Math.sin(samples[i]!.x * 0.013 + phase + 2),
+    );
   }
 
   const geo = new THREE.BufferGeometry();
@@ -146,7 +163,10 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }),
   );
   surface.receiveShadow = true;
-  surface.castShadow = true;
+  // The hill mesh must not self-shadow: its 0.6 m sampling grid interferes
+  // with the shadow-map texels and bakes a diamond quilt into the snow.
+  // Nothing needs the hill's cast shadow anyway (jumpers/props do the rest).
+  surface.castShadow = false;
   group.add(surface);
 
   // Inrun supports: vertical posts from the track down to the valley floor.
@@ -213,11 +233,12 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
     ),
   );
 
-  // Valley floor.
+  // Valley floor — kept a tone under the fogged sky so the horizon reads as
+  // ground, not as endless white the far trees float on (M19).
   const width = Math.max(4000, (built.bounds.maxX - built.bounds.minX) * 3);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(width, width),
-    new THREE.MeshStandardMaterial({ color: 0xe9f0f7, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: 0xd8e3ec, roughness: 1 }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set((built.bounds.minX + built.bounds.maxX) / 2, floorY, 0);
@@ -227,7 +248,6 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   // Distant mountains — deterministic per hill id via the shared seeded RNG.
   const mountMat = new THREE.MeshStandardMaterial({ color: 0xdfe8f2, roughness: 1 });
   const range = new THREE.Group();
-  const rng = createRng(hashString(built.def.id));
   for (let i = 0; i < 11; i++) {
     const r1 = rng.next();
     const r2 = rng.next();

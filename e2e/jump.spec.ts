@@ -26,6 +26,8 @@ interface Probe {
   outcome: string | null;
   crashed: boolean;
   fps: number;
+  envTrees: number;
+  envCrowd: number;
 }
 
 interface Stream {
@@ -564,6 +566,10 @@ test.describe('playable prototype — full jump loop', () => {
       await page.waitForTimeout(80);
     }
     expect(last?.phase, 'jump did not finish').toBe('stopped');
+    // M19 visual identity: the dressed world (forest + grandstand crowd) is
+    // instanced into the live scene, not just planned.
+    expect(last?.envTrees ?? 0, 'world dressing (forest) is live').toBeGreaterThan(100);
+    expect(last?.envCrowd ?? 0, 'grandstand crowd is live').toBeGreaterThan(200);
     // Pointer-follow flew far better than the keyboard pilot's line (M16 verdict:
     // keyboard corridor tracking felt clumsy). Measured 84 m unloaded.
     expect(last?.distanceM, 'mouse pilot flew an elite-range jump').toBeGreaterThan(60);

@@ -147,6 +147,9 @@ export interface E2eProbe {
   outcome: LandingOutcome | null;
   crashed: boolean;
   fps: number;
+  /** Instanced world dressing counts (M19 identity pass). */
+  envTrees: number;
+  envCrowd: number;
 }
 
 interface LandingEvent {
@@ -906,6 +909,8 @@ export class GameEngine {
       outcome: this.landing?.outcome ?? null,
       crashed: s.crashed,
       fps: this.fps,
+      envTrees: this.scene.envStats().trees,
+      envCrowd: this.scene.envStats().crowd,
     };
   }
 

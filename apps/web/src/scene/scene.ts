@@ -6,6 +6,8 @@ import { cameraRig, speedFovK, type CameraMode } from './camera.ts';
 import { JumperRig } from './jumper.ts';
 import { DebugOverlay } from './debug-overlay.ts';
 import { Windsock } from './windsock.ts';
+import { planEnvironment, type EnvironmentPlan } from './environment.ts';
+import { buildEnvironmentGroup } from './environment-mesh.ts';
 
 export type { CameraMode };
 export { CAMERA_MODES, CAMERA_LABELS } from './camera.ts';
@@ -20,6 +22,25 @@ export interface WindSample {
 
 const SKY = 0xbdd7ee;
 
+/** Vertical gradient sky (zenith → horizon → ground haze), M19 identity pass. */
+function skyGradientTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = 4;
+  cv.height = 256;
+  const ctx = cv.getContext('2d');
+  if (ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, '#5f92cc'); // zenith blue
+    g.addColorStop(0.52, '#bdd7ee'); // horizon, matches the fog color
+    g.addColorStop(1, '#dbe6ef'); // ground haze
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 4, 256);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
  * Owns the Three.js renderer/world for one hill. The engine drives `update`
  * once per animation frame with the interpolated simulation state; the scene
@@ -31,7 +52,7 @@ export class GameScene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly sun = new THREE.DirectionalLight(0xfff2df, 2.2);
+  private readonly sun = new THREE.DirectionalLight(0xfff2df, 2.6);
   private readonly mount: HTMLElement;
   private readonly jumper = new JumperRig();
   private hillGroup: THREE.Group | null = null;
@@ -47,6 +68,9 @@ export class GameScene {
   private gateBright = 1;
   private gateMats: { mat: THREE.MeshBasicMaterial; base: THREE.Color }[] = [];
   private built: BuiltHill | null = null;
+  private envGroup: THREE.Group | null = null;
+  private envPlan: EnvironmentPlan | null = null;
+  private skyDome: THREE.Mesh | null = null;
 
   private readonly smoothPos = new THREE.Vector3(40, 60, 140);
   private readonly smoothTarget = new THREE.Vector3(40, 20, 0);
@@ -67,10 +91,27 @@ export class GameScene {
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Filmic response curve: soft highlight rolloff so sunlit snow, shaded
+    // skirts and emissive floodlights sit in one believable exposure (M19).
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
     mount.appendChild(this.renderer.domElement);
 
     this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 260, 2400);
+    // Gradient dome instead of a flat clear color; unlit and unfogged so it
+    // stays the sky no matter how far the fog volume reaches for the hill.
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(3400, 32, 16),
+      new THREE.MeshBasicMaterial({
+        map: skyGradientTexture(),
+        side: THREE.BackSide,
+        fog: false,
+        depthWrite: false,
+      }),
+    );
+    this.scene.add(dome);
+    this.skyDome = dome;
     this.camera = new THREE.PerspectiveCamera(
       50,
       mount.clientWidth / Math.max(1, mount.clientHeight),
@@ -82,6 +123,10 @@ export class GameScene {
     this.sun.position.set(-200, 260, 220);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
+    // Self-shadowing on the shallow landing slope produces checkerboard acne
+    // along the mesh diagonals (the "quilting" look) without these biases.
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.6;
     this.scene.add(this.sun, this.sun.target);
 
     this.scene.add(this.jumper.group, this.overlay.group);
@@ -104,6 +149,29 @@ export class GameScene {
     this.sun.shadow.mapSize.set(tier === 'high' ? 2048 : 1024, tier === 'high' ? 2048 : 1024);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
+    this.rebuildEnvironment(); // density follows the tier; layout does not
+  }
+
+  /** World dressing for the current hill + tier; layout is seeded per hill. */
+  private rebuildEnvironment(): void {
+    if (this.envGroup) {
+      this.scene.remove(this.envGroup);
+      disposeGroup(this.envGroup);
+      this.envGroup = null;
+      this.envPlan = null;
+    }
+    if (!this.built) return;
+    this.envPlan = planEnvironment(this.built, this.quality);
+    this.envGroup = buildEnvironmentGroup(this.envPlan);
+    this.scene.add(this.envGroup);
+  }
+
+  /** Instanced dressing counts (E2E probe: the identity pass is live). */
+  envStats(): { trees: number; crowd: number } {
+    return {
+      trees: this.envPlan?.trees.length ?? 0,
+      crowd: this.envPlan?.crowd.length ?? 0,
+    };
   }
 
   get qualityTier(): QualityTier {
@@ -123,6 +191,7 @@ export class GameScene {
     this.built = built;
     this.setTargetMarker(null); // old hill's ghost must not float over new terrain
     this.clearCorridorRibbon();
+    this.rebuildEnvironment();
     if (this.gateLeadM !== null) this.setTakeoffGate(this.gateLeadM); // rebuilt hill, same gate
     this.hillGroup = buildHillGroup(built);
     this.scene.add(this.hillGroup);
@@ -146,6 +215,7 @@ export class GameScene {
     this.sun.target.position.set(cx, cy, 0);
     this.sun.target.updateMatrixWorld();
     (this.scene.fog as THREE.Fog).far = Math.max(1600, half * 6);
+    if (this.skyDome) this.skyDome.position.set(cx, cy, 0); // keep the dome around the action
 
     // Opening shot: the established static overview, then the engine's rig
     // takes over from the first update tick.
