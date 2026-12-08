@@ -3,6 +3,7 @@ import {
   createSimulation,
   PROFILES,
   tuningLabels,
+  type AssistLevel,
   type LandingOutcome,
   type PhaseId,
   type PlayerCommand,
@@ -32,6 +33,7 @@ import {
 } from './flight-control.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
 import {
+  buildMeet,
   compPlayerRank,
   compStandings,
   jumpRound,
@@ -39,6 +41,7 @@ import {
   newMeetState,
   type MeetState,
 } from './meet.ts';
+import { DEFAULT_DIFFICULTY, isDifficultyTier, type DifficultyTier } from './difficulty.ts';
 import { InputController } from './input.ts';
 import { drillById, evaluateDrill, kBandM, type DrillId, type DrillVerdict } from './drills.ts';
 import {
@@ -127,6 +130,10 @@ export interface HudSnapshot {
   cameraLabel: string;
   overlayOn: boolean;
   quality: QualityTier;
+  /** Difficulty axis (M20): rival field strength for meet/competition modes. */
+  difficulty: DifficultyTier;
+  /** Player assist level (M20); anything but 'off' tags records (ADR-0007). */
+  assist: AssistLevel;
 }
 
 export interface E2eProbe {
@@ -150,6 +157,9 @@ export interface E2eProbe {
   /** Instanced world dressing counts (M19 identity pass). */
   envTrees: number;
   envCrowd: number;
+  /** Difficulty axes (M20), for live E2E assertion. */
+  difficulty: DifficultyTier;
+  assist: AssistLevel;
 }
 
 interface LandingEvent {
@@ -237,6 +247,9 @@ export class GameEngine {
   private cameraMode: CameraMode = 'side';
   // Mouse flight control (M17): pointer state, velocity estimate, guide flag.
   private flightControl: FlightControlMode = 'keyboard';
+  // Difficulty axes (M20): rival field strength + player assist level.
+  private difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
+  private assist: AssistLevel = 'off';
   private pointerNy = 0.5;
   private pointerPrevY: number | null = null;
   private readonly pointerVel = new PointerVelocityEstimator();
@@ -266,6 +279,8 @@ export class GameEngine {
     this.input.attach();
     window.addEventListener('pointermove', this.onPointerMove);
     this.flightControl = this.readFlightControl();
+    this.difficulty = this.readDifficulty();
+    this.assist = this.readAssist();
     this.sim = this.createSim();
     this.joinInrun();
     this.audio.reset();
@@ -312,6 +327,23 @@ export class GameEngine {
         setFlightControl: (mode: string) => {
           if (isFlightControlMode(mode)) this.setFlightControl(mode);
         },
+        setDifficulty: (tier: string) => {
+          if (isDifficultyTier(tier)) this.setDifficulty(tier);
+        },
+        setAssist: (level: string) => {
+          if (level === 'off' || level === 'standard' || level === 'beginner')
+            this.setAssist(level);
+        },
+        // Deterministic rival field for E2E ladder assertions: the live hill
+        // and jumpIndex, one named tier at a time (≈5 ms).
+        field: (tier: string) =>
+          isDifficultyTier(tier)
+            ? buildMeet(this.hillDef(), this.profileId, this.jumpIndex, tier).map((r) => ({
+                name: r.name,
+                distanceM: r.distanceM,
+                points: r.points,
+              }))
+            : [],
       };
     }
   }
@@ -441,12 +473,18 @@ export class GameEngine {
       if (!roundDone && !jumped) return; // retry the current round, rivals stand
       if (roundDone && jumped && cur.roundIdx + 1 < rounds) {
         cur.roundIdx += 1;
-        cur.fields[cur.roundIdx] = jumpRound(hill, this.profileId, this.jumpIndex, cur.roundIdx);
+        cur.fields[cur.roundIdx] = jumpRound(
+          hill,
+          this.profileId,
+          this.jumpIndex,
+          cur.roundIdx,
+          this.difficulty,
+        );
         return;
       }
     }
     this.comp = newMeetState(rounds);
-    this.comp.fields[0] = jumpRound(hill, this.profileId, this.jumpIndex, 0);
+    this.comp.fields[0] = jumpRound(hill, this.profileId, this.jumpIndex, 0, this.difficulty);
   }
 
   /** What pressing R does right now. */
@@ -502,6 +540,57 @@ export class GameEngine {
       this.pointerVel.addMove(this.pointerPrevY - e.clientY, e.timeStamp);
     this.pointerPrevY = e.clientY;
   };
+
+  /**
+   * Difficulty axis 1 (M20): rival field strength. The rivals ARE the axis,
+   * so switching regenerates the field — an in-progress competition restarts
+   * rather than mixing rounds decided against different opponents.
+   */
+  private readDifficulty(): DifficultyTier {
+    try {
+      const v = localStorage.getItem('esj-difficulty');
+      if (isDifficultyTier(v)) return v;
+    } catch {
+      /* ignore */
+    }
+    return DEFAULT_DIFFICULTY;
+  }
+
+  setDifficulty(tier: DifficultyTier): void {
+    this.difficulty = tier;
+    try {
+      localStorage.setItem('esj-difficulty', tier);
+    } catch {
+      /* not critical */
+    }
+    this.comp = null;
+    this.restart();
+  }
+
+  /**
+   * Difficulty axis 2 (M20): player assist — the sim's own disturbance/damping
+   * help (sim assistFactors), never hidden physics. The new sim takes it at
+   * creation, so switching restarts the run; records stay honest by tagging.
+   */
+  private readAssist(): AssistLevel {
+    try {
+      const v = localStorage.getItem('esj-assist');
+      if (v === 'off' || v === 'standard' || v === 'beginner') return v;
+    } catch {
+      /* ignore */
+    }
+    return 'off';
+  }
+
+  setAssist(level: AssistLevel): void {
+    this.assist = level;
+    try {
+      localStorage.setItem('esj-assist', level);
+    } catch {
+      /* not critical */
+    }
+    this.restart();
+  }
 
   cycleCamera(): void {
     const i = CAMERA_MODES.indexOf(this.cameraMode);
@@ -574,6 +663,7 @@ export class GameEngine {
       profileId: this.profileId,
       windSeed: 1000 + this.jumpIndex,
       tickRateHz: TICK_HZ,
+      assist: this.assist,
     });
   }
 
@@ -703,6 +793,7 @@ export class GameEngine {
       points: this.score.totalPoints,
       outcome: e.outcome,
       tsMs: Date.now(),
+      assist: this.assist,
     };
     this.newRecord = isRecord(this.records.load(), entry);
     this.records.add(entry);
@@ -819,7 +910,11 @@ export class GameEngine {
       kM: def.kM,
       hsM: def.hsM,
       profileId: this.profileId,
-      labels: tuningLabels(this.profile(), def.physics ?? {}),
+      labels: [
+        ...tuningLabels(this.profile(), def.physics ?? {}),
+        // M20 honesty (ADR-0007): assisted jumps are tagged, never ranked.
+        ...(this.assist !== 'off' ? [`assist ${this.assist} — not PB-eligible`] : []),
+      ],
       phase: s.phase,
       speedKmh: s.phase === 'stopped' ? 0 : s.speed * 3.6,
       distanceM: s.distanceM,
@@ -881,6 +976,8 @@ export class GameEngine {
       cameraLabel: CAMERA_LABELS[this.cameraMode],
       overlayOn: this.overlayOn,
       quality: this.scene.qualityTier,
+      difficulty: this.difficulty,
+      assist: this.assist,
     };
   }
 
@@ -911,6 +1008,8 @@ export class GameEngine {
       fps: this.fps,
       envTrees: this.scene.envStats().trees,
       envCrowd: this.scene.envStats().crowd,
+      difficulty: this.difficulty,
+      assist: this.assist,
     };
   }
 

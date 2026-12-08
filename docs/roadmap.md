@@ -232,7 +232,21 @@ pushed a twisted interior quad per section (left-skirt-bottom → right-skirt-to
 diamond "quilt" visible on the snow since M5 — plus self-shadow acne on the shallow slope;
 both removed (live browser verified on Willingen/proto). Sim untouched → all calibration
 gates valid unchanged. 127 unit tests, E2E extended with live dressing assertions.
-Remaining Phase 2 scope: difficulty-axes UI, stats/records
+**M20 (2026-12-08):** ✅ Difficulty axes UI — the two adjustment surfaces ADR-0007 always
+promised became real choices. **Field strength** (`difficulty.ts`, pure + 6 tests): club /
+continental Cup / world-cup / legend scale the bot σ ladder (timing/α multipliers,
+superhuman floors, telemark-skip cap); `world-cup` is the identity, so the default build
+is bit-identical to the calibrated one. The rivals ARE the axis — switching regenerates
+the live field instead of mixing rounds decided against different opponents. **Assists**:
+the sim's own `AssistLevel` (milder gusts + extra damping, never hidden physics) is now
+wired into the live sim from the HUD, default `off` → gates valid by construction.
+ADR-0007 honesty: records are assist-tagged — assisted jumps stay as tagged history but
+never compete on the PB board (legacy untagged entries count clean). Ladder verified
+through the production path end-to-end: mean field points rise strictly club → legend at
+identical seeds (headless over 60 draws; live E2E over three drawn rounds, worst margin
++13.4 pts across every 3-round window). Caught an M18 leftover: the telemark cue still
+said "press L". 135 unit tests, E2E 11 tests incl. live axis assertions.
+Remaining Phase 2 scope: stats/records
 screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
 currently [~]).
 

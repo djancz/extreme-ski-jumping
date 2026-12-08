@@ -28,6 +28,8 @@ interface Probe {
   fps: number;
   envTrees: number;
   envCrowd: number;
+  difficulty: string;
+  assist: string;
 }
 
 interface Stream {
@@ -43,6 +45,10 @@ type EsjWindow = {
     restart(): void;
     telemetryStream(): Stream;
     queueTakeoffAt(ticksAhead: number): void;
+    /** M20 difficulty axes: live setters + deterministic field builder. */
+    setDifficulty(tier: string): void;
+    setAssist(level: string): void;
+    field(tier: string): { name: string; distanceM: number; points: number }[];
     scene: GameSceneRef;
   };
 };
@@ -338,6 +344,52 @@ test.describe('playable prototype — full jump loop', () => {
     await page.keyboard.press('r');
     await waitForRun(page);
     await expect(meet).toContainText('Round 1/2');
+  });
+
+  test('difficulty axes: rival ladder and assist honesty are live (M20)', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/');
+    await waitForRun(page);
+    await page.getByTestId('hud-mode-select').selectOption('meet');
+    await waitForRun(page);
+
+    // The field axis is selectable where rivals live, with the full ladder.
+    const fieldSel = page.getByTestId('hud-difficulty-select');
+    await expect(fieldSel).toBeVisible();
+    await expect(fieldSel.locator('option')).toHaveCount(4);
+
+    // The ladder is not decoration: same hill and seeds, averaged over three
+    // freshly drawn rounds — the Legend field outscores the Club field
+    // through the production buildMeet path.
+    const mean = (tier: string): Promise<number> =>
+      page.evaluate((t) => {
+        const f = (window as unknown as EsjWindow).__esj?.field(t) ?? [];
+        return f.reduce((a, r) => a + r.points, 0) / Math.max(1, f.length);
+      }, tier);
+    let club = 0;
+    let legend = 0;
+    for (let round = 0; round < 3; round++) {
+      await page.evaluate(() => (window as unknown as EsjWindow).__esj?.restart());
+      club += await mean('club');
+      legend += await mean('legend');
+    }
+    expect(legend).toBeGreaterThan(club);
+
+    // Switching regenerates the live field against the new tier.
+    const meet = page.getByTestId('hud-meet');
+    await fieldSel.selectOption('club');
+    expect((await probe(page))?.difficulty).toBe('club');
+    await expect(meet).toBeVisible();
+
+    // The assist axis drives the real sim and labels itself honestly (ADR-0007).
+    const info = page.getByTestId('hud-info');
+    await page.getByTestId('hud-assist-select').selectOption('beginner');
+    expect((await probe(page))?.assist).toBe('beginner');
+    await expect(info).toContainText('assist beginner');
+    await page.getByTestId('hud-assist-select').selectOption('off');
+    expect((await probe(page))?.assist).toBe('off');
+    await expect(info).not.toContainText('assist beginner');
+    await page.screenshot({ path: '/tmp/esj/m5-shots/26-m20-axes.png' });
   });
 
   test('real World Cup hill is playable: switch to Willingen HS147 and fly', async ({ page }) => {

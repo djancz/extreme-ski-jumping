@@ -1,3 +1,5 @@
+import type { AssistLevel } from '@esj/sim';
+
 export interface JumpRecordEntry {
   hillId: string;
   profileId: string;
@@ -6,10 +8,21 @@ export interface JumpRecordEntry {
   outcome: string;
   /** Wall-clock ms when recorded — UI/persistence layer only, never sim state. */
   tsMs: number;
+  /**
+   * Assist level the jump was made with (M20). ADR-0007 honesty: only clean
+   * ('off' — legacy entries without the field count as clean) jumps compete
+   * on the records board; assisted entries stay as tagged history.
+   */
+  assist?: AssistLevel;
 }
 
 const KEY = 'esj.records.v1';
 const CAP = 500;
+
+/** A record competes only if it needed no assist (legacy entries: clean). */
+export function isCleanRecord(e: JumpRecordEntry): boolean {
+  return (e.assist ?? 'off') === 'off';
+}
 
 export interface RecordStore {
   load(): JumpRecordEntry[];
@@ -41,7 +54,7 @@ export function createRecordStore(): RecordStore {
   };
 }
 
-/** Best entry for a hill+profile pair (points decide; distance breaks ties). */
+/** Best *clean* entry for a hill+profile pair (points decide; distance breaks ties). */
 export function bestFor(
   entries: JumpRecordEntry[],
   hillId: string,
@@ -50,6 +63,7 @@ export function bestFor(
   let best: JumpRecordEntry | null = null;
   for (const e of entries) {
     if (e.hillId !== hillId || e.profileId !== profileId) continue;
+    if (!isCleanRecord(e)) continue;
     if (
       !best ||
       e.points > best.points ||
@@ -62,6 +76,7 @@ export function bestFor(
 }
 
 export function isRecord(entries: JumpRecordEntry[], candidate: JumpRecordEntry): boolean {
+  if (!isCleanRecord(candidate)) return false; // assisted jumps are tagged, never ranked
   const best = bestFor(entries, candidate.hillId, candidate.profileId);
   return (
     best === null ||

@@ -121,6 +121,10 @@ takeoff, milder gusts), `extreme` (fictional-hill physics with optional labeled 
    keeping with the "minigame-free progression" principle; no records/points in training.
 2. **Competition vs. AI** (Phase 2): bots run the same sim with policy-driven inputs
    (never random distances); difficulty controls skill/consistency/risk.
+   Implemented (M9–M10, M20): the difficulty axes are real UI choices — a **Field**
+   selector (club → legend) scales the measured bot σ ladder, world-cup being the
+   identity default; an **Assist** selector drives the sim's own disturbance/damping
+   help, honestly labeled and excluded from the PB board (ADR-0007).
 3. **Replays** (Phase 3), **Extreme Mode** and **Sandbox** (Phase 3): Extreme = curated
    fictional-hill challenges; Sandbox = free parameter playground, records quarantined.
 4. **Multiplayer** (Phase 4): rooms/lobbies, authoritative server re-sim, spectating,

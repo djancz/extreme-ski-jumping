@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import type { ProfileId } from '@esj/sim';
+import type { AssistLevel, ProfileId } from '@esj/sim';
 import { DRILLS, type DrillId } from '../game/drills.ts';
 import type { GameEngine, HudCue, HudSnapshot } from '../game/engine.ts';
 import type { FlightControlMode } from '../game/flight-control.ts';
+import { DIFFICULTY_LABELS, DIFFICULTY_TIERS, type DifficultyTier } from '../game/difficulty.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
 
@@ -11,7 +12,7 @@ const CUE_TEXT: Record<HudCue, string> = {
   crouch: 'Charge building — release SPACE just before the edge',
   release: 'RELEASE NOW',
   flight: 'Steady the skis: ↑ ↓ · V opens the style',
-  telemark: 'TELEMARK — press L',
+  telemark: 'TELEMARK — press B',
   outrun: 'Outrun — ride it out',
   crash: 'Crashed — R to jump again',
   finished: 'R to jump again',
@@ -163,6 +164,22 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="comp">2-Round Competition</option>
           </select>
         </label>
+        {s.meeting && (
+          <label>
+            Field
+            <select
+              data-testid="hud-difficulty-select"
+              value={s.difficulty}
+              onChange={(e) => engine.setDifficulty(e.target.value as DifficultyTier)}
+            >
+              {DIFFICULTY_TIERS.map((t) => (
+                <option key={t} value={t}>
+                  {DIFFICULTY_LABELS[t]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           Fly
           <select
@@ -173,6 +190,18 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="keyboard">Keys (↑↓)</option>
             <option value="follow">Mouse: follow</option>
             <option value="drag">Mouse: drag</option>
+          </select>
+        </label>
+        <label>
+          Assist
+          <select
+            data-testid="hud-assist-select"
+            value={s.assist}
+            onChange={(e) => engine.setAssist(e.target.value as AssistLevel)}
+          >
+            <option value="off">None</option>
+            <option value="standard">Standard</option>
+            <option value="beginner">Beginner</option>
           </select>
         </label>
         {s.training && (

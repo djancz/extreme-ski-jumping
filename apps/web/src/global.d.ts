@@ -16,6 +16,12 @@ export interface EsjDebug {
   queueTakeoffAt(targetTrackS: number): void;
   /** M17: switch flight steering ('keyboard' | 'follow' | 'drag'). */
   setFlightControl(mode: string): void;
+  /** M20: rival field tier ('club' | 'continental' | 'world-cup' | 'legend'). */
+  setDifficulty(tier: string): void;
+  /** M20: player assist level ('off' | 'standard' | 'beginner'). */
+  setAssist(level: string): void;
+  /** M20: deterministic rival field for the live hill + jumpIndex at a tier. */
+  field(tier: string): { name: string; distanceM: number; points: number }[];
 }
 
 declare global {

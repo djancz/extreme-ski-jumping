@@ -1,6 +1,7 @@
 import { runJumpOnHill, type JumpResult } from '@esj/headless';
 import type { HillDefinition } from '@esj/hills';
 import { computeJumpScore, type JumpScore, type ScoredOutcome } from '@esj/scoring';
+import { scaleBots, type DifficultyTier } from './difficulty.ts';
 
 /**
  * Bot competition (Phase 2 M9): opponents jump the same hill under the same
@@ -94,13 +95,17 @@ export function scoreJumpResult(hill: HillDefinition, r: JumpResult, judgeSeed: 
   );
 }
 
-/** All bots jump this hill/profile with per-jump-seeded winds. ~1 ms per bot. */
+/** All bots jump this hill/profile with per-jump-seeded winds. ~1 ms per bot.
+ *  The difficulty tier scales the σ ladder (difficulty.ts) — seeds and wind
+ *  are untouched, so a weaker field fails in exactly the measured ways. */
 export function buildMeet(
   hill: HillDefinition,
   profileId: 'realistic' | 'arcade' | 'extreme',
   jumpIndex: number,
+  difficulty: DifficultyTier,
 ): MeetResult[] {
-  return BOTS.map((b, i) => {
+  const roster = scaleBots(difficulty, BOTS);
+  return roster.map((b, i) => {
     const k = jumpIndex * 7 + i;
     const r = runJumpOnHill(hill, {
       hillId: hill.id,
@@ -190,8 +195,9 @@ export function jumpRound(
   profileId: 'realistic' | 'arcade' | 'extreme',
   jumpIndex: number,
   roundIdx: number,
+  difficulty: DifficultyTier,
 ): MeetResult[] {
-  return buildMeet(hill, profileId, jumpIndex + roundIdx * 991);
+  return buildMeet(hill, profileId, jumpIndex + roundIdx * 991, difficulty);
 }
 
 /** All competitors with per-round results (null = round not jumped yet). */

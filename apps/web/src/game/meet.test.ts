@@ -4,8 +4,8 @@ import { BOTS, buildMeet, compPlayerRank, compStandings, playerRank } from './me
 
 describe('bot meet', () => {
   it('five fictional competitors, deterministic for the same jump index', () => {
-    const a = buildMeet(proto100, 'realistic', 3);
-    const b = buildMeet(proto100, 'realistic', 3);
+    const a = buildMeet(proto100, 'realistic', 3, 'world-cup');
+    const b = buildMeet(proto100, 'realistic', 3, 'world-cup');
     expect(a.length).toBe(BOTS.length);
     expect(a.map((r) => r.name)).toEqual(b.map((r) => r.name));
     expect(a.map((r) => r.points)).toEqual(b.map((r) => r.points));
@@ -13,13 +13,13 @@ describe('bot meet', () => {
   });
 
   it('another jump index gives another round (fresh winds)', () => {
-    const a = buildMeet(proto100, 'realistic', 3);
-    const b = buildMeet(proto100, 'realistic', 4);
+    const a = buildMeet(proto100, 'realistic', 3, 'world-cup');
+    const b = buildMeet(proto100, 'realistic', 4, 'world-cup');
     expect(a.map((r) => r.points)).not.toEqual(b.map((r) => r.points));
   });
 
   it('bot scores are plausible competition numbers', () => {
-    for (const r of buildMeet(proto100, 'realistic', 1)) {
+    for (const r of buildMeet(proto100, 'realistic', 1, 'world-cup')) {
       expect(r.distanceM).toBeGreaterThan(40);
       expect(r.points).toBeGreaterThan(0);
       expect(r.points).toBeLessThan(400);
@@ -31,12 +31,35 @@ describe('bot meet', () => {
     let eliteWins = 0;
     const n = 12;
     for (let j = 0; j < n; j++) {
-      const meet = buildMeet(proto100, 'realistic', j);
+      const meet = buildMeet(proto100, 'realistic', j, 'world-cup');
       const elite = meet.find((r) => r.name === 'E. Solheim')!;
       const rookie = meet.find((r) => r.name === 'J. Duval')!;
       if (elite.points > rookie.points) eliteWins++;
     }
     expect(eliteWins).toBeGreaterThanOrEqual(n - 2);
+  });
+
+  it('the difficulty axis is real: mean field points rise club → legend', () => {
+    // Same hills, same seeds per jumpIndex — only the σ ladder is scaled.
+    // Averaged over 12 rounds; deterministic, so these are exact numbers.
+    const meanPoints = (tier: 'club' | 'continental' | 'world-cup' | 'legend'): number => {
+      let sum = 0;
+      let n = 0;
+      for (let j = 0; j < 12; j++) {
+        for (const r of buildMeet(proto100, 'realistic', j, tier)) {
+          sum += r.points;
+          n++;
+        }
+      }
+      return sum / n;
+    };
+    const club = meanPoints('club');
+    const cont = meanPoints('continental');
+    const wc = meanPoints('world-cup');
+    const legend = meanPoints('legend');
+    expect(club).toBeLessThan(cont);
+    expect(cont).toBeLessThan(wc);
+    expect(wc).toBeLessThan(legend);
   });
 
   it('player rank counts strictly better bots', () => {
