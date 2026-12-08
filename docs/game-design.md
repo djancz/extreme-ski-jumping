@@ -60,18 +60,21 @@ across an abyss. The tension is always the same: _master the flight, survive the
 | Inrun crouch (charge takeoff) | `Space` hold to charge, release near the gate |
 | Torso pitch (keyboard scheme) | `↑`/`↓` or `W`/`S` (bang-bang)                |
 | V-style opening               | `V` hold                                      |
-| Telemark stance               | `L` / `Enter`                                 |
+| Telemark stance               | `B` (`L` / `Enter` alias)                     |
 | Restart                       | `R` (anytime)                                 |
 | Camera cycle / set            | `C`, `1`–`6`                                  |
 | Debug overlay                 | `O`                                           |
 | Sound on/off                  | `M`                                           |
 
 Flight steering is selectable (`Fly` in the HUD, persisted): keyboard keys, **Mouse:
-follow** (pointer height = ski-attitude target; the jumper tracks it proportionally),
-or **Mouse: drag** (vertical pointer velocity = pitch rate). The mouse modes exist
-because keyboard bang-bang has no finesse channel for the rising style corridor
-(ADR-0012) — with the mouse the task reads as steering the skis inside the in-world
-ribbon, not matching a gauge needle.
+follow**, or **Mouse: drag** (vertical pointer velocity = pitch rate). In follow mode
+(M18, ADR-0013) the pointer **aims relative to the corridor ribbon**: screen centre
+means "ride the racing line", offset from centre is offset from it in degrees, and a
+delay-aware follow loop flies the ski there — the task is aiming at something you can
+see, not matching an instrument. The mouse modes exist because keyboard bang-bang has
+no finesse channel for the rising style corridor (ADR-0012). Mouse modes also move the
+camera behind the jumper so the response is visible; rhythm keys cluster under one
+hand (`Space`/`V`/`B`) so the steering hand never leaves the mouse.
 
 Design intent: at most ~4 simultaneous interaction axes so the game is playable
 one-handed, while mastery comes from _when_ and _how_ precisely, not from APM.
@@ -147,8 +150,9 @@ aero-efficiency loss moments — "why did this jump work?" is a first-class UI f
   electric blue; condensed display type for distances (big numbers), generous whitespace,
   minimal chrome during flight.
 - HUD during flight: speed, estimated distance, wind arrow; steering feedback is the
-  **in-world corridor ribbon** (translucent band + racing line, M17) plus the α gauge
-  (needle, rising band, stall-edge marker, wobble column) in keyboard/overlay mode;
+  **in-world corridor ribbon** (translucent band + racing line, M17; it breathes
+  brighter while the attitude rides in-band, M18) plus the α gauge (needle, rising
+  band, stall-edge marker, wobble column) in keyboard/overlay mode;
   fade-out for immersion on higher difficulties.
 - Menus: main → mode → hill picker (the hill list is the progression ladder, visualized
   as an elevation of hill sizes).

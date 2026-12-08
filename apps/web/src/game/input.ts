@@ -37,6 +37,7 @@ const GAME_CODES = new Set([
   'KeyW',
   'KeyS',
   'KeyV',
+  'KeyB',
   'KeyL',
   'Enter',
   'KeyR',
@@ -100,6 +101,7 @@ export class InputController {
       case 'KeyV':
         this.held.vOpen = true;
         break;
+      case 'KeyB': // M18: primary telemark key — adjacent to Space/V cluster
       case 'KeyL':
       case 'Enter':
         this.queued.telemark = true;

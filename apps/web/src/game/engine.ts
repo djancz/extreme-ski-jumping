@@ -23,9 +23,9 @@ import { GameAudio } from './audio.ts';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, corridorPaths, predictLandingM, type Attribution } from './analysis.ts';
 import {
-  alphaFromPointer,
+  alphaAimFromPointer,
   dragPitchCmd,
-  followPitchCmd,
+  FollowLoop,
   isFlightControlMode,
   PointerVelocityEstimator,
   type FlightControlMode,
@@ -237,6 +237,7 @@ export class GameEngine {
   private pointerNy = 0.5;
   private pointerPrevY: number | null = null;
   private readonly pointerVel = new PointerVelocityEstimator();
+  private readonly followLoop = new FollowLoop();
   private ribbonShown = false;
 
   constructor(mount: HTMLElement, hillId = 'proto-100') {
@@ -480,6 +481,10 @@ export class GameEngine {
     this.flightControl = mode;
     this.pointerVel.reset();
     this.pointerPrevY = null;
+    this.followLoop.reset();
+    // M18: steering on the pointer pairs with the chase camera — attitude
+    // response is visible from behind, the side view reads as nothing moving.
+    if (mode !== 'keyboard' && this.cameraMode === 'side') this.cameraMode = 'chase';
     try {
       localStorage.setItem('esj-flight-control', mode);
     } catch {
@@ -592,9 +597,13 @@ export class GameEngine {
       relevant = true;
     } else if (this.curr.phase === 'flight') {
       if (this.flightControl === 'follow') {
-        cmd.pitch = followPitchCmd(
-          alphaFromPointer(this.pointerNy),
+        // M18 aim model: pointer height aims relative to the ribbon the
+        // player sees; the loop flies the ski attitude to that aim.
+        this.followLoop.setPitchRate(this.profile().stability.pitchRateDegS);
+        cmd.pitch = this.followLoop.update(
+          alphaAimFromPointer(this.pointerNy, this.curr.styleBandDeg),
           (this.curr.alphaRad * 180) / Math.PI,
+          SIM_DT,
         );
       } else if (this.flightControl === 'drag') {
         cmd.pitch = dragPitchCmd(this.pointerVel.velocityUpPxS);
@@ -613,6 +622,7 @@ export class GameEngine {
     for (const e of events) {
       if (e.kind === 'takeoff') {
         this.takeoffT = e.timeS;
+        this.followLoop.reset();
         const errMs = Math.round(e.timingErrorS * 1000);
         this.takeoff = {
           qualityPct: Math.round(e.quality * 100),
@@ -942,6 +952,13 @@ export class GameEngine {
     }
 
     const view = interpSimState(this.prev, this.curr, this.acc / SIM_DT);
+    // In-band ribbon pulse (M18): readable in the world, not on a gauge.
+    this.scene.setRibbonActive(
+      this.curr.phase === 'flight' &&
+        this.ribbonShown &&
+        Math.abs((this.curr.alphaRad * 180) / Math.PI - this.curr.styleBandDeg) <=
+          this.profile().stability.comfortHalfWidthDeg,
+    );
     this.scene.update(view, dt, this.cameraMode, this.overlayOn, wind);
     this.audio.frame({
       phase: view.phase,

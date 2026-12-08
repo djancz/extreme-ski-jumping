@@ -38,6 +38,9 @@ export class GameScene {
   private windsock: Windsock | null = null;
   private targetMarker: THREE.LineSegments | null = null;
   private ribbon: THREE.Group | null = null;
+  private ribbonFillMat: THREE.MeshBasicMaterial | null = null;
+  private ribbonCenterMat: THREE.LineBasicMaterial | null = null;
+  private ribbonActive = false;
   private gate: THREE.Group | null = null;
   private gateS: number | null = null;
   private gateLeadM: number | null = null;
@@ -182,7 +185,11 @@ export class GameScene {
     if (center.points.length < 2) return;
     const group = new THREE.Group();
     const v = (p: { x: number; y: number }) => new THREE.Vector3(p.x, p.y, 0);
-    const line = (pts: { x: number; y: number }[], color: number, opacity: number) => {
+    const line = (
+      pts: { x: number; y: number }[],
+      color: number,
+      opacity: number,
+    ): THREE.LineBasicMaterial => {
       const geo = new THREE.BufferGeometry().setFromPoints(pts.map(v));
       const mat = new THREE.LineBasicMaterial({
         color,
@@ -191,10 +198,11 @@ export class GameScene {
         depthWrite: false,
       });
       group.add(new THREE.Line(geo, mat));
+      return mat;
     };
     line(low.points, 0x2fae66, 0.55);
     line(high.points, 0x2fae66, 0.55);
-    line(center.points, 0x57e38f, 0.95);
+    const centerMat = line(center.points, 0x57e38f, 0.95);
     // Translucent fill between the edges (quad strip, both camera sides).
     const n = Math.min(low.points.length, high.points.length);
     const pos: number[] = [];
@@ -217,6 +225,17 @@ export class GameScene {
     group.add(new THREE.Mesh(fillGeo, fillMat));
     this.ribbon = group;
     this.scene.add(group);
+    this.ribbonFillMat = fillMat;
+    this.ribbonCenterMat = centerMat;
+  }
+
+  /**
+   * In-band feedback pulse (M18): while the jumper's attitude rides inside
+   * the corridor the ribbon breathes brighter — confirmation you can read in
+   * the world, not on a gauge.
+   */
+  setRibbonActive(active: boolean): void {
+    this.ribbonActive = active;
   }
 
   clearCorridorRibbon(): void {
@@ -224,6 +243,9 @@ export class GameScene {
     this.scene.remove(this.ribbon);
     disposeGroup(this.ribbon);
     this.ribbon = null;
+    this.ribbonFillMat = null;
+    this.ribbonCenterMat = null;
+    this.ribbonActive = false;
   }
 
   /**
@@ -340,6 +362,14 @@ export class GameScene {
     wind: WindSample,
   ): void {
     if (!this.built) return;
+    if (this.ribbon && this.ribbonFillMat && this.ribbonCenterMat) {
+      // In-band breathing pulse (M18): fast attack, gentle release.
+      const k = 1 - Math.pow(0.5, Math.max(dt, 1e-4) / 0.15);
+      this.ribbonFillMat.opacity +=
+        ((this.ribbonActive ? 0.2 : 0.1) - this.ribbonFillMat.opacity) * k;
+      this.ribbonCenterMat.opacity +=
+        ((this.ribbonActive ? 1 : 0.95) - this.ribbonCenterMat.opacity) * k;
+    }
     const poly = this.built.poly;
     const xMax = poly.xs[poly.pointCount - 1]!;
     const clampedX = THREE.MathUtils.clamp(view.x, poly.xs[0]!, xMax);

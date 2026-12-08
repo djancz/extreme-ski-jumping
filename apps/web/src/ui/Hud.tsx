@@ -410,10 +410,10 @@ function Hud({ engine }: { engine: GameEngine }) {
 
       <div className="panel panel-br dim" data-testid="hud-keys">
         {s.flightControl === 'keyboard'
-          ? 'SPACE crouch/takeoff · ↑↓ pitch · V style · L telemark · R restart · C camera · O debug · M sound'
+          ? 'SPACE crouch/takeoff · ↑↓ pitch · V style · B telemark · R restart · C camera · O debug · M sound'
           : s.flightControl === 'follow'
-            ? 'SPACE crouch/takeoff · mouse height = ski line (ride the ribbon) · V style · L telemark · R restart'
-            : 'SPACE crouch/takeoff · mouse up/down = pitch rate · V style · L telemark · R restart'}
+            ? 'SPACE crouch/takeoff · aim the ribbon with the mouse (centre = ride it) · V style · B telemark · R'
+            : 'SPACE crouch/takeoff · mouse up/down = pitch rate · V style · B telemark · R'}
         {s.muted ? ' · MUTED' : ''}
         <br />
         cameras 1–{CAMERA_MODES.length}: side · chase · cockpit · TV · fan POV · overview

@@ -202,6 +202,21 @@ translucent ribbon with a bright racing line, cleared at landing/restart/hill-sw
 untouched → all calibration gates valid unchanged. Measured: pointer-follow lands 84.7 m
 proto (even at 8 fps SwiftShader; keyboard pilot 57 m), drag 65 m; E2E 10/10 incl.
 ribbon-visible + gauge-gated assertions, 113 unit tests.
+**M18 (2026-12-08):** ✅ Control-feel overhaul (the flight felt unresponsive and the rhythm
+keys sat far apart). ADR-0013 diagnosed the real causes with a reaction-delayed
+closed-loop harness (60 Hz pilot, α seen 150 ms late): the proportional law overshot 2×
+and rode 4.5° under its own aim (pilot-induced oscillation); the pointer was an altimeter
+with invisible calibration; telemark lived on `L`, far from the mouse. Fixes, sim
+untouched: pointer now **aims relative to the ribbon** (screen centre = racing line, ±18°
+span); `FollowLoop` = delay-safe lead 0.25 s + 0.15 s α prediction + rate trim +
+pointer-rate FF + slow anti-windup integral (tuned on a 72-point sweep through the delayed
+harness); the harness is baked into the unit suite as a PIO gate (delayed pilot rides the
+corridor, lands, |lag| ≤ 2.5° mean — old law failed with crashes); telemark primary key
+`B` (one-hand `Space`/`V`/`B` cluster, `L`/`Enter` alias); mouse modes auto-switch to
+chase camera; ribbon breathes while in-band; drag re-tuned. The pitch-authority lever
+(45→55 °/s) measured unnecessary (α already moves ~55°/s at full stick) — stays unused.
+Live: aim-pilot lands 85.2 m proto; delayed-pilot corridor lag −1.1°/2.6° max (old
+−4.5°/6.3°). E2E 10/10, 117 unit tests. Visual identity now the next Phase 2 item.
 Remaining Phase 2 scope: visual identity, difficulty-axes UI, stats/records
 screens, per-hill wind-factor sheets from FIS jury PDFs (interpolations
 currently [~]).

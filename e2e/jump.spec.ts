@@ -514,8 +514,10 @@ test.describe('playable prototype — full jump loop', () => {
     await page.getByTestId('hud-quality-select').selectOption('low');
     await page.getByTestId('hud-control-select').selectOption('follow');
 
-    // Mirror of pointerForAlpha (apps/web/src/game/flight-control.ts, keep in sync):
-    const nyFor = (alpha: number) => Math.min(1, Math.max(0, (54 - alpha) / (54 - 12)));
+    const AIM_HALF_SPAN = 18; // flight-control.ts AIM_HALF_SPAN_DEG
+    // Mirror of pointerForAim (apps/web/src/game/flight-control.ts, keep in
+    // sync): pointer aims relative to the ribbon — centre = the racing line.
+    const aimNy = 0.5 - 3 / (2 * AIM_HALF_SPAN); // ride band+3
 
     await page.keyboard.press('r');
     await waitForRun(page);
@@ -549,7 +551,7 @@ test.describe('playable prototype — full jump loop', () => {
           gaugeHidden = (await page.getByTestId('hud-alpha').count()) === 0;
           await page.screenshot({ path: '/tmp/esj/m5-shots/20-ribbon-flight.png' });
         }
-        await page.mouse.move(640, nyFor(p.bandDeg + 3) * 720);
+        await page.mouse.move(640, aimNy * 720);
         if (!vHeld && (p.takeoffAgeS ?? 0) > 0.5) {
           await page.keyboard.down('v');
           vHeld = true;
