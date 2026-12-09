@@ -274,6 +274,35 @@ Sapporo K 123 upgraded to verified from 2025+2026 sheets. Live probes through th
 production scoring path: proto-100 8.0 (fallback), Oslo 9.9, Vikersund 14.4. 145 unit
 tests. **Phase 2 done.**
 
+**M23 (2026-12-09):** ✅ `@esj/replay` v1 codec implemented (ADR-0006). Format
+`esj-replay-v1` = versioned header + tick-stamped RLE command stream + full
+`SimState` snapshots every 60 ticks + the sim event log; playback reads snapshots
+and interpolates (never re-simulates), so seeking is O(log n) to the nearest
+snapshot and cross-engine float jitter cannot drift a replay. `ReplayRecorder`
+records through canonical projections only — it owns its stored copy, so the
+engine's reused command object cannot alias into the file. Everything a replay
+reproduces (snapshots, commands, interpolated values) quantizes to 1e-6: playback
+is file-content-stable rather than transcendental-stable, which is what the
+Chrome/Firefox byte-stability exit actually needs. `encodeReplay` writes a fixed
+key order and `decodeReplay` re-projects key-by-key and validates strictly
+(unsupported format, non-finite state, out-of-order or truncated snapshots,
+non-increasing runs all throw) — a hostile or foreign-versioned file is rejected,
+never silently reshaped. Recorded through `stateAtTick`/`commandAtTick`: exact at
+snapshots, interpolated inside same-phase gaps, holding the earlier state across
+a phase boundary instead of mixing phases, and holding (not extrapolating) when a
+recording starts mid-jump. Engine wiring: one recorder per jump (join-inrun
+approach included), commands captured on the `pushCommand` path, states and events
+per tick, `finish` event closes the file with distance/outcome; `telemarkQuality`
+is derived from the landing event, not stored raw on the header. Dev/E2E handle
+`__esj.exportReplay()` / `__esj.replayProbe()`. Played in-browser: 48.3 m landed
+and 53.1 m fall on proto-100 — encode → decode → re-encode byte-identical both in
+Chromium and Node-side against the same bytes, tail snapshot on `totalTicks`,
+uniform 60-tick cadence, distance matches the live probe exactly
+(`esj-replay-v1`, 32 KB / 5.6 k ticks uncompressed). Honest size note: RLE collapses
+repeating inputs but not same-phase ramps, so a continuously-steered jump costs
+~1 run per command-bearing tick; gzip beats restructuring if size ever matters.
+153 unit tests, E2E 12/12.
+
 ## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
 
 `@esj/replay` v1 codec + Replay Theater UI (timeline, slow-mo, frame-step, cameras,

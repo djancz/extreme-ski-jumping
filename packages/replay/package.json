@@ -13,5 +13,8 @@
   "dependencies": {
     "@esj/shared": "workspace:*",
     "@esj/sim": "workspace:*"
+  },
+  "devDependencies": {
+    "@esj/hills": "workspace:*"
   }
 }

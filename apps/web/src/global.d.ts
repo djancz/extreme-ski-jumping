@@ -22,6 +22,18 @@ export interface EsjDebug {
   setAssist(level: string): void;
   /** M20: deterministic rival field for the live hill + jumpIndex at a tier. */
   field(tier: string): { name: string; distanceM: number; points: number }[];
+  /** M23: canonical `esj-replay-v1` JSON of the last finished jump. */
+  exportReplay(): string | null;
+  /** M23: encode→decode→re-encode self-check of the last recorded jump. */
+  replayProbe(): {
+    bytes: number;
+    ticks: number;
+    commands: number;
+    snapshots: number;
+    distanceM: number;
+    outcome: string;
+    roundTripStable: boolean;
+  } | null;
 }
 
 declare global {

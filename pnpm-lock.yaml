@@ -221,6 +221,9 @@ importers:
       '@esj/hills':
         specifier: workspace:*
         version: link:../../packages/hills
+      '@esj/replay':
+        specifier: workspace:*
+        version: link:../../packages/replay
       '@esj/scoring':
         specifier: workspace:*
         version: link:../../packages/scoring
@@ -285,6 +288,10 @@ importers:
       '@esj/sim':
         specifier: workspace:*
         version: link:../sim
+    devDependencies:
+      '@esj/hills':
+        specifier: workspace:*
+        version: link:../hills
 
   packages/scoring:
     dependencies:

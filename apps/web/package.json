@@ -13,6 +13,7 @@
   "dependencies": {
     "@esj/headless": "workspace:*",
     "@esj/hills": "workspace:*",
+    "@esj/replay": "workspace:*",
     "@esj/scoring": "workspace:*",
     "@esj/shared": "workspace:*",
     "@esj/sim": "workspace:*",

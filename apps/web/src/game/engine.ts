@@ -20,6 +20,14 @@ import {
   type TelemetryStream,
 } from '@esj/headless';
 import { computeJumpScore, type JumpScore } from '@esj/scoring';
+import { hashString } from '@esj/shared';
+import {
+  configHashString,
+  decodeReplay,
+  encodeReplay,
+  ReplayRecorder,
+  type ReplayFile,
+} from '@esj/replay';
 import { GameAudio } from './audio.ts';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, corridorPaths, predictLandingM, type Attribution } from './analysis.ts';
@@ -56,6 +64,7 @@ import {
 const TICK_HZ = 240;
 const SIM_DT = 1 / TICK_HZ;
 const TEL_EVERY = 8; // sim ticks per telemetry frame → 30 Hz overlay contract stream
+const SNAPSHOT_EVERY_TICKS = 60; // full-state snapshots in replays (ADR-0006)
 
 export type HudCue =
   'roll-in' | 'crouch' | 'release' | 'flight' | 'telemark' | 'outrun' | 'crash' | 'finished';
@@ -216,6 +225,10 @@ export class GameEngine {
 
   private frames: TelemetryFrame[] = [];
   private trailSent = 0;
+  // Replay recording (M23): one recorder per jump; the finished ReplayFile
+  // survives restart() so the last jump stays exportable from the console.
+  private rec: ReplayRecorder | null = null;
+  private lastReplay: ReplayFile | null = null;
   private takeoffT: number | null = null;
   private takeoff: HudSnapshot['takeoff'] = null;
   private landing: LandingEvent | null = null;
@@ -290,6 +303,7 @@ export class GameEngine {
     this.difficulty = this.readDifficulty();
     this.assist = this.readAssist();
     this.sim = this.createSim();
+    this.newRecorder();
     this.joinInrun();
     this.audio.reset();
     this.curr = this.sim.getState();
@@ -326,12 +340,18 @@ export class GameEngine {
           if (s.phase !== 'inrun') return;
           const ahead = ((targetTrackS - s.trackS) / Math.max(1, s.speed)) * TICK_HZ;
           if (ahead > 0) {
+            // Note: bypasses the replay command log (dev-only path; playback
+            // reads snapshots + events, which still capture the jump fully).
             this.sim.pushCommand(s.tick + Math.max(1, Math.round(ahead)), {
               takeoff: true,
               crouch: false,
             });
           }
         },
+        // M23 replay: canonical `esj-replay-v1` JSON of the last finished
+        // jump (null until one completes), plus an encode/decode self-check.
+        exportReplay: () => (this.lastReplay ? encodeReplay(this.lastReplay) : null),
+        replayProbe: () => this.replayProbe(),
         setFlightControl: (mode: string) => {
           if (isFlightControlMode(mode)) this.setFlightControl(mode);
         },
@@ -372,6 +392,7 @@ export class GameEngine {
     const roundDone = this.score !== null;
     this.jumpIndex++;
     this.sim = this.createSim();
+    this.newRecorder();
     this.joinInrun();
     this.audio.reset();
     this.curr = this.sim.getState();
@@ -423,6 +444,7 @@ export class GameEngine {
       if (s.phase !== 'inrun') break;
       if ((edgeS - lead - s.trackS) / Math.max(s.speed, 1) <= 3.5) break;
       this.sim.step(1);
+      this.rec?.tick(this.sim.getState()); // replay includes the joined approach
       this.sim.drainEvents();
     }
   }
@@ -681,6 +703,57 @@ export class GameEngine {
     });
   }
 
+  /** Fresh replay recording for the jump about to be simulated (ADR-0006). */
+  private newRecorder(): void {
+    const windSeed = 1000 + this.jumpIndex;
+    this.rec = new ReplayRecorder(
+      {
+        hillId: this.hillId,
+        profileId: this.profileId,
+        tickRateHz: TICK_HZ,
+        snapshotEveryTicks: SNAPSHOT_EVERY_TICKS,
+        windSeed,
+        configHash: hashString(
+          configHashString({
+            hillId: this.hillId,
+            profileId: this.profileId,
+            tickRateHz: TICK_HZ,
+            windSeed,
+            assist: this.assist,
+          }),
+        ),
+      },
+      SNAPSHOT_EVERY_TICKS,
+    );
+  }
+
+  /**
+   * Dev/E2E self-check of the recorded jump: encode → decode → re-encode and
+   * report whether the bytes are stable (the format's stability contract).
+   */
+  private replayProbe(): {
+    bytes: number;
+    ticks: number;
+    commands: number;
+    snapshots: number;
+    distanceM: number;
+    outcome: string;
+    roundTripStable: boolean;
+  } | null {
+    if (!this.lastReplay) return null;
+    const json = encodeReplay(this.lastReplay);
+    const reparsed = decodeReplay(json);
+    return {
+      bytes: json.length,
+      ticks: reparsed.totalTicks,
+      commands: reparsed.commands.length,
+      snapshots: reparsed.snapshots.length,
+      distanceM: reparsed.header.distanceM ?? 0,
+      outcome: reparsed.header.outcome ?? 'unknown',
+      roundTripStable: encodeReplay(reparsed) === json,
+    };
+  }
+
   private readQuality(): QualityTier {
     try {
       const v = localStorage.getItem('esj-quality');
@@ -721,7 +794,12 @@ export class GameEngine {
       if (this.input.queued.telemark) cmd.telemark = true;
       relevant = true;
     }
-    if (relevant) this.sim.pushCommand(this.sim.tick, cmd);
+    if (relevant) {
+      // Replay capture rides the same stream: the recorder stores its own
+      // quantized projection, so reusing/mutating `cmd` afterwards is safe.
+      this.rec?.command(this.sim.tick, cmd);
+      this.sim.pushCommand(this.sim.tick, cmd);
+    }
     this.input.clearQueued();
   }
 
@@ -774,6 +852,13 @@ export class GameEngine {
         this.scene.juiceLanding(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
         this.notify();
       } else if (e.kind === 'finish') {
+        if (this.rec) {
+          this.lastReplay = this.rec.finish({
+            distanceM: e.distanceM,
+            outcome: e.outcome,
+          });
+          this.rec = null;
+        }
         this.notify();
       }
     }
@@ -1042,11 +1127,14 @@ export class GameEngine {
       this.prev = this.curr;
       this.sim.step(1);
       this.curr = this.sim.getState();
+      this.rec?.tick(this.curr);
       if (this.curr.phase === 'flight') {
         this.flightWindSum += this.sim.sampleWind().alongMs;
         this.flightWindTicks++;
       }
-      this.handleEvents(this.sim.drainEvents());
+      const evs = this.sim.drainEvents();
+      if (this.rec) for (const e of evs) this.rec.event(e);
+      this.handleEvents(evs);
       if (this.curr.tick % TEL_EVERY === 0) this.recordFrame();
       this.acc -= SIM_DT;
       steps++;
