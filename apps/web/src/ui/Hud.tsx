@@ -504,220 +504,228 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
-      {s.training && (
-        <div className="training" data-testid="hud-training">
-          <h3>Training — {s.training.label}</h3>
-          <p className="drill-instr">{s.training.instruction}</p>
-          {s.training.targetM !== null && (
-            <p className="dim">
-              Target {s.training.targetM.toFixed(0)} m · band ±{s.training.passBandM} m
-            </p>
-          )}
-          {s.phase === 'flight' && s.predDistanceM !== null && s.training.targetM !== null && (
-            <p data-testid="hud-drill-live">
-              ≈ {s.predDistanceM.toFixed(1)} m ·{' '}
-              {Math.abs(s.predDistanceM - s.training.targetM) <= (s.training.passBandM ?? 0)
-                ? 'on target'
-                : `${(s.predDistanceM - s.training.targetM > 0 ? '+' : '−') + Math.abs(s.predDistanceM - s.training.targetM).toFixed(1)} m`}
-            </p>
-          )}
-          {s.training.verdict && (
-            <p
-              className={s.training.verdict.pass ? 'drill-pass' : 'drill-fail'}
-              data-testid="hud-drill-verdict"
-            >
-              {s.training.verdict.pass ? '✓ PASS' : '✗ MISS'} · {s.training.verdict.metricText}
-              {s.training.streak > 1 ? ` · streak ${s.training.streak}` : ''}
-            </p>
-          )}
-        </div>
-      )}
+      {/* Right column: one flex-stack — the old
+          fixed-pixel anchors collided once the mp match strip grew. */}
+      <div className="panel-r">
+        {s.training && (
+          <div className="training" data-testid="hud-training">
+            <h3>Training — {s.training.label}</h3>
+            <p className="drill-instr">{s.training.instruction}</p>
+            {s.training.targetM !== null && (
+              <p className="dim">
+                Target {s.training.targetM.toFixed(0)} m · band ±{s.training.passBandM} m
+              </p>
+            )}
+            {s.phase === 'flight' && s.predDistanceM !== null && s.training.targetM !== null && (
+              <p data-testid="hud-drill-live">
+                ≈ {s.predDistanceM.toFixed(1)} m ·{' '}
+                {Math.abs(s.predDistanceM - s.training.targetM) <= (s.training.passBandM ?? 0)
+                  ? 'on target'
+                  : `${(s.predDistanceM - s.training.targetM > 0 ? '+' : '−') + Math.abs(s.predDistanceM - s.training.targetM).toFixed(1)} m`}
+              </p>
+            )}
+            {s.training.verdict && (
+              <p
+                className={s.training.verdict.pass ? 'drill-pass' : 'drill-fail'}
+                data-testid="hud-drill-verdict"
+              >
+                {s.training.verdict.pass ? '✓ PASS' : '✗ MISS'} · {s.training.verdict.metricText}
+                {s.training.streak > 1 ? ` · streak ${s.training.streak}` : ''}
+              </p>
+            )}
+          </div>
+        )}
 
-      {ch && (
-        <div className="training" data-testid="hud-challenge">
-          <h3>Extreme challenge — {s.hillName}</h3>
-          <p className="drill-instr">{ch.label}</p>
-          {ch.verdict && (
-            <p
-              className={ch.verdict.pass ? 'drill-pass' : 'drill-fail'}
-              data-testid="hud-challenge-verdict"
-            >
-              {ch.verdict.label}
-            </p>
-          )}
-          <p className="dim">Extreme jumps stay out of the record book</p>
-        </div>
-      )}
+        {ch && (
+          <div className="training" data-testid="hud-challenge">
+            <h3>Extreme challenge — {s.hillName}</h3>
+            <p className="drill-instr">{ch.label}</p>
+            {ch.verdict && (
+              <p
+                className={ch.verdict.pass ? 'drill-pass' : 'drill-fail'}
+                data-testid="hud-challenge-verdict"
+              >
+                {ch.verdict.label}
+              </p>
+            )}
+            <p className="dim">Extreme jumps stay out of the record book</p>
+          </div>
+        )}
 
-      {sb && (
-        <div className="training sandbox" data-testid="hud-sandbox">
-          <h3>Sandbox physics</h3>
-          <p className="dim">Applies on the next jump · records quarantined</p>
-          {(Object.keys(SANDBOX_LIMITS) as SandboxKey[]).map((k) => (
-            <label key={k} className="sandbox-row">
-              {k}
-              <input
-                type="range"
-                data-testid={`hud-sandbox-${k}`}
-                min={SANDBOX_LIMITS[k][0]}
-                max={SANDBOX_LIMITS[k][1]}
-                step={k === 'massKg' ? 1 : k === 'headwindMs' ? 0.5 : 0.01}
-                value={sb[k]}
-                onChange={(e) => engine.setSandbox({ [k]: Number(e.target.value) })}
-              />
-              <span>{sb[k]}</span>
-            </label>
-          ))}
-          <div className="sandbox-presets">
-            {SANDBOX_PRESETS.map((p) => (
-              <button key={p.label} type="button" onClick={() => engine.setSandbox(p.patch)}>
-                {p.label}
-              </button>
+        {sb && (
+          <div className="training sandbox" data-testid="hud-sandbox">
+            <h3>Sandbox physics</h3>
+            <p className="dim">Applies on the next jump · records quarantined</p>
+            {(Object.keys(SANDBOX_LIMITS) as SandboxKey[]).map((k) => (
+              <label key={k} className="sandbox-row">
+                {k}
+                <input
+                  type="range"
+                  data-testid={`hud-sandbox-${k}`}
+                  min={SANDBOX_LIMITS[k][0]}
+                  max={SANDBOX_LIMITS[k][1]}
+                  step={k === 'massKg' ? 1 : k === 'headwindMs' ? 0.5 : 0.01}
+                  value={sb[k]}
+                  onChange={(e) => engine.setSandbox({ [k]: Number(e.target.value) })}
+                />
+                <span>{sb[k]}</span>
+              </label>
+            ))}
+            <div className="sandbox-presets">
+              {SANDBOX_PRESETS.map((p) => (
+                <button key={p.label} type="button" onClick={() => engine.setSandbox(p.patch)}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(mpOpen || s.mp.code !== null || s.mp.error !== null) && (
+          <div className="training mp" data-testid="hud-mp">
+            <h3>Multiplayer</h3>
+            {s.mp.code === null ? (
+              <>
+                <label>
+                  Name
+                  <input
+                    type="text"
+                    data-testid="hud-mp-name"
+                    value={mpName}
+                    maxLength={24}
+                    onChange={(e) => setMpName(e.target.value)}
+                  />
+                </label>
+                <div className="mp-actions">
+                  <button
+                    type="button"
+                    data-testid="hud-mp-create"
+                    onClick={() => mpGo((name) => engine.mp.createRoom(name, mpRounds))}
+                  >
+                    Create room
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="hud-mp-join"
+                    onClick={() => mpGo((name) => engine.mp.joinRoom(mpCode, name))}
+                  >
+                    Join
+                  </button>
+                </div>
+                <label>
+                  Room code
+                  <input
+                    type="text"
+                    data-testid="hud-mp-code"
+                    value={mpCode}
+                    maxLength={5}
+                    placeholder="ABCDE"
+                    onChange={(e) => setMpCode(e.target.value.toUpperCase())}
+                  />
+                </label>
+                <label>
+                  Rounds
+                  <input
+                    type="number"
+                    data-testid="hud-mp-rounds"
+                    min={1}
+                    max={5}
+                    value={mpRounds}
+                    onChange={(e) =>
+                      setMpRounds(Math.max(1, Math.min(5, Number(e.target.value) || 3)))
+                    }
+                  />
+                </label>
+                {s.mp.error && (
+                  <p
+                    className={s.mp.error === 'connecting' ? 'dim' : 'drill-fail'}
+                    data-testid="hud-mp-error"
+                  >
+                    {MP_ERROR_TEXT[s.mp.error] ?? s.mp.error}
+                  </p>
+                )}
+                <p className="dim">Presence lobby — rounds &amp; validation come next</p>
+              </>
+            ) : (
+              <>
+                <p>
+                  Room <code data-testid="hud-mp-room">{s.mp.code}</code>
+                </p>
+                <p
+                  className="dim mp-invite"
+                  data-testid="hud-mp-invite"
+                >{`${window.location.origin}/?room=${s.mp.code}`}</p>
+                <p data-testid="hud-mp-count">
+                  {s.mp.players.length} jumping · {s.mp.spectators.length} watching
+                </p>
+                <div data-testid="hud-mp-roster">
+                  {s.mp.players.map((p) => (
+                    <p key={p.id} className={p.id === s.mp.youId ? 'me-you' : ''}>
+                      {p.name}
+                      {p.id === s.mp.youId ? ' (you)' : ''}
+                    </p>
+                  ))}
+                  {s.mp.spectators.map((p) => (
+                    <p key={p.id} className="dim">
+                      {p.name} (watching)
+                    </p>
+                  ))}
+                </div>
+                <MpMatch s={s} engine={engine} />
+                <div className="mp-actions">
+                  <button
+                    type="button"
+                    data-testid="hud-mp-leave"
+                    onClick={() => engine.mp.leave()}
+                  >
+                    Leave
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {s.meeting && s.meet.length > 0 && (
+          <div className={`meet ${s.meetRounds > 1 ? 'me-2r' : ''}`} data-testid="hud-meet">
+            <h3>
+              {s.meetFinal ? 'FINAL — competition result' : `Round ${s.meetRound}/${s.meetRounds}`}
+            </h3>
+            {s.meet.map((r, i) => (
+              <p key={r.name} className={r.isPlayer ? 'me-you' : ''}>
+                <span className="me-pos">{i + 1}</span>
+                <span className="me-name">
+                  {r.name}
+                  {r.country ? ` ${r.country}` : ''}
+                </span>
+                <span className="me-dist">{lastDist(r.dist)}</span>
+                <span className="me-pts">{rowPts(r, s.meetRounds > 1)}</span>
+              </p>
             ))}
           </div>
-        </div>
-      )}
+        )}
 
-      {(mpOpen || s.mp.code !== null || s.mp.error !== null) && (
-        <div className="training mp" data-testid="hud-mp">
-          <h3>Multiplayer</h3>
-          {s.mp.code === null ? (
-            <>
-              <label>
-                Name
-                <input
-                  type="text"
-                  data-testid="hud-mp-name"
-                  value={mpName}
-                  maxLength={24}
-                  onChange={(e) => setMpName(e.target.value)}
-                />
-              </label>
-              <div className="mp-actions">
-                <button
-                  type="button"
-                  data-testid="hud-mp-create"
-                  onClick={() => mpGo((name) => engine.mp.createRoom(name, mpRounds))}
-                >
-                  Create room
-                </button>
-                <button
-                  type="button"
-                  data-testid="hud-mp-join"
-                  onClick={() => mpGo((name) => engine.mp.joinRoom(mpCode, name))}
-                >
-                  Join
-                </button>
-              </div>
-              <label>
-                Room code
-                <input
-                  type="text"
-                  data-testid="hud-mp-code"
-                  value={mpCode}
-                  maxLength={5}
-                  placeholder="ABCDE"
-                  onChange={(e) => setMpCode(e.target.value.toUpperCase())}
-                />
-              </label>
-              <label>
-                Rounds
-                <input
-                  type="number"
-                  data-testid="hud-mp-rounds"
-                  min={1}
-                  max={5}
-                  value={mpRounds}
-                  onChange={(e) =>
-                    setMpRounds(Math.max(1, Math.min(5, Number(e.target.value) || 3)))
-                  }
-                />
-              </label>
-              {s.mp.error && (
-                <p
-                  className={s.mp.error === 'connecting' ? 'dim' : 'drill-fail'}
-                  data-testid="hud-mp-error"
-                >
-                  {MP_ERROR_TEXT[s.mp.error] ?? s.mp.error}
-                </p>
-              )}
-              <p className="dim">Presence lobby — rounds &amp; validation come next</p>
-            </>
-          ) : (
-            <>
-              <p>
-                Room <code data-testid="hud-mp-room">{s.mp.code}</code>
-              </p>
-              <p
-                className="dim mp-invite"
-                data-testid="hud-mp-invite"
-              >{`${window.location.origin}/?room=${s.mp.code}`}</p>
-              <p data-testid="hud-mp-count">
-                {s.mp.players.length} jumping · {s.mp.spectators.length} watching
-              </p>
-              <div data-testid="hud-mp-roster">
-                {s.mp.players.map((p) => (
-                  <p key={p.id} className={p.id === s.mp.youId ? 'me-you' : ''}>
-                    {p.name}
-                    {p.id === s.mp.youId ? ' (you)' : ''}
-                  </p>
-                ))}
-                {s.mp.spectators.map((p) => (
-                  <p key={p.id} className="dim">
-                    {p.name} (watching)
-                  </p>
-                ))}
-              </div>
-              <MpMatch s={s} engine={engine} />
-              <div className="mp-actions">
-                <button type="button" data-testid="hud-mp-leave" onClick={() => engine.mp.leave()}>
-                  Leave
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {s.meeting && s.meet.length > 0 && (
-        <div className={`meet ${s.meetRounds > 1 ? 'me-2r' : ''}`} data-testid="hud-meet">
-          <h3>
-            {s.meetFinal ? 'FINAL — competition result' : `Round ${s.meetRound}/${s.meetRounds}`}
-          </h3>
-          {s.meet.map((r, i) => (
-            <p key={r.name} className={r.isPlayer ? 'me-you' : ''}>
-              <span className="me-pos">{i + 1}</span>
-              <span className="me-name">
-                {r.name}
-                {r.country ? ` ${r.country}` : ''}
-              </span>
-              <span className="me-dist">{lastDist(r.dist)}</span>
-              <span className="me-pts">{rowPts(r, s.meetRounds > 1)}</span>
+        {s.phase === 'stopped' && s.attribution && (
+          <div className="attrib" data-testid="hud-attrib">
+            <h3>Where did the meters go?</h3>
+            <p className="attrib-ref">
+              Same-wind perfect pilot: <b>{s.attribution.refDistanceM.toFixed(1)} m</b>
             </p>
-          ))}
-        </div>
-      )}
-
-      {s.phase === 'stopped' && s.attribution && (
-        <div className="attrib" data-testid="hud-attrib">
-          <h3>Where did the meters go?</h3>
-          <p className="attrib-ref">
-            Same-wind perfect pilot: <b>{s.attribution.refDistanceM.toFixed(1)} m</b>
-          </p>
-          <ul>
-            {attribRows(s.attribution).map((r, i) => (
-              <li key={r.label} className={i === 0 ? 'attrib-head' : 'attrib-sub'}>
-                <span>{r.label}</span>
-                <b className={r.lost ? 'minus' : 'plus'}>{meterText(r.displayM)}</b>
-              </li>
-            ))}
-          </ul>
-          <p className="dim">
-            {s.takeoff ? `Takeoff ${s.takeoff.qualityPct}%` : ''}
-            {s.landing && s.landing.outcome === 'telemark' ? ' · telemark stuck' : ''}
-          </p>
-        </div>
-      )}
+            <ul>
+              {attribRows(s.attribution).map((r, i) => (
+                <li key={r.label} className={i === 0 ? 'attrib-head' : 'attrib-sub'}>
+                  <span>{r.label}</span>
+                  <b className={r.lost ? 'minus' : 'plus'}>{meterText(r.displayM)}</b>
+                </li>
+              ))}
+            </ul>
+            <p className="dim">
+              {s.takeoff ? `Takeoff ${s.takeoff.qualityPct}%` : ''}
+              {s.landing && s.landing.outcome === 'telemark' ? ' · telemark stuck' : ''}
+            </p>
+          </div>
+        )}
+      </div>
 
       {s.stats && (
         <div className="panel panel-stats" data-testid="hud-stats">

@@ -317,11 +317,29 @@ body {
   margin-bottom: 2px;
 }
 
-/* Bot meet standings + rank badge. */
-.meet {
+/* Right column: the panels used to carry independent
+   fixed-pixel anchors (96px / 360px / 34%) that collided once the mp match
+   strip grew. Whatever is visible now flex-stacks, right-aligned, and the
+   column scrolls instead of covering its neighbours. */
+.panel-r {
   position: absolute;
   right: 16px;
   top: 96px;
+  bottom: 132px;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.panel-r > * {
+  flex: none;
+}
+
+/* Bot meet standings + rank badge. */
+.meet {
   width: 240px;
   background: var(--esj-panel);
   border-radius: 12px;
@@ -331,9 +349,6 @@ body {
 
 /* Training drill panel: instruction, live target read, verdict. */
 .training {
-  position: absolute;
-  right: 16px;
-  top: 96px;
   width: 240px;
   background: var(--esj-panel);
   border-radius: 12px;
@@ -407,7 +422,6 @@ body {
   cursor: pointer;
 }
 .training.mp {
-  top: 360px;
   width: 260px;
 }
 .training.mp label {
@@ -560,9 +574,6 @@ b.minus {
 
 /* Post-jump causal-feedback attribution card. */
 .attrib {
-  position: absolute;
-  right: 16px;
-  top: 34%;
   width: 250px;
   background: var(--esj-panel);
   border-radius: 12px;
