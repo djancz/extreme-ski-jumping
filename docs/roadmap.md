@@ -303,7 +303,7 @@ repeating inputs but not same-phase ramps, so a continuously-steered jump costs
 ~1 run per command-bearing tick; gzip beats restructuring if size ever matters.
 153 unit tests, E2E 12/12.
 
-## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
+## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[~]` exit met (M25+M28), hardware playtest of M26/M27 pending
 
 `@esj/replay` v1 codec + Replay Theater UI (timeline, slow-mo, frame-step, cameras,
 trajectory viz, save/load files); weather & time-of-day systems (snow, fog, lighting);
@@ -402,6 +402,27 @@ jump flies 47.5 m vs 44.3 m on the same passive earth jump; the quarantined entr
 clamp/persistence/quarantine/competition-again through the production UI, slider wiring
 via real input events; a headless gate proves the gravity knobs work deterministically. 25
 E2E (22 Chromium + 3 Firefox), 177 unit tests. Remaining Phase 3: GameAudio audit.
+
+**M28 (2026-12-09):** ✅ GameAudio audit — Phase 3 closes. The audit checked `audio.ts`
+against the design (§11) and against what the newer systems sound like, and fixed four
+gaps: (1) wind _conditions_ were silent — an ambient bed now hisses during inrun/outrun
+whenever the hill's wind blows (engine already samples it per frame); (2) weather (M26)
+was inaudible — snowfall muffles the air layer's gain and band center (fresh snow
+genuinely absorbs treble), overcast dulls slightly, and clear/night are honestly neutral;
+(3) the takeoff had only a sine thump — a noise whoosh now rides it, scaled by push
+quality; (4) crowd swell/cheer ignored venue size. Honest limitation recorded: the M19
+planner builds near-equal crowd counts per quality tier (measured 1560–1800 instances
+across all hills), so the size weight (crowdSizeK, floor 0.6/cap 1) is a true ±15 % rather
+than a fabricated doubling — stand-size variety comes with crowd geometry work later. All
+maps are pure + unit-tested; the WebAudio side gained `audioState()` (context state +
+layer gains) so CI can prove the graph lives: `e2e/audio.spec.ts` records per-phase layer
+maxima through one passive jump — rumble, gate tone, flight wind and crowd swell all spin
+up from live sim state in headless Chromium — and asserts the mute path + persisted
+preference across reload. No CC0 samples were needed; everything stays synthesized
+(ADR-0008 spirit, licensing non-issue). Audio remains presentation-only: the sim never
+sees it. 27 E2E (24 Chromium + 3 Firefox), 181 unit tests. **Phase 3 exit gate met**
+(replay byte-stable cross-engine since M25, audio present + wired, both modes playable
+since M27); weather and extreme/sandbox await a hardware playtest before Phase 4 starts.
 
 ## Phase 4 — Competitive multiplayer `[ ]`
 

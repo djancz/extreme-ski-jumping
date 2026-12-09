@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ambientWindGain,
   cheerGain,
   crowdGain,
+  crowdSizeK,
   gateTone,
   landingThump,
   rumbleCutoffHz,
   rumbleGain,
   takeoffThump,
+  takeoffWhoosh,
+  weatherMuffle,
   windGain,
   windCenterHz,
 } from './audio.ts';
@@ -61,5 +65,38 @@ describe('atmosphere audio maps', () => {
     expect(cheerGain('telemark', 0.9)).toBeGreaterThan(cheerGain('landed', 0));
     expect(cheerGain('fall', 0)).toBe(0);
     expect(cheerGain('crash', 0)).toBe(0);
+  });
+
+  it('M28 ambient wind gives the conditions a voice under the ski rumble', () => {
+    expect(ambientWindGain(0)).toBe(0);
+    expect(ambientWindGain(12)).toBeGreaterThan(ambientWindGain(4));
+    expect(ambientWindGain(-12)).toBe(ambientWindGain(12)); // signed, loudness symmetric
+    // Never swamps the carving: stays under the rumble's ceiling at any wind.
+    expect(ambientWindGain(99)).toBeLessThanOrEqual(rumbleGain(99));
+  });
+
+  it('M28 snowfall muffles the air; ordinary weather stays honest-neutral', () => {
+    expect(weatherMuffle('snowfall').gainK).toBeLessThan(1);
+    expect(weatherMuffle('snowfall').centerK).toBeLessThan(1); // wet flakes eat treble
+    expect(weatherMuffle('clear')).toEqual({ gainK: 1, centerK: 1 });
+    expect(weatherMuffle('night')).toEqual({ gainK: 1, centerK: 1 });
+    expect(weatherMuffle('overcast').gainK).toBeGreaterThan(weatherMuffle('snowfall').gainK);
+  });
+
+  it('M28 crowd size scales honestly within the real planner range', () => {
+    expect(crowdSizeK(1800)).toBe(1);
+    expect(crowdSizeK(1560)).toBeGreaterThan(0.8); // rookie valley ≈ 0.87 — subtle, true
+    expect(crowdSizeK(0)).toBe(0.6); // floored: even empty decks room-tone faintly
+    expect(crowdSizeK(5000)).toBe(1); // capped: no fake stadiums
+    // Cheer carries the venue weight without ever zeroing a telemark reward.
+    expect(cheerGain('telemark', 0.8) * crowdSizeK(1560)).toBeGreaterThan(
+      cheerGain('landed', 0) * crowdSizeK(1800),
+    );
+  });
+
+  it('M28 takeoff whoosh grows with push quality', () => {
+    expect(takeoffWhoosh(1).gain).toBeGreaterThan(takeoffWhoosh(0.3).gain);
+    expect(takeoffWhoosh(1).durS).toBeGreaterThan(takeoffWhoosh(0.3).durS);
+    expect(takeoffWhoosh(0.5).centerHz).toBeGreaterThan(1000); // air, not mud
   });
 });

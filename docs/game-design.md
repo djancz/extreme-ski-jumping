@@ -217,6 +217,18 @@ Procedural WebAudio: wind noise driven by airspeed, inrun carving filtered by sp
 takeoff whoosh, landing impact + crowd reaction scaled by crowd size. CC0 samples where
 procedural is insufficient (all tracked in ATTRIBUTIONS.md).
 
+Implemented (M15, audited + extended M28): every layer is a _reading_ of sim state — ski
+rumble follows inrun speed, the flight wind bed carries speed/wobble/proximity, the gate
+cue gives the timing game a rhythm, impacts and cheers scale with quality. The audit added
+the missing condition voices: an ambient wind bed hisses on-surface when the hill's wind
+blows, snowfall muffles the air (wet flakes absorb treble — real acoustics), the takeoff
+got its designed whoosh over the thump, and crowd swell/cheer carry a venue-size weight.
+Honest limitation on record: the M19 planner builds near-equal crowd counts per graphics
+tier (measured 1560–1800 instances), so crowd-size scaling is deliberately subtle rather
+than fabricated; stand geometry scaling lands with crowd-size variety later. No samples
+were needed — the CC0 path stayed unused (licensing non-issue). `audioState()` on the dev
+handle exposes the live graph; the E2E asserts layers spin up from real sim state.
+
 ## 12. Accessibility & platforms
 
 Target desktop browsers (evergreen two versions). Remappable keys, colorblind-safe UI,

@@ -488,6 +488,8 @@ export class GameEngine {
           if (isGameMode(v)) this.setMode(v);
         },
         setSandbox: (patch: Partial<Record<SandboxKey, number>>) => this.setSandbox(patch),
+        // M28 audio audit: live graph snapshot (state + layer gains) for E2E.
+        audioState: () => this.audio.audioState(),
         // Deterministic rival field for E2E ladder assertions: the live hill
         // and jumpIndex, one named tier at a time (≈5 ms).
         field: (tier: string) =>
@@ -1154,7 +1156,12 @@ export class GameEngine {
         else this.computeScore(e);
         if (this.mode === 'extreme' && this.extremeChallenge)
           this.extremeVerdict = judgeChallenge(this.extremeChallenge, e);
-        this.audio.landingEvent(e.normalImpactMs, e.outcome, e.telemarkQuality);
+        this.audio.landingEvent(
+          e.normalImpactMs,
+          e.outcome,
+          e.telemarkQuality,
+          this.scene.envStats().crowd,
+        );
         this.scene.juiceLanding(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
         this.notify();
       } else if (e.kind === 'finish') {
@@ -1559,6 +1566,10 @@ export class GameEngine {
         view.phase === 'inrun'
           ? this.built().poly.marks.tableEdgeS - this.profile().takeoff.idealLeadM - view.trackS
           : null,
+      // M28 audio audit: conditions get voices too — wind, weather, crowd size.
+      windAlongMs: wind.alongMs,
+      weather: this.weatherId(),
+      crowd: this.scene.envStats().crowd,
     });
     if (this.frames.length > this.trailSent) {
       this.scene.extendTrail(this.frames, this.trailSent);

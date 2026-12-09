@@ -10,8 +10,10 @@
  *  • gate tone      — rising pitch across the final ~2 s, click at the gate:
  *                     the timing game finally has a rhythm affordance
  *  • flight wind    — bandpassed air: louder with speed, harsher with wobble
- *                     (danger you can hear), swelling as the hill closes in
- *  • takeoff thump  — short low sweep scaled by push quality
+ *                     (danger you can hear), swelling as the hill closes in;
+ *                     on-surface the live wind itself hisses (M28 ambient bed),
+ *                     and snowfall muffles the whole air layer (M28)
+ *  • takeoff whoosh — noise sweep + low thump scaled by push quality
  *  • landing thump  — impact loudness/pitch follow the slope-normal speed;
  *                     a stuck telemark adds a cheer swell, a fall a dull tumble
  */
@@ -83,6 +85,47 @@ export function cheerGain(outcome: string, telemarkQuality: number): number {
   return 0;
 }
 
+// ── M28 audio audit additions ───────────────────────────────────────────────
+//
+// Audit findings against the design (§11) and honest limits found in data:
+//  • Wind *conditions* were silent — only airspeed voiced the air. An ambient
+//    bed now follows the live along-track wind during inrun/outrun too.
+//  • Weather (M26) was inaudible — fresh snow physically absorbs sound, so
+//    snowfall now muffles brightness and level. Night stays acoustically
+//    neutral: quiet nights are a myth, cold air carries fine.
+//  • The takeoff had only a sine thump; the design asked for a whoosh — a
+//    noise-layer sweep now rides with it, scaled by push quality.
+//  • "Crowd scaled by crowd size": the M19 environment planner builds
+//    near-equal-size crowds per quality tier (measured: 1560–1800 instances
+//    across all hills), so honest size scaling is deliberately subtle —
+//    better a true 15 % than a fake doubling.
+
+/** Ambient wind bed on-surface: a windy hillside is never silent.
+ *  Signed wind loudness: head- and tailwind both hiss, cap keeps it under
+ *  the ski rumble so the carving stays the surface voice. */
+export function ambientWindGain(alongMs: number): number {
+  return Math.min(1, Math.abs(alongMs) / 15) * 0.07;
+}
+
+/** Weather muffle: gain and band-center multipliers. Only snowfall damps
+ *  audibly (wet flakes are an acoustic blanket); overcast just dulls a touch. */
+export function weatherMuffle(weather: string): { gainK: number; centerK: number } {
+  if (weather === 'snowfall') return { gainK: 0.72, centerK: 0.7 };
+  if (weather === 'overcast') return { gainK: 0.9, centerK: 0.92 };
+  return { gainK: 1, centerK: 1 };
+}
+
+/** Crowd-size weight relative to the planner's largest crowd (~1800).
+ *  See audit note: honest range, measured from the env plan. */
+export function crowdSizeK(crowdInstances: number): number {
+  return Math.min(1, Math.max(0.6, crowdInstances / 1800));
+}
+
+/** Takeoff whoosh (noise layer riding the thump) from push quality. */
+export function takeoffWhoosh(quality: number): { gain: number; durS: number; centerHz: number } {
+  return { gain: 0.04 + quality * 0.1, durS: 0.26 + quality * 0.18, centerHz: 1800 };
+}
+
 // ── WebAudio engine (side effects live only here) ──────────────────────────
 
 interface Layers {
@@ -105,6 +148,12 @@ export interface AudioFrame {
   wobble: number;
   /** Distance to the takeoff gate along the track (inrun only). */
   gateDistM: number | null;
+  /** Live along-track wind (m/s, + headwind) — M28 ambient bed input. */
+  windAlongMs: number;
+  /** Active weather id (M28): snowfall muffles the air. */
+  weather: string;
+  /** Planned crowd instances for the venue (M28 honest size scaling). */
+  crowd: number;
 }
 
 export class GameAudio {
@@ -156,16 +205,22 @@ export class GameAudio {
     const L = this.layers;
     const t = this.ctx.currentTime;
     const surface = f.phase === 'inrun' || f.phase === 'outrun';
+    const muffle = weatherMuffle(f.weather);
+    const sizeK = crowdSizeK(f.crowd);
     L.rumbleGainN.gain.setTargetAtTime(surface ? rumbleGain(f.speedMs) : 0, t, 0.06);
     L.rumbleLP.frequency.setTargetAtTime(rumbleCutoffHz(f.speedMs), t, 0.06);
-    L.windGainN.gain.setTargetAtTime(
-      f.phase === 'flight' ? windGain(f.speedMs, f.wobble, f.gapM, f.closing) : 0,
-      t,
-      0.08,
-    );
-    L.windBP.frequency.setTargetAtTime(windCenterHz(f.speedMs), t, 0.08);
+    // Air voice: flight carries speed+wobble+proximity; on-surface the live
+    // wind itself hisses — the hillside is never silent when it blows.
+    const air =
+      f.phase === 'flight'
+        ? windGain(f.speedMs, f.wobble, f.gapM, f.closing)
+        : surface
+          ? ambientWindGain(f.windAlongMs)
+          : 0;
+    L.windGainN.gain.setTargetAtTime(air * muffle.gainK, t, 0.08);
+    L.windBP.frequency.setTargetAtTime(windCenterHz(f.speedMs) * muffle.centerK, t, 0.08);
     L.crowdGainN.gain.setTargetAtTime(
-      f.phase === 'flight' ? crowdGain(f.gapM, f.closing) : 0,
+      f.phase === 'flight' ? crowdGain(f.gapM, f.closing) * sizeK : 0,
       t,
       0.25,
     );
@@ -186,14 +241,47 @@ export class GameAudio {
   takeoffEvent(quality: number): void {
     const p = takeoffThump(quality);
     this.thump(p.freqHz, p.gain, p.durS);
+    // M28: the design asked for a whoosh, not just a thump — a noise sweep
+    // rides the push, louder and longer the better the impulse.
+    const w = takeoffWhoosh(quality);
+    this.swell(w.gain, w.durS, w.centerHz);
   }
 
-  landingEvent(normalMs: number, outcome: string, telemarkQuality: number): void {
+  landingEvent(
+    normalMs: number,
+    outcome: string,
+    telemarkQuality: number,
+    crowdInstances: number,
+  ): void {
     const p = landingThump(normalMs, outcome);
     this.thump(p.freqHz, p.gain, p.durS);
-    const cheer = cheerGain(outcome, telemarkQuality);
-    if (cheer > 0) this.swell(cheer, outcome === 'telemark' ? 1.6 : 0.9);
+    const cheer = cheerGain(outcome, telemarkQuality) * crowdSizeK(crowdInstances);
+    if (cheer > 0) this.swell(cheer, outcome === 'telemark' ? 1.6 : 0.9, 1100);
     if (outcome === 'fall' || outcome === 'crash') this.thump(34, 0.22, 0.8);
+  }
+
+  /** Honest live snapshot for E2E: context state + current layer gains. */
+  audioState(): {
+    state: string;
+    muted: boolean;
+    master: number;
+    rumble: number;
+    wind: number;
+    crowd: number;
+    tone: number;
+  } {
+    if (!this.ctx || !this.layers)
+      return { state: 'none', muted: this.muted, master: 0, rumble: 0, wind: 0, crowd: 0, tone: 0 };
+    const L = this.layers;
+    return {
+      state: this.ctx.state,
+      muted: this.muted,
+      master: L.master.gain.value,
+      rumble: L.rumbleGainN.gain.value,
+      wind: L.windGainN.gain.value,
+      crowd: L.crowdGainN.gain.value,
+      tone: L.toneGain.gain.value,
+    };
   }
 
   /** Ramp everything toward silence (jump restart). */
@@ -313,7 +401,7 @@ export class GameAudio {
     osc.stop(t + durS + 0.02);
   }
 
-  private swell(gain: number, durS: number): void {
+  private swell(gain: number, durS: number, centerHz: number): void {
     if (!this.ctx || !this.layers || this.muted) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
@@ -321,7 +409,7 @@ export class GameAudio {
     src.buffer = this.noiseBuffer(ctx);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 1100;
+    bp.frequency.value = centerHz;
     bp.Q.value = 0.5;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);

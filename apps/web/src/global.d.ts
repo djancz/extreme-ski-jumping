@@ -31,6 +31,16 @@ export interface EsjDebug {
     massKg?: number;
     headwindMs?: number;
   }): void;
+  /** M28: live WebAudio graph snapshot (context state + layer gains). */
+  audioState(): {
+    state: string;
+    muted: boolean;
+    master: number;
+    rumble: number;
+    wind: number;
+    crowd: number;
+    tone: number;
+  };
   /** M20: deterministic rival field for the live hill + jumpIndex at a tier. */
   field(tier: string): { name: string; distanceM: number; points: number }[];
   /** M23: canonical `esj-replay-v1` JSON of the last finished jump. */
