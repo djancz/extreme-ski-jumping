@@ -17,7 +17,7 @@
 import { createServer } from 'node:http';
 import { randomInt, randomUUID } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
-import { parseClientMessage, type ServerMsg } from '@esj/net';
+import { isRoomCode, parseClientMessage, type ServerMsg } from '@esj/net';
 import { RoomBook } from './rooms.ts';
 import { MatchBook } from './matches.ts';
 import { scoreSubmission } from './matchscore.ts';
@@ -97,6 +97,7 @@ function broadcast(code: string): void {
 type MpErr = Extract<ServerMsg, { t: 'error' }>['code'];
 
 function fail(ws: WebSocket, code: MpErr, message: string): void {
+  console.warn(`[esj-server] refused: ${code}: ${message}`);
   send(ws, { t: 'error', code, message });
 }
 
@@ -108,6 +109,11 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
   ws.on('message', (data: Buffer | string) => {
     const msg = parseClientMessage(String(data));
     if (!msg) {
+      // Log enough to diagnose without dumping payloads (LAN dev tool honesty).
+      const raw = String(data);
+      console.warn(
+        `[esj-server] bad-message from ${id}: ${raw.length} bytes, head: ${raw.slice(0, 120)}`,
+      );
       fail(ws, 'bad-message', 'malformed protocol frame');
       return;
     }
@@ -123,6 +129,14 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
         break;
       }
       case 'join': {
+        // Well-formed protocol, nonsense alphabet → honest room-not-found,
+        // never the protocol-error red herring.
+        if (!isRoomCode(msg.code))
+          return fail(
+            ws,
+            'unknown-room',
+            `no room ${msg.code} — codes are 5 chars without I/O/0/1`,
+          );
         const r = spectate
           ? book.joinSpectator(id, msg.name, msg.code)
           : book.join(id, msg.name, msg.code);

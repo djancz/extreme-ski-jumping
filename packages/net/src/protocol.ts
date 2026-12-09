@@ -207,10 +207,19 @@ export function parseClientMessage(raw: string): ClientMsg | null {
       if (rounds !== undefined && !(num(rounds) && rounds >= 1 && rounds <= 5)) return null;
       return { t: 'create', name: sanitizeName(m['name']), ...(rounds ? { rounds } : {}) };
     }
-    case 'join':
-      return str(m['name']) && isRoomCode(m['code'])
-        ? { t: 'join', code: (m['code'] as string).toUpperCase(), name: sanitizeName(m['name']) }
-        : null;
+    case 'join': {
+      // A mistyped code is a human/domain mistake, not a protocol violation:
+      // hand the string through (capped) so the server can answer honestly
+      // with `unknown-room`. Found in a LAN playtest — a typo landing
+      // on the confusable-char exclusion (no I/O/0/1) surfaced as
+      // `bad-message`, which is misleading and useless to a player.
+      if (!str(m['name']) || !str(m['code']) || m['code'].length > 24) return null;
+      return {
+        t: 'join',
+        code: (m['code'] as string).trim().toUpperCase(),
+        name: sanitizeName(m['name']),
+      };
+    }
     case 'leave':
       return { t: 'leave' };
     case 'ready':

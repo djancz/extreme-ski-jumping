@@ -30,7 +30,7 @@ import {
 } from '@esj/replay';
 import { GameAudio } from './audio.ts';
 import { MpClient, type MpSnapshot } from './net.ts';
-import { isRoomCode, type ScoreClaim } from '@esj/net';
+import { type ScoreClaim } from '@esj/net';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, corridorPaths, predictLandingM, type Attribution } from './analysis.ts';
 import {
@@ -440,6 +440,8 @@ export class GameEngine {
     });
     // Invite link: /?room=CODE[&spectate=1] joins straight from the URL,
     // under the pilot's saved name (the same key the HUD panel persists).
+    // A mistyped code is NOT filtered out here — it is sent and answered
+    // honestly by the server (`unknown-room`), never a silent no-op.
     const url = new URLSearchParams(window.location.search);
     const roomParam = url.get('room');
     let joinedName = 'Pilot';
@@ -448,8 +450,8 @@ export class GameEngine {
     } catch {
       /* private mode */
     }
-    if (roomParam && isRoomCode(roomParam))
-      this.mp.joinRoom(roomParam.toUpperCase(), joinedName, url.has('spectate'));
+    if (roomParam && roomParam.trim())
+      this.mp.joinRoom(roomParam.trim().toUpperCase(), joinedName, url.has('spectate'));
   }
 
   // ── lifecycle ─────────────────────────────────────────────────────────────

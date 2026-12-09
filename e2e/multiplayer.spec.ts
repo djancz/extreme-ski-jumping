@@ -82,6 +82,12 @@ test.describe('multiplayer lobby (M29)', { tag: '@heavy' }, () => {
       await expect.poll(async () => (await mp(b))?.error, { timeout: 15_000 }).toBe('unknown-room');
       await expect(b.getByTestId('hud-mp-error')).toContainText('No room with that code');
 
+      // A typo onto the confusable-char exclusion (I/O/0/1) must ALSO be an
+      // honest "no room" — never the protocol-error red herring.
+      await boot(b, '/?room=ABI23');
+      await expect.poll(async () => (await mp(b))?.error, { timeout: 15_000 }).toBe('unknown-room');
+      await expect(b.getByTestId('hud-mp-error')).toContainText('No room with that code');
+
       await a.getByTestId('hud-mp-leave').click();
       await expect.poll(async () => (await mp(a))?.code, { timeout: 15_000 }).toBeNull();
       expect((await mp(a))!.players).toHaveLength(0);

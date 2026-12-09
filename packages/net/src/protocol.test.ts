@@ -19,16 +19,26 @@ describe('mp protocol v1 (esj-mp-v1)', () => {
     expect(parseClientMessage('null')).toBeNull();
     expect(parseClientMessage('{"t":"create"}')).toBeNull();
     expect(parseClientMessage('{"t":"create","name":7}')).toBeNull();
-    expect(parseClientMessage('{"t":"join","code":"short","name":"x"}')).toBeNull();
+    expect(parseClientMessage('{"t":"join","code":7,"name":"x"}')).toBeNull();
     expect(parseClientMessage('{"t":"teleport","x":1}')).toBeNull();
   });
 
-  it('join codes normalize to uppercase and must pass the alphabet', () => {
-    expect(parseClientMessage(JSON.stringify({ t: 'join', code: 'ab3de', name: 'x' }))).toEqual({
+  it('join codes normalize; a mistyped alphabet is the server domain, not the protocol', () => {
+    expect(parseClientMessage(JSON.stringify({ t: 'join', code: ' ab3de ', name: 'x' }))).toEqual({
       t: 'join',
       code: 'AB3DE',
       name: 'x',
     });
+    // A typo landing on the confusable-char exclusion must reach room logic so
+    // the player hears "no room", not "protocol error".
+    expect(parseClientMessage(JSON.stringify({ t: 'join', code: 'ABI23', name: 'x' }))).toEqual({
+      t: 'join',
+      code: 'ABI23',
+      name: 'x',
+    });
+    expect(
+      parseClientMessage(JSON.stringify({ t: 'join', code: 'X'.repeat(25), name: 'x' })),
+    ).toBeNull();
     expect(isRoomCode('AB0DE')).toBe(false); // no confusable 0
     expect(isRoomCode('ABI23')).toBe(false); // no confusable I
     expect(isRoomCode('K7MQP')).toBe(true);
