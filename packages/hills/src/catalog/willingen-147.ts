@@ -32,15 +32,18 @@ export const willingen147: HillDefinition = {
     // [~] exposed plateau venue; gusty.
     defaultWind: { baseHeadwindMs: 1.5, crosswindMs: 0.5, gustiness: 1.3 },
   },
+  scoring: { windFactorHeadMs: 11.7 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
   notes: [
     'HS 147 / K 130 verified; largest Großschanze worldwide.',
-    'Wind factor 11.70 pts/(m·s) — published jury-sheet anchor in @esj/scoring (docs/scoring.md).',
+    'Wind factor 11.70 pts/(m·s) head (tail 1.5× = 17.55) — Mühlenkopfschanze',
+    'jury-sheet anchor (docs/scoring.md), attached to this hill (M22).',
     'Exit speed 26.4 m/s.',
   ],
 };

@@ -36,15 +36,31 @@ outcome + telemark quality (telemark (1−q)·1.5; landed-no-telemark 2.5; jump-
 rounds to 0.5. Calibration target: a clean telemark jump lands in the real
 winners' band 55–58 of 60; falls sit ~11–16 per judge.
 
-## Wind compensation [V FIS 2009+; sheet factors per hill]
+## Wind compensation [V FIS 2009+; per-hill sheet factors, M22 pass]
 
 Points = −mean wind along hill × factor; headwind (positive) subtracts, tailwind
-adds at **1.5×** the headwind factor (current 2026 sheets). Real anchors [V]:
-K90→8.00, K120→11.70, K125→10.80, K130→11.70 pts/(m/s); Willingen 0.86 m/s head
-× 11.70 → −10.1 (unit-tested). Between anchors the factor is interpolated **[~]**;
-beyond K130 it is capped (flying-hill sheets not captured in this research pass)
-and hills K > 130 carry a `~` note until the Phase-2 measured-profile pass
-attaches published per-hill factors to the hill definitions.
+adds at **1.5×** the headwind factor — confirmed directly off current sheets
+(flying hills print 14.40 / 21.60). Since the M22 jury-sheet pass every real
+catalog hill carries its **published** factor in `HillDefinition.scoring`
+(`provenance.scoring: verified`); the interpolation ladder in `@esj/scoring` is
+now only the [~] fallback for the fictional hills (proto-100 K90→8.00, the one
+anchor that remains [V] there). Published head factors [V], FIS Swiss-Timing
+Hill Data blocks 2024–2026:
+
+| Hill                                               | K               | Factor | Sheets                                                 |
+| -------------------------------------------------- | --------------- | ------ | ------------------------------------------------------ |
+| Vikersund / Planica / Kulm                         | 200             | 14.40  | WC 2025/26, SFWC 2024                                  |
+| Willingen                                          | 130             | 11.70  | WC sheets (0.86 m/s head × 11.70 → −10.1, unit-tested) |
+| Bischofshofen / Zakopane / Sapporo / Oberstdorf DE | 125/125/123/120 | 10.80  | TOC 2025+26, WC 2025/26                                |
+| Garmisch                                           | 125             | 10.44  | Neujahrsskispringen 2026                               |
+| Oslo / Innsbruck / Lahti                           | 120/120/116     | 9.90   | WC 2024/25/26                                          |
+
+The pass corrected a stale attribution: the pre-M22 ladder claimed K120→11.70
+[V], but current K120 sheets (Holmenkollen, Bergisel) publish **9.90** — real
+Oslo/Innsbruck jumps were over-compensated by ~18 % under the interpolation.
+Historical sheets (2015/2020) also show the pre-2026 tailwind rule (17.42, not
+1.5×), which is why factors are attached per hill with their sheet dates.
+Gate compensation stays out of scope (single fixed gate).
 
 ## Gate compensation
 

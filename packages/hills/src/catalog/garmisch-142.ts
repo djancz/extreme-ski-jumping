@@ -30,11 +30,18 @@ export const garmisch142: HillDefinition = {
     temperatureC: -4,
     defaultWind: { baseHeadwindMs: 1.6, crosswindMs: 0.3, gustiness: 1.0 }, // [~]
   },
+  scoring: { windFactorHeadMs: 10.44 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
-  notes: ['HS 142 / K 125 verified (Four Hills specification).', 'Exit speed 26.3 m/s.'],
+  notes: [
+    'HS 142 / K 125 verified (Four Hills specification).',
+    'Wind factor 10.44 pts/(m·s) head (tail 1.5× = 15.66) — Neujahrsskispringen',
+    'sheet, Jan 2026 Hill Data block.',
+    'Exit speed 26.3 m/s.',
+  ],
 };

@@ -30,11 +30,18 @@ export const bischofshofen142: HillDefinition = {
     temperatureC: -3,
     defaultWind: { baseHeadwindMs: 1.4, crosswindMs: 0.3, gustiness: 1.1 }, // [~]
   },
+  scoring: { windFactorHeadMs: 10.8 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
-  notes: ['HS 142 / K 125 verified.', 'Exit speed 26.3 m/s.'],
+  notes: [
+    'HS 142 / K 125 verified.',
+    'Wind factor 10.80 pts/(m·s) head (tail 1.5× = 16.20) — TOC Paul-Ausserleitner',
+    'sheets, Jan 2025 + Jan 2026 Hill Data blocks.',
+    'Exit speed 26.3 m/s.',
+  ],
 };

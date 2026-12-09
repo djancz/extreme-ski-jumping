@@ -31,11 +31,18 @@ export const innsbruck128: HillDefinition = {
     // [~] city wind down the Inn valley; Bergisel sessions are often tailwind-gusty.
     defaultWind: { baseHeadwindMs: 1.3, crosswindMs: 0.4, gustiness: 1.2 },
   },
+  scoring: { windFactorHeadMs: 9.9 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
-  notes: ['HS 128 / K 120 verified (current configuration).', 'Exit speed 26.2 m/s.'],
+  notes: [
+    'HS 128 / K 120 verified (current configuration).',
+    'Wind factor 9.90 pts/(m·s) head (tail 1.5× = 14.85) — Bergisel sheets,',
+    'Jan 2025 + Jan 2026 Hill Data blocks.',
+    'Exit speed 26.2 m/s.',
+  ],
 };

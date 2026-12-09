@@ -163,6 +163,8 @@ export interface E2eProbe {
   /** Difficulty axes (M20), for live E2E assertion. */
   difficulty: DifficultyTier;
   assist: AssistLevel;
+  /** Wind factor of the last computed score (M22), for live sheet assertion. */
+  windFactor: number | null;
 }
 
 interface LandingEvent {
@@ -788,7 +790,7 @@ export class GameEngine {
       .filter((f) => f.phase === 'flight')
       .map((f) => ({ alphaDeg: f.alphaDeg, wobble: f.wobble, vOpen: f.vOpen }));
     this.score = computeJumpScore(
-      { kM: def.kM, hsM: def.hsM },
+      { kM: def.kM, hsM: def.hsM, windFactorHeadMs: def.scoring?.windFactorHeadMs },
       {
         distanceM: e.distanceM,
         outcome: e.outcome,
@@ -1023,6 +1025,7 @@ export class GameEngine {
       envCrowd: this.scene.envStats().crowd,
       difficulty: this.difficulty,
       assist: this.assist,
+      windFactor: this.score?.windFactor ?? null,
     };
   }
 

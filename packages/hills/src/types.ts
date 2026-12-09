@@ -11,6 +11,8 @@ export interface HillProvenance {
   k: Provenance;
   geometry: Provenance;
   environment: Provenance;
+  /** Published scoring data (wind factor); absent = scoring interpolates [~]. */
+  scoring?: Provenance;
 }
 
 export type HillCategory = 'training' | 'normal' | 'large' | 'flying' | 'fictional' | 'extreme';
@@ -68,6 +70,16 @@ export interface HillPhysicsOverrides {
   airDensityScale?: number;
 }
 
+/**
+ * Published competition-calculation data from FIS jury sheets, attached per hill
+ * (M22 wind-factor pass). Until a hill carries this, scoring falls back to the
+ * interpolated K-ladder in @esj/scoring and stays flagged [~].
+ */
+export interface HillScoring {
+  /** Published head-wind factor [pts per (m/s)] — the sheet's "Wind Factors: head". */
+  windFactorHeadMs: number;
+}
+
 export interface HillDefinition {
   id: string;
   name: string;
@@ -80,6 +92,7 @@ export interface HillDefinition {
   geometry: HillGeometry;
   environment: HillEnvironment;
   physics?: HillPhysicsOverrides;
+  scoring?: HillScoring;
   provenance: HillProvenance;
   /** Human-readable provenance/design notes. */
   notes: string[];

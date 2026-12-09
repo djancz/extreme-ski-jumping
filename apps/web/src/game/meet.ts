@@ -81,7 +81,7 @@ export function scoreJumpResult(hill: HillDefinition, r: JumpResult, judgeSeed: 
   const land = r.events.find((e) => e.kind === 'landing');
   const teleQ = land && land.kind === 'landing' ? land.telemarkQuality : 0;
   return computeJumpScore(
-    { kM: hill.kM, hsM: hill.hsM },
+    { kM: hill.kM, hsM: hill.hsM, windFactorHeadMs: hill.scoring?.windFactorHeadMs },
     {
       distanceM: r.distanceM,
       outcome: r.outcome as ScoredOutcome,

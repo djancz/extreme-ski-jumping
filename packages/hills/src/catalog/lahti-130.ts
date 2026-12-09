@@ -29,11 +29,18 @@ export const lahti130: HillDefinition = {
     temperatureC: -10, // [~] Finnish March mornings
     defaultWind: { baseHeadwindMs: 1.5, crosswindMs: 0.3, gustiness: 1.0 }, // [~]
   },
+  scoring: { windFactorHeadMs: 9.9 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
-  notes: ['HS 130 / K 116 verified.', 'Cold (−10 °C) near-sea-level air: dense, forgiving.'],
+  notes: [
+    'HS 130 / K 116 verified.',
+    'Wind factor 9.90 pts/(m·s) head (tail 1.5× = 14.85) — Salpausselkä sheets,',
+    'Mar 2025 + Mar 2026 Hill Data blocks.',
+    'Cold (−10 °C) near-sea-level air: dense, forgiving.',
+  ],
 };

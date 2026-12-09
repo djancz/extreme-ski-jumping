@@ -100,7 +100,7 @@ extended to assert projection + attribution card in the live browser. Exit: re-p
 the loop must now read as broadcast-shaped fun.
 **Result 2026-12-07: PASSED.**
 
-## Phase 2 — Core single-player game `[~]`
+## Phase 2 — Core single-player game `[x]`
 
 ≥ 10 real hills (research pass w/ provenance) + fictional set; visual identity pass
 (materials, trees, stadium, crowd, quality tiers); refined animation & control schemes
@@ -258,6 +258,21 @@ hill, distance, points, outcome and deviation tags. The live playtest caught an 
 slip in the first cut — an arcade jump had become "longest clean" — headline stats are now
 realistic-only, matching the rules the medal boards already followed. 141 unit tests; E2E
 flies a real jump and asserts the book through the keyboard path.
+**M22 (2026-12-09):** ✅ Per-hill wind-factor data pass — closes Phase 2. All 12 real
+catalog hills now carry their **published** FIS jury-sheet head-wind factor (`HillScoring`
+data + `provenance.scoring: verified` on the hill configs; `@esj/scoring` prefers
+published factors and keeps the [~] interpolation ladder only as the fictional-hill
+fallback; a catalog gate test forbids a real hill without one). Values verified against
+official Swiss-Timing Hill Data blocks (2024–2026): flying hills Vikersund/Planica/Kulm
+**14.40/21.60** — the old K > 130 cap of 11.70 had been under-compensating real ski flying
+badly; Willingen 11.70; Bischofshofen/Zakopane/Sapporo/Oberstdorf(DE) 10.80; Garmisch
+10.44; Oslo/Innsbruck/Lahti 9.90. The pass caught a wrong [V] attribution: the ladder
+claimed K120→11.70, but current K120 sheets publish 9.90 — real Oslo/Innsbruck jumps had
+been over-compensated ~18 %. Tailwind = 1.5× head is now confirmed straight off the sheets
+(historical 17.42 tails in 2015/2020 sheets are why factors ride with their sheet dates).
+Sapporo K 123 upgraded to verified from 2025+2026 sheets. Live probes through the
+production scoring path: proto-100 8.0 (fallback), Oslo 9.9, Vikersund 14.4. 145 unit
+tests. **Phase 2 done.**
 
 ## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[ ]`
 

@@ -31,14 +31,18 @@ export const oberstdorf137: HillDefinition = {
     temperatureC: -5,
     defaultWind: { baseHeadwindMs: 1.5, crosswindMs: 0.3, gustiness: 1.1 }, // [~]
   },
+  scoring: { windFactorHeadMs: 10.8 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
   notes: [
-    'HS 137 verified; K 120 per current hill infobox (2003 rebuild).',
+    'HS 137 / K 120 verified — Große Schattenbergschanze, TOC opener, 2003 rebuild.',
+    'Wind factor 10.80 pts/(m·s) head (tail 1.5× = 16.20) — FIS Hill Data for this',
+    'HS137/K120 hill (Summer NC GP Oberstdorf, Aug 2026 report).',
     'Night tournament wind was one of our M7 real-sheet studies (mixed tailwind gusts).',
     'Exit speed 26.2 m/s.',
   ],

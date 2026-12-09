@@ -34,6 +34,11 @@ export interface StyleSample {
 export interface HillScoreParams {
   kM: number;
   hsM: number;
+  /**
+   * Published per-hill head-wind factor (FIS jury sheet, via hills `scoring`).
+   * Absent → the interpolated K-ladder is used and the factor is [~].
+   */
+  windFactorHeadMs?: number;
 }
 
 export interface JumpScoreInput {
@@ -77,11 +82,13 @@ export function distancePoints(kM: number, distanceM: number): number {
 }
 
 /**
- * Headwind wind factor [pts/(m/s)], interpolated from published World Cup
- * jury sheets [~]: HS90/K81→8.00, HS100/K90→8.00, HS142/K120→11.70,
- * HS140/K125→10.80, HS147/K130→11.70. Beyond K130 we hold the largest known
- * factor — flying-hill sheets were not available in this research pass, so
- * K > 130 keeps the flag [~] and caps at 11.70 rather than invent values.
+ * Fallback head-wind factor [pts/(m/s)] for hills without a published sheet —
+ * fictional venues only since M22: every real catalog hill now carries its
+ * jury-sheet factor in `HillDefinition.scoring` (8–15 pts per m/s, all [V]).
+ * The endpoints are measured anchors [V] (K90→8.00; K200 flying hills→14.40,
+ * Vikersund/Planica/Kulm sheets); the mid-hill anchors below are historical
+ * [~] rough values that predate the M22 per-hill pass — do not cite them as
+ * any venue's published factor.
  */
 const WIND_ANCHORS: [number, number][] = [
   [75, 7.0],
@@ -91,7 +98,7 @@ const WIND_ANCHORS: [number, number][] = [
   [120, 11.7],
   [125, 10.8],
   [130, 11.7],
-  [185, 11.7], // capped — unmeasured beyond large hill [~]
+  [200, 14.4], // K200 flying hills, M22 verified sheets [V]
 ];
 
 export function headWindFactor(kM: number): number {
@@ -108,11 +115,16 @@ export function headWindFactor(kM: number): number {
 /**
  * Wind compensation points: headwind costs, tailwind earns.
  * Tailwind factor = 1.5× headwind (current FIS sheets [V]).
+ * A published per-hill factor (jury sheet, M22) wins over the [~] ladder.
  * Pure function of (meanWind, factor) so the real Willingen example is testable:
  * 0.86 m/s headwind × 11.70 → −10.1 pts.
  */
-export function windPoints(avgWindMs: number, kM: number): { points: number; factor: number } {
-  const head = headWindFactor(kM);
+export function windPoints(
+  avgWindMs: number,
+  kM: number,
+  headFactorMs?: number,
+): { points: number; factor: number } {
+  const head = headFactorMs ?? headWindFactor(kM);
   const factor = avgWindMs >= 0 ? head : head * 1.5;
   return { points: round01(-avgWindMs * factor), factor };
 }
@@ -187,7 +199,7 @@ export function computeJumpScore(hill: HillScoreParams, input: JumpScoreInput): 
 
   const measured = Math.round(input.distanceM * 2) / 2; // official 0.5 m measurement
   const distPts = distancePoints(hill.kM, measured);
-  const wind = windPoints(input.avgWindMs, hill.kM);
+  const wind = windPoints(input.avgWindMs, hill.kM, hill.windFactorHeadMs);
 
   return {
     rulesetId: RULESET_FIS_V1,

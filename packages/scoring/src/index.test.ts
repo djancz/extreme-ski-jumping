@@ -45,6 +45,24 @@ describe('wind compensation [FIS 2009+, current sheets]', () => {
   it('normal-hill factor matches the K90 sheet (8.00)', () => {
     expect(headWindFactor(90)).toBeCloseTo(8.0, 10);
   });
+
+  it('per-hill published factor (M22) wins over the [~] ladder, both branches', () => {
+    // Vikersund/Planica/Kulm sheets: 14.40 head / 21.60 tail pts per m/s.
+    const head = windPoints(0.5, 200, 14.4);
+    expect(head.factor).toBeCloseTo(14.4, 10);
+    expect(head.points).toBeCloseTo(-7.2, 10);
+    const tail = windPoints(-0.5, 200, 14.4);
+    expect(tail.factor).toBeCloseTo(21.6, 10);
+    expect(tail.points).toBeCloseTo(10.8, 10);
+    // without the published factor the fallback ladder still answers
+    expect(windPoints(0.5, 200).factor).toBeCloseTo(14.4, 10);
+  });
+
+  it('the fallback ladder carries the verified K200 flying anchor beyond large hill', () => {
+    expect(headWindFactor(130)).toBeCloseTo(11.7, 10); // unchanged LH anchor
+    expect(headWindFactor(200)).toBeCloseTo(14.4, 10); // measured flying sheets
+    expect(headWindFactor(4200)).toBeCloseTo(14.4, 10); // abyss-5000 extrapolation [~]
+  });
 });
 
 describe('ICR 433 style judging', () => {
@@ -96,6 +114,22 @@ describe('ICR 433 style judging', () => {
     expect(clean.stylePoints).toBeLessThanOrEqual(60);
     expect(dirty.stylePoints).toBeLessThan(33); // real falls score ~11–16 per judge
     expect(clean.judgeScores.every((s) => s === Math.round(s * 2) / 2)).toBe(true); // 0.5 steps
+  });
+
+  it('computeJumpScore honors a published per-hill wind factor (M22)', () => {
+    const s = computeJumpScore(
+      { kM: 200, hsM: 240, windFactorHeadMs: 14.4 },
+      {
+        distanceM: 220,
+        outcome: 'telemark',
+        telemarkQuality: 1,
+        flight: Array.from({ length: 60 }, () => ({ alphaDeg: 32, wobble: 0.05, vOpen: 1 })),
+        avgWindMs: 0.5,
+        seed: 5,
+      },
+    );
+    expect(s.windFactor).toBeCloseTo(14.4, 10);
+    expect(s.windPoints).toBeCloseTo(-7.2, 10);
   });
 
   it('a full score composes exactly: distance + style + wind', () => {

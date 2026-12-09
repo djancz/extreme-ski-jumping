@@ -32,14 +32,18 @@ export const planica240: HillDefinition = {
     // [~] Planica holds are typically calm-to-light headwind in the valley.
     defaultWind: { baseHeadwindMs: 1.2, crosswindMs: 0.5, gustiness: 1.1 },
   },
+  scoring: { windFactorHeadMs: 14.4 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
   notes: [
     'HS 240 / K 200 verified (FIS 2025-26 calendar references).',
+    'Wind factor 14.40 pts/(m·s) head (tail 1.5× = 21.60) — FIS jury sheets,',
+    'WC Planica final Mar 2026 Hill Data blocks.',
     'Exit speed 28.5 m/s (flying anchor band 27.5–29.5).',
     'Geometry = K-scaled design rules; landing angle validated headless, not surveyed.',
   ],

@@ -31,14 +31,18 @@ export const sapporo137: HillDefinition = {
     // [~] cold, settled air; calm sessions are the norm.
     defaultWind: { baseHeadwindMs: 1.3, crosswindMs: 0.4, gustiness: 0.9 },
   },
+  scoring: { windFactorHeadMs: 10.8 },
   provenance: {
     hs: 'verified',
-    k: 'approximated',
+    k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
   notes: [
-    'HS 137 verified (FIS 2025-26 calendar); K 123 published but sources list two configurations.',
+    'HS 137 / K 123 verified (WC Okurayama sheets 2025 + 2026 Hill Data; earlier',
+    'sources listed two K configurations).',
+    'Wind factor 10.80 pts/(m·s) head (tail 1.5× = 16.20) — same sheets.',
     'Cold air (−8 °C, ~200 m) → denser air than Alpine venues: slightly more drag and lift.',
     'Exit speed 26.1 m/s.',
   ],

@@ -101,6 +101,23 @@ describe('hill builder', () => {
     }
   });
 
+  it('every real-world hill carries its published wind factor (M22 honesty gate)', () => {
+    // Fictional venues (ESJ/???) legitimately fall back to the [~] ladder;
+    // a real hill without a jury-sheet factor would silently present an
+    // interpolation as the venue's published value.
+    for (const hill of Object.values(HILL_CATALOG)) {
+      if (hill.country === 'ESJ' || hill.country === '???') {
+        expect(hill.scoring, `${hill.id}: fictional hill must NOT carry a factor`).toBeUndefined();
+        continue;
+      }
+      expect(
+        hill.scoring?.windFactorHeadMs,
+        `${hill.id}: missing published factor`,
+      ).toBeGreaterThan(0);
+      expect(hill.provenance.scoring, `${hill.id}: factor provenance`).toBe('verified');
+    }
+  });
+
   it('rejects contradictory hills', () => {
     const bad: HillDefinition = {
       ...rookieValley,

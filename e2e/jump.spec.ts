@@ -30,6 +30,7 @@ interface Probe {
   envCrowd: number;
   difficulty: string;
   assist: string;
+  windFactor: number | null;
 }
 
 interface Stream {

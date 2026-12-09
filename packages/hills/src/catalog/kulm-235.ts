@@ -31,14 +31,18 @@ export const kulm235: HillDefinition = {
     // [~] Tauplitz is exposed; notoriously gusty conditions at Kulm.
     defaultWind: { baseHeadwindMs: 1.2, crosswindMs: 0.7, gustiness: 1.3 },
   },
+  scoring: { windFactorHeadMs: 14.4 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
   notes: [
     'HS 235 / K 200 verified (2014 renovation specification).',
+    'Wind factor 14.40 pts/(m·s) head (tail 1.5× = 21.60) — FIS jury sheets,',
+    'WC Kulm Feb 2026 + SFWC 2024 Hill Data blocks.',
     'Exit speed 28.5 m/s (flying anchor band 27.5–29.5).',
   ],
 };

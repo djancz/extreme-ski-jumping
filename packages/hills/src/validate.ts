@@ -30,6 +30,11 @@ export function validateHill(def: HillDefinition): void {
     def.environment.altitudeM < 4000, `${def.id}: altitudeM`);
   require(def.environment.temperatureC > -40 &&
     def.environment.temperatureC < 25, `${def.id}: temperatureC`);
+  if (def.scoring) {
+    require(def.scoring.windFactorHeadMs > 4 &&
+      def.scoring.windFactorHeadMs <
+        25, `${def.id}: windFactorHeadMs implausible (published sheets run 8–15 pts per m/s)`);
+  }
 
   // FIS takeoff-table constraint for real-world hills (9.7–11°).
   if (['normal', 'large', 'flying'].includes(def.category)) {

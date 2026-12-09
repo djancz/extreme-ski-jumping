@@ -30,11 +30,18 @@ export const oslo134: HillDefinition = {
     // [~] coastal fjord venue; sea breezes, moderate crosswind.
     defaultWind: { baseHeadwindMs: 1.5, crosswindMs: 0.6, gustiness: 1.1 },
   },
+  scoring: { windFactorHeadMs: 9.9 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
-  notes: ['HS 134 / K 120 verified.', 'Exit speed 26.1 m/s.'],
+  notes: [
+    'HS 134 / K 120 verified.',
+    'Wind factor 9.90 pts/(m·s) head (tail 1.5× = 14.85) — WC Holmenkollen sheets,',
+    'Mar 2024 + Mar 2026 Hill Data blocks.',
+    'Exit speed 26.1 m/s.',
+  ],
 };

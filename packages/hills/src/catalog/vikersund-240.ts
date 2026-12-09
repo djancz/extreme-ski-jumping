@@ -30,14 +30,18 @@ export const vikersund240: HillDefinition = {
     // [seed] flying hills are also held with light headwind.
     defaultWind: { baseHeadwindMs: 1.2, crosswindMs: 0.6, gustiness: 1.2 },
   },
+  scoring: { windFactorHeadMs: 14.4 },
   provenance: {
     hs: 'verified',
     k: 'verified',
     geometry: 'approximated',
     environment: 'approximated',
+    scoring: 'verified',
   },
   notes: [
     'HS 240 / K 200 verified from published World Cup specifications.',
+    'Wind factor 14.40 pts/(m·s) head (tail 1.5× = 21.60) — FIS jury sheets,',
+    'WC Vikersund Mar 2025 + Mar 2026 Hill Data blocks.',
     'Profile parameters are game-side approximations for the prototype phase.',
     'Landing start 35→36° (2026-12-07): elite distance now lands 239.4 m (−0.3 % of HS);',
     'previously −4.2 %. Published hill data unchanged.',
