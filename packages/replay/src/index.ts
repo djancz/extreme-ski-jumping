@@ -60,7 +60,11 @@ export interface ReplayFile {
   totalTicks: number;
 }
 
-/** Canonical hash input for header.configHash (use shared.hashString). */
+/**
+ * Canonical hash input for header.configHash (use shared.hashString).
+ * `physicsTag` (M27 sandbox) is appended only when present, so hashes of
+ * standard-config jumps are byte-identical to earlier v1 files.
+ */
 export function configHashString(h: {
   hillId: string;
   profileId: string;
@@ -68,8 +72,11 @@ export function configHashString(h: {
   windSeed: number;
   assist?: string;
   massKg?: number;
+  physicsTag?: string;
 }): string {
-  return `${h.hillId}|${h.profileId}|${h.tickRateHz}|${h.windSeed}|${h.assist ?? 'off'}|${h.massKg ?? 73}`;
+  return `${h.hillId}|${h.profileId}|${h.tickRateHz}|${h.windSeed}|${h.assist ?? 'off'}|${
+    h.massKg ?? 73
+  }${h.physicsTag ? `|${h.physicsTag}` : ''}`;
 }
 
 // ── canonical projections (byte-stable round-trip) ────────────────────────

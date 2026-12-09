@@ -379,6 +379,30 @@ cluster-flaking the snow layout out of the frustum. Fixed with corrected sfc32
   windows. 22 E2E (19 Chromium + 3 Firefox), 166 unit tests. Remaining Phase 3:
   Extreme/Sandbox modes with record quarantine, GameAudio audit.
 
+**M27 (2026-12-09):** ✅ Extreme Challenge & Sandbox modes — Phase 3's mode scope closes,
+record honesty intact. Extreme (`game/extreme.ts`, pure): the ladder is exactly the
+flying+extreme hills sorted by size (Kulm → Planica → Vikersund → The Abyss); the bar on
+each hill is the best jump of the deterministic legend field (`buildMeet(..., jumpIndex
+0)`) — a real physics jump by a named rival, never an invented number — and the challenge
+demands the distance _and_ a telemark. Entering extreme auto-selects the ladder hill and
+the hill picker offers only the ladder. Sandbox (`game/sandbox.ts`, pure): labeled physics
+knobs (gravity ×0.16–2.5, air density ×0.2–2.5, mass 40–150 kg, headwind bias ±15 m/s) fed
+through `SimConfig.physicsOverrides/massKg/windOverride` — never silent edits of
+calibrated constants — clamped on input, persisted, applied per new sim, with teaching
+presets (Moon g, Jupiter g, Tailwind 12…). Counterfactual attribution is honestly disabled
+under sandbox physics (the reference runs would explain the jump with numbers that never
+applied), and sandbox jumps carry a canonical physics tag in the replay config hash
+(`|sb:g…:a…:m…:w…`, appended only when present, so v1 standard-file bytes are untouched).
+**Record quarantine** follows ADR-0007: entries carry `mode`; extreme/sandbox entries are
+kept as tagged history but never rank (`isCompetitiveRecord` gates PBs, record flashes,
+medals and headline stats; the record book says so). Verified live: sandbox moon-gravity
+jump flies 47.5 m vs 44.3 m on the same passive earth jump; the quarantined entry says
+`['sandbox'], ranked false` while the next ordinary jump ranks again. `e2e/modes.spec.ts`
+(3 tests): ladder auto-selection + picker filtering + quarantine label, knob
+clamp/persistence/quarantine/competition-again through the production UI, slider wiring
+via real input events; a headless gate proves the gravity knobs work deterministically. 25
+E2E (22 Chromium + 3 Firefox), 177 unit tests. Remaining Phase 3: GameAudio audit.
+
 ## Phase 4 — Competitive multiplayer `[ ]`
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with

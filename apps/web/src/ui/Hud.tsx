@@ -2,6 +2,9 @@ import { useRef, useSyncExternalStore } from 'react';
 import type { AssistLevel, ProfileId } from '@esj/sim';
 import { DRILLS, type DrillId } from '../game/drills.ts';
 import type { GameEngine, HudCue, HudSnapshot } from '../game/engine.ts';
+import { isGameMode } from '../game/engine.ts';
+import type { SandboxKey } from '../game/sandbox.ts';
+import { SANDBOX_LIMITS, SANDBOX_PRESETS } from '../game/sandbox.ts';
 import type { FlightControlMode } from '../game/flight-control.ts';
 import { DIFFICULTY_LABELS, DIFFICULTY_TIERS, type DifficultyTier } from '../game/difficulty.ts';
 import { recordTags } from '../game/stats.ts';
@@ -102,10 +105,12 @@ function rowPts(r: { pts: (number | null)[]; total: number }, multi: boolean): s
 function Hud({ engine }: { engine: GameEngine }) {
   const s = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const fresh = (tS: number): boolean => s.timeS - tS < 4;
-  const hills = engine.listHills();
+  const hills = engine.listHills(s.mode);
   const landingFresh = s.landing !== null && fresh(s.landing.timeS);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const th = s.theater; // const: keeps non-null narrowing inside JSX callbacks
+  const ch = s.challenge; // M27 extreme challenge
+  const sb = s.sandbox; // M27 sandbox knobs
 
   const saveReplay = (): void => {
     const json = engine.theaterJson();
@@ -181,17 +186,18 @@ function Hud({ engine }: { engine: GameEngine }) {
           Mode
           <select
             data-testid="hud-mode-select"
-            value={
-              s.training ? 'training' : s.meeting ? (s.meetRounds > 1 ? 'comp' : 'meet') : 'quick'
-            }
-            onChange={(e) =>
-              engine.setMode(e.target.value as 'quick' | 'meet' | 'comp' | 'training')
-            }
+            value={s.mode}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (isGameMode(v)) engine.setMode(v);
+            }}
           >
             <option value="quick">Quick Jump</option>
             <option value="training">Training</option>
             <option value="meet">5-Bot Meet</option>
             <option value="comp">2-Round Competition</option>
+            <option value="extreme">Extreme Challenge</option>
+            <option value="sandbox">Sandbox</option>
           </select>
         </label>
         {s.meeting && (
@@ -250,7 +256,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             </select>
           </label>
         )}
-        {s.pb && !s.training && (
+        {s.pb && !s.training && !s.challenge && !s.sandbox && (
           <p className="pb" data-testid="hud-pb">
             ★ PB {s.pb.points.toFixed(1)} pts · {s.pb.distanceM.toFixed(1)} m
           </p>
@@ -427,6 +433,51 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
+      {ch && (
+        <div className="training" data-testid="hud-challenge">
+          <h3>Extreme challenge — {s.hillName}</h3>
+          <p className="drill-instr">{ch.label}</p>
+          {ch.verdict && (
+            <p
+              className={ch.verdict.pass ? 'drill-pass' : 'drill-fail'}
+              data-testid="hud-challenge-verdict"
+            >
+              {ch.verdict.label}
+            </p>
+          )}
+          <p className="dim">Extreme jumps stay out of the record book</p>
+        </div>
+      )}
+
+      {sb && (
+        <div className="training sandbox" data-testid="hud-sandbox">
+          <h3>Sandbox physics</h3>
+          <p className="dim">Applies on the next jump · records quarantined</p>
+          {(Object.keys(SANDBOX_LIMITS) as SandboxKey[]).map((k) => (
+            <label key={k} className="sandbox-row">
+              {k}
+              <input
+                type="range"
+                data-testid={`hud-sandbox-${k}`}
+                min={SANDBOX_LIMITS[k][0]}
+                max={SANDBOX_LIMITS[k][1]}
+                step={k === 'massKg' ? 1 : k === 'headwindMs' ? 0.5 : 0.01}
+                value={sb[k]}
+                onChange={(e) => engine.setSandbox({ [k]: Number(e.target.value) })}
+              />
+              <span>{sb[k]}</span>
+            </label>
+          ))}
+          <div className="sandbox-presets">
+            {SANDBOX_PRESETS.map((p) => (
+              <button key={p.label} type="button" onClick={() => engine.setSandbox(p.patch)}>
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {s.meeting && s.meet.length > 0 && (
         <div className={`meet ${s.meetRounds > 1 ? 'me-2r' : ''}`} data-testid="hud-meet">
           <h3>
@@ -488,6 +539,12 @@ function Hud({ engine }: { engine: GameEngine }) {
               {s.stats.summary.assistedJumps} assisted jumps kept as history — medals are clean-only
             </p>
           )}
+          {s.stats.summary.quarantinedJumps > 0 && (
+            <p className="label-deviation" data-testid="hud-stats-quarantined">
+              {s.stats.summary.quarantinedJumps} extreme/sandbox jumps kept as history — medals are
+              competitive-only
+            </p>
+          )}
           <div className="stats-medals">
             {s.stats.medals.length === 0 && <p className="dim">No medals yet — go fly.</p>}
             {s.stats.medals.map((m) => (
@@ -506,10 +563,10 @@ function Hud({ engine }: { engine: GameEngine }) {
                     ))}
                   </span>
                 ))}
-                {m.assistedBest && (
+                {m.historyBest && (
                   <em className="stats-tag">
                     {' '}
-                    (best assisted {m.assistedBest.distanceM.toFixed(1)} m)
+                    (best quarantined/assisted {m.historyBest.distanceM.toFixed(1)} m)
                   </em>
                 )}
               </p>

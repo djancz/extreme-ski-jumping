@@ -54,7 +54,24 @@ import {
 import { DEFAULT_DIFFICULTY, isDifficultyTier, type DifficultyTier } from './difficulty.ts';
 import { InputController } from './input.ts';
 import { drillById, evaluateDrill, kBandM, type DrillId, type DrillVerdict } from './drills.ts';
-import { buildStatsView, type StatsView } from './stats.ts';
+import { buildStatsView, recordTags, type StatsView } from './stats.ts';
+import {
+  loadSandboxParams,
+  mergeSandbox,
+  sandboxSimConfig,
+  sandboxTag,
+  saveSandboxParams,
+  type SandboxKey,
+  type SandboxParams,
+} from './sandbox.ts';
+import {
+  challengeFor,
+  extremeLadder,
+  isExtremeLadderHill,
+  judgeChallenge,
+  type ExtremeChallenge,
+  type ExtremeVerdict,
+} from './extreme.ts';
 import {
   CAMERA_LABELS,
   CAMERA_MODES,
@@ -70,6 +87,28 @@ const SNAPSHOT_EVERY_TICKS = 60; // full-state snapshots in replays (ADR-0006)
 
 export type HudCue =
   'roll-in' | 'crouch' | 'release' | 'flight' | 'telemark' | 'outrun' | 'crash' | 'finished';
+
+/** All game modes. Extreme/Sandbox jumps are quarantined (records.ts). */
+export type GameMode = 'quick' | 'meet' | 'comp' | 'training' | 'extreme' | 'sandbox';
+export const GAME_MODES: readonly GameMode[] = [
+  'quick',
+  'meet',
+  'comp',
+  'training',
+  'extreme',
+  'sandbox',
+];
+export function isGameMode(v: string): v is GameMode {
+  return (GAME_MODES as readonly string[]).includes(v);
+}
+
+/** Last scored entry as the UI/E2E needs it (M27 mode/quarantine visibility). */
+export interface LastEntryView {
+  mode: string;
+  tags: string[];
+  ranked: boolean;
+  distanceM: number;
+}
 
 export interface HudSnapshot {
   hillId: string;
@@ -135,6 +174,12 @@ export interface HudSnapshot {
   retryHint: string;
   /** Training mode: active drill and last verdict (null outside training). */
   training: TrainingView | null;
+  /** Active game mode (M27). */
+  mode: GameMode;
+  /** Extreme-mode challenge framing (null outside extreme). */
+  challenge: { label: string; verdict: ExtremeVerdict | null } | null;
+  /** Sandbox knobs while in sandbox mode (null elsewhere; persisted). */
+  sandbox: SandboxParams | null;
   /** Sound on/off (M toggles). */
   muted: boolean;
   fps: number;
@@ -204,6 +249,11 @@ export interface E2eProbe {
   /** Weather preference and resolved condition (M26 staging assertion). */
   weather: 'auto' | WeatherId;
   weatherActive: WeatherId;
+  /** M27: live mode, sandbox knobs, extreme challenge and quarantine proof. */
+  mode: GameMode;
+  sandbox: SandboxParams;
+  challenge: { rivalName: string; targetM: number; passed: boolean | null } | null;
+  lastEntry: LastEntryView | null;
 }
 
 interface LandingEvent {
@@ -272,7 +322,13 @@ export class GameEngine {
   private records = createRecordStore();
   private pbEntry: JumpRecordEntry | null = null;
   private newRecord = false;
-  private mode: 'quick' | 'meet' | 'comp' | 'training' = 'quick';
+  private mode: GameMode = 'quick';
+  // M27 Extreme Mode: the legend bar for the live hill, plus this attempt's verdict.
+  private extremeChallenge: ExtremeChallenge | null = null;
+  private extremeVerdict: ExtremeVerdict | null = null;
+  // M27 Sandbox Mode: clamped physics knobs, persisted, applied per new sim.
+  private sandboxParams: SandboxParams = loadSandboxParams();
+  private lastEntry: LastEntryView | null = null;
   private drill: DrillId = 'takeoff-k';
   private readonly audio: GameAudio;
   private readonly onGesture = (): void => this.audio.unlock();
@@ -427,6 +483,11 @@ export class GameEngine {
             this.setAssist(level);
         },
         setWeather: (v: string) => this.setWeather(v),
+        // M27 modes: live mode switch + sandbox knob patches (E2E wiring).
+        setMode: (v: string) => {
+          if (isGameMode(v)) this.setMode(v);
+        },
+        setSandbox: (patch: Partial<Record<SandboxKey, number>>) => this.setSandbox(patch),
         // Deterministic rival field for E2E ladder assertions: the live hill
         // and jumpIndex, one named tier at a time (≈5 ms).
         field: (tier: string) =>
@@ -473,6 +534,7 @@ export class GameEngine {
     this.attribution = null;
     this.score = null;
     this.drillVerdict = null;
+    this.extremeVerdict = null;
     this.newRecord = false;
     this.refreshPb();
     this.updateComp(roundDone);
@@ -530,19 +592,48 @@ export class GameEngine {
     this.scene.setHill(this.built());
     // 'auto' weather is per-hill identity — restage after the swap.
     this.scene.applyWeather(WEATHERS[this.weatherId()]);
+    this.refreshChallenge();
     this.restart();
   }
 
   setProfile(id: ProfileId): void {
     this.profileId = id;
+    this.refreshChallenge();
     this.restart();
   }
 
-  setMode(mode: 'quick' | 'meet' | 'comp' | 'training'): void {
+  setMode(mode: GameMode): void {
     this.mode = mode;
     this.drillVerdict = null;
     this.drillStreak = 0;
+    this.extremeVerdict = null;
+    // Extreme mode flies the ladder — jump onto it if the current hill isn't one.
+    if (mode === 'extreme' && !isExtremeLadderHill(this.hillDef())) {
+      const first = extremeLadder(Object.values(HILL_CATALOG))[0];
+      if (first) {
+        this.hillId = first.id;
+        this.scene.setHill(this.built());
+        this.scene.applyWeather(WEATHERS[this.weatherId()]);
+      }
+    }
+    this.refreshChallenge();
     this.restart();
+  }
+
+  /** Recompute the legend bar for the live hill+profile (extreme mode only). */
+  private refreshChallenge(): void {
+    this.extremeChallenge =
+      this.mode === 'extreme' ? challengeFor(this.hillDef(), this.profileId) : null;
+    this.extremeVerdict = null;
+  }
+
+  /** Sandbox knob change: clamp, persist, take effect on the next run. */
+  setSandbox(patch: Partial<Record<SandboxKey, number>>): void {
+    this.sandboxParams = mergeSandbox(this.sandboxParams, patch);
+    saveSandboxParams(this.sandboxParams);
+    if (this.mode === 'sandbox')
+      this.restart(); // apply immediately while playing
+    else this.notify();
   }
 
   setDrill(id: DrillId): void {
@@ -560,7 +651,7 @@ export class GameEngine {
    * hill+profile+jumpIndex+round.
    */
   private updateComp(roundDone: boolean): void {
-    if (this.mode === 'quick' || this.mode === 'training') {
+    if (this.mode !== 'meet' && this.mode !== 'comp') {
       this.comp = null;
       return;
     }
@@ -745,8 +836,11 @@ export class GameEngine {
     this.notify();
   }
 
-  listHills(): { id: string; name: string; hsM: number }[] {
-    return Object.values(HILL_CATALOG).map((h) => ({ id: h.id, name: h.name, hsM: h.hsM }));
+  /** Hill choices. Extreme mode flies the ladder only, smallest first. */
+  listHills(mode: GameMode = 'quick'): { id: string; name: string; hsM: number }[] {
+    const all = Object.values(HILL_CATALOG);
+    const shown = mode === 'extreme' ? extremeLadder(all) : all;
+    return shown.map((h) => ({ id: h.id, name: h.name, hsM: h.hsM }));
   }
 
   // ── HUD store (useSyncExternalStore contract) ────────────────────────────
@@ -792,12 +886,22 @@ export class GameEngine {
   }
 
   private createSim(): Simulation {
+    // M27 sandbox: labeled physics deviations, applied only while sandbox mode
+    // is selected — knobs persist but never leak into other modes' physics.
+    const sandbox = this.mode === 'sandbox' ? sandboxSimConfig(this.sandboxParams) : null;
     return createSimulation({
       hill: this.hillDef(),
       profileId: this.profileId,
       windSeed: 1000 + this.jumpIndex,
       tickRateHz: TICK_HZ,
       assist: this.assist,
+      ...(sandbox
+        ? {
+            physicsOverrides: sandbox.physicsOverrides,
+            massKg: sandbox.massKg,
+            windOverride: { baseHeadwindMs: sandbox.headwindMs },
+          }
+        : {}),
     });
   }
 
@@ -818,6 +922,8 @@ export class GameEngine {
             tickRateHz: TICK_HZ,
             windSeed,
             assist: this.assist,
+            // M27: sandbox deviations change physics — the hash says so.
+            physicsTag: this.mode === 'sandbox' ? sandboxTag(this.sandboxParams) : undefined,
           }),
         ),
       },
@@ -1046,6 +1152,8 @@ export class GameEngine {
         this.computeAttribution(e);
         if (this.mode === 'training') this.computeDrillVerdict(e);
         else this.computeScore(e);
+        if (this.mode === 'extreme' && this.extremeChallenge)
+          this.extremeVerdict = judgeChallenge(this.extremeChallenge, e);
         this.audio.landingEvent(e.normalImpactMs, e.outcome, e.telemarkQuality);
         this.scene.juiceLanding(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
         this.notify();
@@ -1091,8 +1199,15 @@ export class GameEngine {
       outcome: e.outcome,
       tsMs: Date.now(),
       assist: this.assist,
+      mode: this.mode,
     };
     this.newRecord = isRecord(this.records.load(), entry);
+    this.lastEntry = {
+      mode: entry.mode!,
+      tags: recordTags(entry),
+      ranked: this.newRecord,
+      distanceM: entry.distanceM,
+    };
     this.records.add(entry);
     this.pbEntry = bestFor(this.records.load(), def.id, this.profileId);
     if (this.comp && this.comp.fields[this.comp.roundIdx]) {
@@ -1131,6 +1246,13 @@ export class GameEngine {
    * Runs once per jump at the landing event.
    */
   private computeAttribution(e: SimEvent & { kind: 'landing' }): void {
+    // M27 honesty: the attribution runs are standard-config counterfactual sims;
+    // under sandbox physics they would explain a jump by numbers that never
+    // applied. No attribution beats a dishonest one.
+    if (this.mode === 'sandbox') {
+      this.attribution = null;
+      return;
+    }
     const hill = this.hillDef();
     const windSeed = 1000 + this.jumpIndex;
     const timingErrM = this.takeoffTimingErrS * Math.max(1, this.takeoffExitV);
@@ -1211,6 +1333,9 @@ export class GameEngine {
         ...tuningLabels(this.profile(), def.physics ?? {}),
         // M20 honesty (ADR-0007): assisted jumps are tagged, never ranked.
         ...(this.assist !== 'off' ? [`assist ${this.assist} — not PB-eligible`] : []),
+        // M27 honesty: quarantined modes say so on the scoreboard itself.
+        ...(this.mode === 'extreme' ? ['extreme challenge — records quarantined'] : []),
+        ...(this.mode === 'sandbox' ? ['sandbox physics — records quarantined'] : []),
       ],
       phase: s.phase,
       speedKmh: s.phase === 'stopped' ? 0 : s.speed * 3.6,
@@ -1267,6 +1392,12 @@ export class GameEngine {
               streak: this.drillStreak,
             }
           : null,
+      mode: this.mode,
+      challenge:
+        this.mode === 'extreme' && this.extremeChallenge
+          ? { label: this.extremeChallenge.label, verdict: this.extremeVerdict }
+          : null,
+      sandbox: this.mode === 'sandbox' ? { ...this.sandboxParams } : null,
       fps: this.fps,
       muted: this.audio.isMuted,
       cameraMode: this.cameraMode,
@@ -1332,6 +1463,16 @@ export class GameEngine {
       windFactor: this.score?.windFactor ?? null,
       weather: this.weatherPref,
       weatherActive: this.weatherId(),
+      mode: this.mode,
+      sandbox: { ...this.sandboxParams },
+      challenge: this.extremeChallenge
+        ? {
+            rivalName: this.extremeChallenge.rivalName,
+            targetM: this.extremeChallenge.targetM,
+            passed: this.extremeVerdict?.pass ?? null,
+          }
+        : null,
+      lastEntry: this.lastEntry,
     };
   }
 

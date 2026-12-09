@@ -44,4 +44,27 @@ describe('hill records', () => {
     expect(bestFor([assisted(300)], 'h', 'r')).toBeNull();
     expect(isRecord([assisted(300)], e('h', 'r', 1))).toBe(true);
   });
+
+  it('M27: extreme/sandbox entries are quarantined — kept, never ranked', () => {
+    const extreme = (points: number): JumpRecordEntry => ({
+      ...e('h', 'r', points),
+      mode: 'extreme',
+    });
+    const sandbox = (points: number): JumpRecordEntry => ({
+      ...e('h', 'r', points),
+      mode: 'sandbox',
+    });
+    // A quarantined monster neither becomes nor beats a record.
+    const entries = [e('h', 'r', 250)];
+    expect(isRecord(entries, extreme(400))).toBe(false);
+    expect(isRecord(entries, sandbox(400))).toBe(false);
+    expect(bestFor([...entries, extreme(400), sandbox(400)], 'h', 'r')!.points).toBe(250);
+    // Legacy entries (no mode field) are ordinary competitive jumps.
+    expect(isRecord([], e('h', 'r', 1))).toBe(true);
+    // meet/comp/quick modes compete as always.
+    expect(isRecord([], { ...e('h', 'r', 1), mode: 'meet' })).toBe(true);
+    expect(isRecord([], { ...e('h', 'r', 1), mode: 'training' })).toBe(true); // entries never exist in training, but semantics hold
+    // An assisted jump *inside* sandbox fails both honesty gates at once.
+    expect(isRecord([], { ...e('h', 'r', 1), mode: 'sandbox', assist: 'standard' })).toBe(false);
+  });
 });

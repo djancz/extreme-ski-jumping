@@ -14,14 +14,32 @@ export interface JumpRecordEntry {
    * on the records board; assisted entries stay as tagged history.
    */
   assist?: AssistLevel;
+  /**
+   * Game mode the jump was made in (M27). Legacy entries without the field
+   * are ordinary jumps. Extreme/Sandbox entries are quarantined: kept as
+   * tagged history, never ranked — the same honesty rule as assists.
+   */
+  mode?: string;
 }
 
 const KEY = 'esj.records.v1';
 const CAP = 500;
 
+/** Modes whose jumps never compete (M27 record quarantine). */
+export const QUARANTINED_MODES: readonly string[] = ['extreme', 'sandbox'];
+
+export function isQuarantined(e: JumpRecordEntry): boolean {
+  return QUARANTINED_MODES.includes(e.mode ?? '');
+}
+
 /** A record competes only if it needed no assist (legacy entries: clean). */
 export function isCleanRecord(e: JumpRecordEntry): boolean {
   return (e.assist ?? 'off') === 'off';
+}
+
+/** Boards rank only clean, non-quarantined jumps (ADR-0007 + M27). */
+export function isCompetitiveRecord(e: JumpRecordEntry): boolean {
+  return isCleanRecord(e) && !isQuarantined(e);
 }
 
 export interface RecordStore {
@@ -54,7 +72,7 @@ export function createRecordStore(): RecordStore {
   };
 }
 
-/** Best *clean* entry for a hill+profile pair (points decide; distance breaks ties). */
+/** Best *competitive* entry for a hill+profile pair (points decide; distance breaks ties). */
 export function bestFor(
   entries: JumpRecordEntry[],
   hillId: string,
@@ -63,7 +81,7 @@ export function bestFor(
   let best: JumpRecordEntry | null = null;
   for (const e of entries) {
     if (e.hillId !== hillId || e.profileId !== profileId) continue;
-    if (!isCleanRecord(e)) continue;
+    if (!isCompetitiveRecord(e)) continue;
     if (
       !best ||
       e.points > best.points ||
@@ -76,7 +94,7 @@ export function bestFor(
 }
 
 export function isRecord(entries: JumpRecordEntry[], candidate: JumpRecordEntry): boolean {
-  if (!isCleanRecord(candidate)) return false; // assisted jumps are tagged, never ranked
+  if (!isCompetitiveRecord(candidate)) return false; // assisted/quarantined: tagged, never ranked
   const best = bestFor(entries, candidate.hillId, candidate.profileId);
   return (
     best === null ||

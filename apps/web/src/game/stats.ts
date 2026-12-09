@@ -1,16 +1,24 @@
-import { isCleanRecord, type JumpRecordEntry } from './records.ts';
+import {
+  isCleanRecord,
+  isCompetitiveRecord,
+  isQuarantined,
+  type JumpRecordEntry,
+} from './records.ts';
 
 /**
  * Record book (Phase 2 M21): honest aggregates over the local jump archive.
  * Pure — reads entries, never mutates, never touches storage or the sim.
- * Honesty rules (ADR-0007): medals are clean-only (no assist, profile shown
- * as a tag); assisted and non-realistic jumps stay visible but tagged.
+ * Honesty rules (ADR-0007 + M27): medals are competitive-only (no assist, no
+ * extreme/sandbox quarantine, profile shown as a tag); everything else stays
+ * visible but tagged, in the history slot and the ledger.
  */
 
 export interface StatsSummary {
   jumps: number;
   cleanJumps: number;
   assistedJumps: number;
+  /** M27: extreme/sandbox jumps — kept as history, never ranked. */
+  quarantinedJumps: number;
   telemarks: number;
   landings: number;
   jumpOuts: number;
@@ -25,10 +33,10 @@ export interface StatsSummary {
 export interface MedalRow {
   hillId: string;
   name: string;
-  /** Clean best per physics profile, in fixed profile order. */
+  /** Competitive best per physics profile, in fixed profile order. */
   bests: JumpRecordEntry[];
-  /** Best assisted jump — shown dimmed and tagged, never a medal. */
-  assistedBest: JumpRecordEntry | null;
+  /** Best non-competitive jump (assist or quarantine) — dimmed and tagged. */
+  historyBest: JumpRecordEntry | null;
 }
 
 export interface RecentRow {
@@ -49,6 +57,7 @@ export function summarizeStats(entries: readonly JumpRecordEntry[]): StatsSummar
     jumps: entries.length,
     cleanJumps: 0,
     assistedJumps: 0,
+    quarantinedJumps: 0,
     telemarks: 0,
     landings: 0,
     jumpOuts: 0,
@@ -59,15 +68,17 @@ export function summarizeStats(entries: readonly JumpRecordEntry[]): StatsSummar
     hillsVisited: new Set(entries.map((e) => e.hillId)).size,
   };
   for (const e of entries) {
-    if (isCleanRecord(e)) s.cleanJumps++;
+    if (isQuarantined(e)) s.quarantinedJumps++;
+    else if (isCleanRecord(e)) s.cleanJumps++;
     else s.assistedJumps++;
     if (e.outcome === 'telemark') s.telemarks++;
     else if (e.outcome === 'landed') s.landings++;
     else if (e.outcome === 'jump-out') s.jumpOuts++;
     else s.falls++;
     s.totalDistanceM += e.distanceM;
-    // ADR-0007: records — and therefore the headline stats — are realistic+clean only.
-    if (!isCleanRecord(e) || e.profileId !== 'realistic') continue;
+    // ADR-0007: records — and therefore the headline stats — are realistic+clean+
+    // non-quarantined only.
+    if (!isCompetitiveRecord(e) || e.profileId !== 'realistic') continue;
     if (s.longestRealisticM === null || e.distanceM > s.longestRealisticM)
       s.longestRealisticM = e.distanceM;
     if (s.bestRealisticPoints === null || e.points > s.bestRealisticPoints)
@@ -90,7 +101,7 @@ export function hillMedals(
     for (const p of PROFILE_ORDER) {
       let best: JumpRecordEntry | null = null;
       for (const e of forHill) {
-        if (e.profileId !== p || !isCleanRecord(e)) continue;
+        if (e.profileId !== p || !isCompetitiveRecord(e)) continue;
         if (
           !best ||
           e.points > best.points ||
@@ -100,12 +111,12 @@ export function hillMedals(
       }
       if (best) bests.push(best);
     }
-    let assistedBest: JumpRecordEntry | null = null;
+    let historyBest: JumpRecordEntry | null = null;
     for (const e of forHill) {
-      if (isCleanRecord(e)) continue;
-      if (!assistedBest || e.points > assistedBest.points) assistedBest = e;
+      if (isCompetitiveRecord(e)) continue;
+      if (!historyBest || e.points > historyBest.points) historyBest = e;
     }
-    rows.push({ hillId: h.id, name: h.name, bests, assistedBest });
+    rows.push({ hillId: h.id, name: h.name, bests, historyBest });
   }
   return rows;
 }
@@ -115,11 +126,12 @@ export function recentJumps(entries: readonly JumpRecordEntry[], limit: number):
   return [...entries].sort((a, b) => b.tsMs - a.tsMs).slice(0, limit);
 }
 
-/** Honest deviation tags for one entry: '' profile is the norm, so it stays quiet. */
+/** Honest deviation tags for one entry: 'realistic' is the norm, so it stays quiet. */
 export function recordTags(e: JumpRecordEntry): string[] {
   const tags: string[] = [];
   if (e.profileId !== 'realistic') tags.push(e.profileId);
   if ((e.assist ?? 'off') !== 'off') tags.push(`assist ${e.assist}`);
+  if (isQuarantined(e)) tags.push(e.mode!); // 'extreme' | 'sandbox' — never ranked
   return tags;
 }
 

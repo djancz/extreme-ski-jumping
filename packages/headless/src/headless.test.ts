@@ -68,3 +68,16 @@ describe('headless runner (M4 acceptance)', () => {
     expect(f.gapM).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe('sandbox physics knobs (M27)', () => {
+  const earth = { hillId: 'proto-100', profileId: 'realistic', seed: 41, windSeed: 41 } as const;
+
+  it('low gravity flies visibly farther and stays deterministic', () => {
+    const moon = runJump({ ...earth, gravityScale: 0.3 });
+    const base = runJump({ ...earth });
+    expect(moon.distanceM).toBeGreaterThan(base.distanceM);
+    // The whole point of seeded determinism: the moon jump replays identical.
+    expect(runJump({ ...earth, gravityScale: 0.3 }).distanceM).toBe(moon.distanceM);
+    expect(Number.isFinite(moon.distanceM)).toBe(true);
+  });
+});

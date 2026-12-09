@@ -22,6 +22,15 @@ export interface EsjDebug {
   setAssist(level: string): void;
   /** M26: 'auto' or a weather id; restages light/sky/fog/snow instantly. */
   setWeather(v: string): void;
+  /** M27: switch game mode ('quick'|'meet'|'comp'|'training'|'extreme'|'sandbox'). */
+  setMode(v: string): void;
+  /** M27: patch sandbox knobs (clamped, persisted; applies on the next run). */
+  setSandbox(patch: {
+    gravityScale?: number;
+    airDensityScale?: number;
+    massKg?: number;
+    headwindMs?: number;
+  }): void;
   /** M20: deterministic rival field for the live hill + jumpIndex at a tier. */
   field(tier: string): { name: string; distanceM: number; points: number }[];
   /** M23: canonical `esj-replay-v1` JSON of the last finished jump. */

@@ -362,6 +362,39 @@ body {
   color: #ff9d95;
   font-weight: 700;
 }
+/* M27 sandbox: the knob panel rides wider than the drill card. */
+.sandbox {
+  width: 300px;
+}
+.sandbox .sandbox-row {
+  display: grid;
+  grid-template-columns: 110px 1fr 48px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 2px 0;
+}
+.sandbox .sandbox-row input[type='range'] {
+  width: 100%;
+}
+.sandbox .sandbox-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.sandbox .sandbox-presets button {
+  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  cursor: pointer;
+}
+.sandbox .sandbox-presets button:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
 .meet h3 {
   font-size: 13px;
   letter-spacing: 0.08em;

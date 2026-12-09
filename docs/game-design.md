@@ -128,6 +128,15 @@ takeoff, milder gusts), `extreme` (fictional-hill physics with optional labeled 
    help, honestly labeled and excluded from the PB board (ADR-0007).
 3. **Replays** (Phase 3), **Extreme Mode** and **Sandbox** (Phase 3): Extreme = curated
    fictional-hill challenges; Sandbox = free parameter playground, records quarantined.
+   Implemented (M27): **Extreme Challenge** flies the flying-hill ladder (Kulm →
+   Planica → Vikersund → The Abyss) where the bar on each hill is the best jump of the
+   deterministic legend field — real physics, named rival, no invented numbers; the
+   challenge demands distance _and_ telemark. **Sandbox** exposes labeled physics knobs
+   (gravity ×, air density ×, mass, headwind bias) fed through SimConfig — never silent
+   edits of calibrated constants — with presets from Moon g to Tailwind 12. Both modes
+   are record-quarantined on the ADR-0007 pattern: jumps stay in the archive as tagged
+   history, never medals/PBs; sandbox replay hashes carry the physics tag so a sandbox
+   file can never masquerade as a standard-config jump.
 4. **Multiplayer** (Phase 4): rooms/lobbies, authoritative server re-sim, spectating,
    leaderboards.
 5. **Tournaments & Career** (Phase 5): multi-round events, Four-Hills-style formats,

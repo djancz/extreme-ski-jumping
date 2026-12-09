@@ -59,7 +59,26 @@ describe('record book (M21)', () => {
   it('assisted bests stay visible but dimmed — never in the medal list', () => {
     const rows = hillMedals([e({ points: 200, assist: 'standard' })], HILLS);
     expect(rows[0]!.bests.length).toBe(0);
-    expect(rows[0]!.assistedBest!.points).toBe(200);
+    expect(rows[0]!.historyBest!.points).toBe(200);
+  });
+
+  it('M27 quarantine: extreme/sandbox jumps never medal, headline or tag quietly', () => {
+    const entries = [
+      e({ distanceM: 90, points: 120 }),
+      e({ distanceM: 300, points: 500, mode: 'extreme' }), // The Abyss stays out
+      e({ distanceM: 900, points: 900, mode: 'sandbox' }), // moon gravity never medaled here
+    ];
+    const s = summarizeStats(entries);
+    expect(s.quarantinedJumps).toBe(2);
+    expect(s.cleanJumps).toBe(1);
+    expect(s.longestRealisticM).toBe(90); // quarantined monsters never headline
+    const rows = hillMedals(entries, HILLS);
+    expect(rows[0]!.bests.length).toBe(1);
+    expect(rows[0]!.historyBest!.points).toBe(900);
+    expect(recordTags(entries[1]!)).toEqual(['extreme']);
+    expect(recordTags(entries[2]!)).toEqual(['sandbox']);
+    expect(recordTags(e({ mode: 'quick' }))).toEqual([]); // ordinary modes stay quiet
+    expect(recordTags(e({ mode: 'meet', assist: 'standard' }))).toEqual(['assist standard']);
   });
 
   it('recent jumps come newest first, capped', () => {
