@@ -180,7 +180,11 @@ function Hud({ engine }: { engine: GameEngine }) {
   const ch = s.challenge; // M27 extreme challenge
   const sb = s.sandbox; // M27 sandbox knobs
   // M29 multiplayer lobby: panel state is UI-local; presence lives in s.mp.
-  const [mpOpen, setMpOpen] = useState(false);
+  // Arriving via an invite link (?room=) shows the panel immediately — a
+  // hidden join result reads as "not working".
+  const [mpOpen, setMpOpen] = useState(() =>
+    new URLSearchParams(window.location.search).has('room'),
+  );
   const [mpName, setMpName] = useState(() => {
     try {
       return localStorage.getItem('esj-mp-name') || 'Pilot';
@@ -192,6 +196,9 @@ function Hud({ engine }: { engine: GameEngine }) {
     () => new URLSearchParams(window.location.search).get('room') ?? '',
   );
   const [mpRounds, setMpRounds] = useState(3);
+  // Local join hint: an empty code field must answer instantly, without a
+  // server round trip that a player cannot tell apart from a stale code.
+  const [mpJoinNote, setMpJoinNote] = useState<string | null>(null);
   const mpGo = (fn: (name: string) => void): void => {
     const name = mpName.trim() || 'Pilot';
     try {
@@ -607,7 +614,14 @@ function Hud({ engine }: { engine: GameEngine }) {
                   <button
                     type="button"
                     data-testid="hud-mp-join"
-                    onClick={() => mpGo((name) => engine.mp.joinRoom(mpCode, name))}
+                    onClick={() => {
+                      if (!mpCode.trim()) {
+                        setMpJoinNote('Type the 5-character room code shown on the host screen');
+                        return;
+                      }
+                      setMpJoinNote(null);
+                      mpGo((name) => engine.mp.joinRoom(mpCode.trim().toUpperCase(), name));
+                    }}
                   >
                     Join
                   </button>
@@ -620,7 +634,10 @@ function Hud({ engine }: { engine: GameEngine }) {
                     value={mpCode}
                     maxLength={5}
                     placeholder="ABCDE"
-                    onChange={(e) => setMpCode(e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      setMpCode(e.target.value.toUpperCase());
+                      setMpJoinNote(null);
+                    }}
                   />
                 </label>
                 <label>
@@ -636,6 +653,11 @@ function Hud({ engine }: { engine: GameEngine }) {
                     }
                   />
                 </label>
+                {mpJoinNote && (
+                  <p className="drill-fail" data-testid="hud-mp-join-note">
+                    {mpJoinNote}
+                  </p>
+                )}
                 {s.mp.error && (
                   <p
                     className={s.mp.error === 'connecting' ? 'dim' : 'drill-fail'}
@@ -644,7 +666,10 @@ function Hud({ engine }: { engine: GameEngine }) {
                     {MP_ERROR_TEXT[s.mp.error] ?? s.mp.error}
                   </p>
                 )}
-                <p className="dim">Presence lobby — rounds &amp; validation come next</p>
+                <p className="dim">
+                  Share the code with one other device — it joins here and the match starts when
+                  both press Ready
+                </p>
               </>
             ) : (
               <>
@@ -655,6 +680,10 @@ function Hud({ engine }: { engine: GameEngine }) {
                   className="dim mp-invite"
                   data-testid="hud-mp-invite"
                 >{`${window.location.origin}/?room=${s.mp.code}`}</p>
+                <p className="dim">
+                  …or open <b>{window.location.host}</b> on the other device and type code{' '}
+                  <code>{s.mp.code}</code>
+                </p>
                 <p data-testid="hud-mp-count">
                   {s.mp.players.length} jumping · {s.mp.spectators.length} watching
                 </p>

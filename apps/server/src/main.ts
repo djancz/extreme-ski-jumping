@@ -121,6 +121,7 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
       case 'create': {
         const r = book.create(id, msg.name, newCode(book));
         if (!r.ok) return fail(ws, r.error, 'cannot create room');
+        console.log(`[esj-server] room ${r.code} created by ${msg.name}`);
         // Match state exists only after a sync; rounds are the host's wish.
         const room = book.snapshot(r.code);
         if (room) matches.sync(room.code, room.players);
@@ -146,6 +147,9 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
             r.error,
             r.error === 'unknown-room' ? `no room ${msg.code} on this server` : r.error,
           );
+        console.log(
+          `[esj-server] ${msg.name} joined ${r.code} as ${spectate ? 'spectator' : 'player'}`,
+        );
         broadcast(r.code);
         break;
       }
