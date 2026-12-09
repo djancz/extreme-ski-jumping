@@ -1,6 +1,7 @@
 # ADR-0014: Authoritative server topology for Phase 4 multiplayer
 
-- Status: proposed; implementation milestones do not start before the Phase 3 playtest
+- Status: accepted (2026-12-09). First slice shipped in M29: rooms/lobbies/presence;
+  rounds, re-sim validation and spectating follow.
 - Date: 2026-12-09
 
 ## Context

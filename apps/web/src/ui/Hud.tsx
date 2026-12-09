@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type { AssistLevel, ProfileId } from '@esj/sim';
 import { DRILLS, type DrillId } from '../game/drills.ts';
 import type { GameEngine, HudCue, HudSnapshot } from '../game/engine.ts';
@@ -12,6 +12,15 @@ import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
 import { THEATER_SPEEDS } from '../game/theater.ts';
 import { WEATHER_IDS, WEATHERS, type WeatherId } from '../game/weather.ts';
+
+const MP_ERROR_TEXT: Record<string, string> = {
+  'bad-message': 'Protocol error — server rejected the frame',
+  'unknown-room': 'No room with that code on this server',
+  'room-full': 'Room is full',
+  'already-in-room': 'Already in a room — leave first',
+  offline: 'Multiplayer server offline (start with pnpm dev:server)',
+  connecting: 'Connecting…',
+};
 
 const CUE_TEXT: Record<HudCue, string> = {
   'roll-in': 'Hold SPACE to crouch and charge the takeoff',
@@ -111,6 +120,27 @@ function Hud({ engine }: { engine: GameEngine }) {
   const th = s.theater; // const: keeps non-null narrowing inside JSX callbacks
   const ch = s.challenge; // M27 extreme challenge
   const sb = s.sandbox; // M27 sandbox knobs
+  // M29 multiplayer lobby: panel state is UI-local; presence lives in s.mp.
+  const [mpOpen, setMpOpen] = useState(false);
+  const [mpName, setMpName] = useState(() => {
+    try {
+      return localStorage.getItem('esj-mp-name') || 'Pilot';
+    } catch {
+      return 'Pilot';
+    }
+  });
+  const [mpCode, setMpCode] = useState(
+    () => new URLSearchParams(window.location.search).get('room') ?? '',
+  );
+  const mpGo = (fn: (name: string) => void): void => {
+    const name = mpName.trim() || 'Pilot';
+    try {
+      localStorage.setItem('esj-mp-name', name);
+    } catch {
+      /* private mode */
+    }
+    fn(name);
+  };
 
   const saveReplay = (): void => {
     const json = engine.theaterJson();
@@ -228,6 +258,16 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="drag">Mouse: drag</option>
           </select>
         </label>
+        {!mpOpen && s.mp.code === null && (
+          <button
+            type="button"
+            className="mp-open"
+            data-testid="hud-mp-open"
+            onClick={() => setMpOpen(true)}
+          >
+            Multiplayer
+          </button>
+        )}
         <label>
           Assist
           <select
@@ -475,6 +515,93 @@ function Hud({ engine }: { engine: GameEngine }) {
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {(mpOpen || s.mp.code !== null || s.mp.error !== null) && (
+        <div className="training mp" data-testid="hud-mp">
+          <h3>Multiplayer</h3>
+          {s.mp.code === null ? (
+            <>
+              <label>
+                Name
+                <input
+                  type="text"
+                  data-testid="hud-mp-name"
+                  value={mpName}
+                  maxLength={24}
+                  onChange={(e) => setMpName(e.target.value)}
+                />
+              </label>
+              <div className="mp-actions">
+                <button
+                  type="button"
+                  data-testid="hud-mp-create"
+                  onClick={() => mpGo((name) => engine.mp.createRoom(name))}
+                >
+                  Create room
+                </button>
+                <button
+                  type="button"
+                  data-testid="hud-mp-join"
+                  onClick={() => mpGo((name) => engine.mp.joinRoom(mpCode, name))}
+                >
+                  Join
+                </button>
+              </div>
+              <label>
+                Room code
+                <input
+                  type="text"
+                  data-testid="hud-mp-code"
+                  value={mpCode}
+                  maxLength={5}
+                  placeholder="ABCDE"
+                  onChange={(e) => setMpCode(e.target.value.toUpperCase())}
+                />
+              </label>
+              {s.mp.error && (
+                <p
+                  className={s.mp.error === 'connecting' ? 'dim' : 'drill-fail'}
+                  data-testid="hud-mp-error"
+                >
+                  {MP_ERROR_TEXT[s.mp.error] ?? s.mp.error}
+                </p>
+              )}
+              <p className="dim">Presence lobby — rounds &amp; validation come next</p>
+            </>
+          ) : (
+            <>
+              <p>
+                Room <code data-testid="hud-mp-room">{s.mp.code}</code>
+              </p>
+              <p
+                className="dim mp-invite"
+                data-testid="hud-mp-invite"
+              >{`${window.location.origin}/?room=${s.mp.code}`}</p>
+              <p data-testid="hud-mp-count">
+                {s.mp.players.length} jumping · {s.mp.spectators.length} watching
+              </p>
+              <div data-testid="hud-mp-roster">
+                {s.mp.players.map((p) => (
+                  <p key={p.id} className={p.id === s.mp.youId ? 'me-you' : ''}>
+                    {p.name}
+                    {p.id === s.mp.youId ? ' (you)' : ''}
+                  </p>
+                ))}
+                {s.mp.spectators.map((p) => (
+                  <p key={p.id} className="dim">
+                    {p.name} (watching)
+                  </p>
+                ))}
+              </div>
+              <div className="mp-actions">
+                <button type="button" data-testid="hud-mp-leave" onClick={() => engine.mp.leave()}>
+                  Leave
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 

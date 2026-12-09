@@ -29,6 +29,8 @@ import {
   type ReplayFile,
 } from '@esj/replay';
 import { GameAudio } from './audio.ts';
+import { MpClient, type MpSnapshot } from './net.ts';
+import { isRoomCode } from '@esj/net';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, corridorPaths, predictLandingM, type Attribution } from './analysis.ts';
 import {
@@ -180,6 +182,8 @@ export interface HudSnapshot {
   challenge: { label: string; verdict: ExtremeVerdict | null } | null;
   /** Sandbox knobs while in sandbox mode (null elsewhere; persisted). */
   sandbox: SandboxParams | null;
+  /** M29 multiplayer lobby presence (`esj-mp-v1`). */
+  mp: MpSnapshot;
   /** Sound on/off (M toggles). */
   muted: boolean;
   fps: number;
@@ -331,6 +335,8 @@ export class GameEngine {
   private lastEntry: LastEntryView | null = null;
   private drill: DrillId = 'takeoff-k';
   private readonly audio: GameAudio;
+  /** M29 multiplayer presence client — presentation-only, like audio. */
+  readonly mp = new MpClient();
   private readonly onGesture = (): void => this.audio.unlock();
   private readonly onMuteKey = (e: KeyboardEvent): void => {
     if (e.code !== 'KeyM') return;
@@ -406,6 +412,21 @@ export class GameEngine {
     this.prev = this.curr;
     this.refreshPb();
     this.snapshot = this.buildSnapshot();
+    // M29 multiplayer wiring — last, because the connecting state notifies
+    // (rebuilds the snapshot), which needs the fully built engine above.
+    this.mp.subscribe(() => this.notify());
+    // Invite link: /?room=CODE[&spectate=1] joins straight from the URL,
+    // under the pilot's saved name (the same key the HUD panel persists).
+    const url = new URLSearchParams(window.location.search);
+    const roomParam = url.get('room');
+    let joinedName = 'Pilot';
+    try {
+      joinedName = localStorage.getItem('esj-mp-name') || 'Pilot';
+    } catch {
+      /* private mode */
+    }
+    if (roomParam && isRoomCode(roomParam))
+      this.mp.joinRoom(roomParam.toUpperCase(), joinedName, url.has('spectate'));
   }
 
   // ── lifecycle ─────────────────────────────────────────────────────────────
@@ -490,6 +511,12 @@ export class GameEngine {
         setSandbox: (patch: Partial<Record<SandboxKey, number>>) => this.setSandbox(patch),
         // M28 audio audit: live graph snapshot (state + layer gains) for E2E.
         audioState: () => this.audio.audioState(),
+        // M29 multiplayer: lobby presence through the production client.
+        mpState: () => this.mp.getSnapshot(),
+        mpCreate: (name?: string) => this.mp.createRoom(name ?? 'Pilot'),
+        mpJoin: (code: string, name?: string, spectate?: boolean) =>
+          this.mp.joinRoom(code, name ?? 'Pilot', spectate ?? false),
+        mpLeave: () => this.mp.leave(),
         // Deterministic rival field for E2E ladder assertions: the live hill
         // and jumpIndex, one named tier at a time (≈5 ms).
         field: (tier: string) =>
@@ -513,6 +540,7 @@ export class GameEngine {
     window.removeEventListener('pointerdown', this.onGesture);
     window.removeEventListener('keydown', this.onMuteKey);
     this.audio.dispose();
+    this.mp.dispose();
     this.scene.dispose();
     delete window.__esj;
   }
@@ -1405,6 +1433,7 @@ export class GameEngine {
           ? { label: this.extremeChallenge.label, verdict: this.extremeVerdict }
           : null,
       sandbox: this.mode === 'sandbox' ? { ...this.sandboxParams } : null,
+      mp: this.mp.getSnapshot(),
       fps: this.fps,
       muted: this.audio.isMuted,
       cameraMode: this.cameraMode,

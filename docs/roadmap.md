@@ -303,7 +303,7 @@ repeating inputs but not same-phase ramps, so a continuously-steered jump costs
 ~1 run per command-bearing tick; gzip beats restructuring if size ever matters.
 153 unit tests, E2E 12/12.
 
-## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[~]` exit met (M25+M28), hardware playtest of M26/M27 pending
+## Phase 3 — Replays, weather, audio, Extreme & Sandbox `[x]` (2026-12-09 — weather, both modes and the audio audit playtested on real hardware)
 
 `@esj/replay` v1 codec + Replay Theater UI (timeline, slow-mo, frame-step, cameras,
 trajectory viz, save/load files); weather & time-of-day systems (snow, fog, lighting);
@@ -424,16 +424,37 @@ sees it. 27 E2E (24 Chromium + 3 Firefox), 181 unit tests. **Phase 3 exit gate m
 (replay byte-stable cross-engine since M25, audio present + wired, both modes playable
 since M27); weather and extreme/sandbox await a hardware playtest before Phase 4 starts.
 
-## Phase 4 — Competitive multiplayer `[ ]`
+## Phase 4 — Competitive multiplayer `[~]` (M29 in progress)
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with
 documented tolerances, spectator streaming of snapshot feeds, leaderboards, Docker Compose
 deployment for local/server hosting. Exit: two humans complete a validated 3-round
 competition with spectating, including reconnects.
 
-`ADR-0014` (proposed 2026-12-09): server-authoritative re-sim over WebSocket, replay v1 as
-the wire format, measured validation tolerance, SQLite persistence; the first milestone
-starts after the Phase 3 playtest.
+`ADR-0014` (accepted 2026-12-09): server-authoritative re-sim over WebSocket, replay v1 as
+the wire format, measured validation tolerance, SQLite persistence.
+
+**M29 (2026-12-09):** ✅ Multiplayer lobby slice — Phase 4 opens on accepted ADR-0014. New
+pure package `@esj/net` holds protocol `esj-mp-v1`: JSON frames discriminated by `t`,
+validated identically on both ends (malformed or hostile frames parse to null and never
+reach logic), 5-char ambiguity-free room codes, sanitized names. New `apps/server`
+(Node-native TS, one port: `GET /healthz` + WebSocket upgrade at `/mp`, `?spectate=1`
+supported): transport glue only — all state lives in the pure `RoomBook`
+(create/join/leave, join-order rosters, players cap 8 overflowing to spectators cap 32,
+empty rooms deleted, snapshots are copies). Client `game/net.ts` `MpClient` is
+presentation-only — like audio it never touches the sim, connects lazily (a page without
+`?room=` opens no socket) and a dead server degrades to an honest `offline` note. The HUD
+gained a Multiplayer panel: create/join, invite link `/?room=CODE` that boots straight
+into the room under the pilot's saved name, live rosters with you-highlight, leave. Gotcha
+burned in: mp wiring must attach at the _end_ of the engine constructor — the `connecting`
+state notifies (rebuilds the snapshot), which crashed on the not-yet-built sim. Live
+proof: two browser contexts meet through the production UI — host 'Alice' + guest via
+invite link, rosters agree both directions. Raw socket smoke additionally proved spectator
+routing, `bad-message`/`unknown-room` honest errors and roster shrink on disconnect.
+`e2e/multiplayer.spec.ts` (3): meeting, honest failure + leave,
+dead-server-never-touches-the-game (sim keeps its phases). 10 new unit tests (protocol +
+room book), `pnpm dev:server` runs it. No sim/hills changes; wire format already equals
+the archive format's vocabulary — submissions ride the same codec next.
 
 ## Phase 5 — Tournaments & career `[ ]`
 

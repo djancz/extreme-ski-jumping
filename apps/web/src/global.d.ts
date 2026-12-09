@@ -1,4 +1,5 @@
 import type { E2eProbe } from './game/engine.ts';
+import type { MpSnapshot } from './game/net.ts';
 import type { ProfileId } from '@esj/sim';
 import type { TelemetryStream } from '@esj/headless';
 
@@ -43,6 +44,11 @@ export interface EsjDebug {
   };
   /** M20: deterministic rival field for the live hill + jumpIndex at a tier. */
   field(tier: string): { name: string; distanceM: number; points: number }[];
+  /** M29 multiplayer: lobby presence + actions through the production client. */
+  mpState(): MpSnapshot;
+  mpCreate(name?: string): void;
+  mpJoin(code: string, name?: string, spectate?: boolean): void;
+  mpLeave(): void;
   /** M23: canonical `esj-replay-v1` JSON of the last finished jump. */
   exportReplay(): string | null;
   /** M23: encode→decode→re-encode self-check of the last recorded jump. */

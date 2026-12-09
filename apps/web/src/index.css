@@ -395,6 +395,61 @@ body {
 .sandbox .sandbox-presets button:hover {
   background: rgba(255, 255, 255, 0.18);
 }
+/* M29 multiplayer lobby panel (right column, below training/sandbox panels). */
+.panel-tl .mp-open {
+  margin-top: 8px;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  cursor: pointer;
+}
+.training.mp {
+  top: 360px;
+  width: 260px;
+}
+.training.mp label {
+  display: block;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.training.mp input {
+  width: 100%;
+  margin-top: 2px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  color: inherit;
+  padding: 3px 6px;
+  font: inherit;
+}
+.training.mp .mp-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.training.mp .mp-actions button {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  cursor: pointer;
+}
+.training.mp .mp-actions button:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.training.mp code {
+  user-select: all;
+  letter-spacing: 0.12em;
+}
+.training.mp .mp-invite {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
 .meet h3 {
   font-size: 13px;
   letter-spacing: 0.08em;

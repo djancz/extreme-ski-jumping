@@ -1,0 +1,19 @@
+{
+  "name": "@esj/server",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Authoritative multiplayer server (ADR-0014): rooms, lobbies, re-sim validation. Node-native TypeScript.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev": "node --watch src/main.ts",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@esj/net": "workspace:*",
+    "ws": "^8.19.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.1"
+  }
+}

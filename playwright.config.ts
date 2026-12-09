@@ -19,12 +19,22 @@ export default defineConfig({
     baseURL: 'http://localhost:5173',
     viewport: { width: 1280, height: 720 },
   },
-  webServer: {
-    command: 'pnpm --filter @esj/web dev',
-    url: 'http://localhost:5173',
-    reuseExistingServer: true,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: 'pnpm --filter @esj/web dev',
+      url: 'http://localhost:5173',
+      reuseExistingServer: true,
+      timeout: 120_000,
+    },
+    {
+      // M29: the multiplayer specs need the authoritative server; harmless
+      // for every other spec (pages without ?room= never open a socket).
+      command: 'pnpm --filter @esj/server start',
+      url: 'http://localhost:8787/healthz',
+      reuseExistingServer: true,
+      timeout: 60_000,
+    },
+  ],
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
     {

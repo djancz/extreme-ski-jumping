@@ -15,6 +15,7 @@ not implement future-phase features early.
 pnpm install        # once
 pnpm dev            # game client on :5173
 pnpm dev:lan        # same, exposed on the LAN for testing from other devices
+pnpm dev:server     # multiplayer server (ws + /healthz) on :8787 — Phase 4
 pnpm verify         # typecheck + lint + format:check + test — run before every commit
 pnpm test           # Vitest
 pnpm test:e2e       # Playwright E2E in headless Chromium (once: pnpm exec playwright install chromium)
@@ -29,8 +30,8 @@ pnpm comes from corepack (`corepack enable`). The pinned version is in package.j
 1. **Deterministic simulation.** `@esj/sim` (and anything feeding it) never uses
    `Math.random()`, `Date.now()`, `performance.now()` or DOM/Node APIs. All randomness goes
    through seeded `@esj/shared` RNG/noise. Time advances only via fixed `sim.step()`.
-2. **Dependency direction.** `shared` → `hills` → `sim` → (`replay`, `scoring`) → apps.
-   `sim` never imports anything rendering-, UI- or network-related.
+2. **Dependency direction.** `shared` → `hills` → `sim` → (`replay`, `scoring`, `net`) →
+   apps. `sim` never imports anything rendering-, UI- or network-related.
 3. **Hills are data.** Adding/modifying hills = editing configs in `@esj/hills`. Never
    hardcode hill-specific logic in the simulation.
 4. **Numerical safety.** Simulation state must never become NaN/Inf — use

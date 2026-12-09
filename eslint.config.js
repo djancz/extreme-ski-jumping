@@ -20,7 +20,7 @@ export default tseslint.config(
   },
   {
     // Node-side code: headless tooling, servers, config files.
-    files: ['packages/headless/**/*.ts', '**/*.config.ts', '**/*.config.js'],
+    files: ['packages/headless/**/*.ts', 'apps/server/**/*.ts', '**/*.config.ts', '**/*.config.js'],
     languageOptions: { globals: { ...globals.node } },
   },
   {
