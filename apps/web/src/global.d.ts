@@ -48,8 +48,12 @@ export interface EsjDebug {
   theaterSeek(tick: number): void;
   theaterStep(ticks: number): void;
   theaterSetSpeed(speed: number): void;
+  /** M24: canonical esj-replay-v1 JSON of what's on stage (or the last jump). */
+  theaterJson(): string | null;
   /** M24: feed saved esj-replay-v1 JSON onto the theater stage. */
   theaterLoad(json: string): void;
+  /** Cross-engine equivalence: the state JSON the theater renders right now. */
+  theaterFrameJson(): string | null;
 }
 
 declare global {

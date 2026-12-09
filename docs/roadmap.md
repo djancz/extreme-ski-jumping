@@ -327,6 +327,25 @@ matches the recording; R/Escape/T take the scene back to the live jump. Played i
 re-staged byte-identically, marks and slow-mo verified through the HUD. New E2E covers
 record→watch→scrub→load→close (13 E2E total), 160 unit tests.
 
+**M25 (2026-12-09):** ✅ Cross-engine replay equivalence in CI — the replay half of the
+Phase 3 exit gate closes. Playwright now runs two projects: Chromium (all specs) and
+Firefox (the replay suite). Gotcha recorded in the config: this Playwright version
+silently ignores a top-level `browserName` in project entries — the lane ran Chromium
+until caught by a `navigator.userAgent` probe — so the browser goes in `use`; and headless
+Firefox blocks WebGL2 (`AllowWebgl2:false`), requiring `firefoxUserPrefs:
+{'webgl.force-enabled': true}` to boot the game at parity with headless Chromium. A
+canonical `esj-replay-v1` fixture (`e2e/fixtures/replay-proto100.json`, regenerate with
+`pnpm --filter @esj/headless fixture:replay` — generator lives in `@esj/headless`, allowed
+by the dependency graph) is asserted three ways in BOTH engines: browser decode →
+canonical re-encode reproduces the fixture bytes exactly; every playback frame (exact
+snapshots, same-phase interpolation, phase-boundary hold, clamping — a batched in-page
+sweep, since per-tick CDP round-trips time out under software rendering) equals Node's
+`stateAtTick` output as a JSON string, bit-for-bit; and the theater plays autonomously and
+renders (38 fps Gecko). This is the real contract: playback is a pure read of quantized
+file content, so no engine can drift a replay. Fixture added to `.prettierignore` as a
+generated golden artifact (prettifying canonical JSON would destroy what the test
+asserts). 19 E2E (16 Chromium + 3 Firefox), 160 unit tests.
+
 ## Phase 4 — Competitive multiplayer `[ ]`
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with

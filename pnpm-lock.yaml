@@ -264,6 +264,9 @@ importers:
       '@esj/hills':
         specifier: workspace:*
         version: link:../hills
+      '@esj/replay':
+        specifier: workspace:*
+        version: link:../replay
       '@esj/scoring':
         specifier: workspace:*
         version: link:../scoring

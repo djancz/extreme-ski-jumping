@@ -392,9 +392,14 @@ export class GameEngine {
         theaterSeek: (tick: number) => this.theaterSeek(tick),
         theaterStep: (ticks: number) => this.theaterStep(ticks),
         theaterLoad: (json: string) => this.theaterLoad(json),
+        theaterJson: () => this.theaterJson(),
         theaterSetSpeed: (s: number) => {
           if (THEATER_SPEEDS.includes(s as TheaterSpeed)) this.theaterSetSpeed(s as TheaterSpeed);
         },
+        // Cross-engine playback equivalence (Phase 3 exit): the exact state
+        // JSON the theater renders this tick — canonical key order, 1e-6
+        // quantized, comparable byte-for-byte against Node's codec output.
+        theaterFrameJson: () => (this.theater ? JSON.stringify(this.theater.state()) : null),
         setFlightControl: (mode: string) => {
           if (isFlightControlMode(mode)) this.setFlightControl(mode);
         },

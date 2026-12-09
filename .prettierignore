@@ -5,3 +5,5 @@ coverage
 pnpm-lock.yaml
 telemetry
 replays
+# Generated golden artifacts: canonical esj-replay-v1 JSON asserted byte-for-byte.
+e2e/fixtures/*.json

@@ -8,10 +8,12 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p . --noEmit"
+    "typecheck": "tsc -p . --noEmit",
+    "fixture:replay": "node src/make-theater-fixture.ts"
   },
   "dependencies": {
     "@esj/hills": "workspace:*",
+    "@esj/replay": "workspace:*",
     "@esj/scoring": "workspace:*",
     "@esj/shared": "workspace:*",
     "@esj/sim": "workspace:*"
