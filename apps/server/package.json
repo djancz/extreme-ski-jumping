@@ -10,10 +10,14 @@
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
+    "@esj/hills": "workspace:*",
     "@esj/net": "workspace:*",
+    "@esj/replay": "workspace:*",
+    "@esj/scoring": "workspace:*",
     "ws": "^8.19.0"
   },
   "devDependencies": {
+    "@esj/sim": "workspace:*",
     "@types/ws": "^8.18.1"
   }
 }

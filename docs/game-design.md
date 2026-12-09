@@ -138,7 +138,10 @@ takeoff, milder gusts), `extreme` (fictional-hill physics with optional labeled 
    history, never medals/PBs; sandbox replay hashes carry the physics tag so a sandbox
    file can never masquerade as a standard-config jump.
 4. **Multiplayer** (Phase 4): rooms/lobbies, authoritative server re-sim, spectating,
-   leaderboards.
+   leaderboards. In progress (M29–M30): lobby, rounds, turn rotation, replay-document
+   submissions and server-recomputed FIS standings ship; the re-sim physics validation
+   (measured tolerance) and 3-D spectating follow. The wire format is the archive format:
+   a submitted jump _is_ an `esj-replay-v1` file (ADR-0014).
 5. **Tournaments & Career** (Phase 5): multi-round events, Four-Hills-style formats,
    season progression driven by genuine skill + training minigame-free progression
    (unlock hills/competitions via results, not XP inflation).

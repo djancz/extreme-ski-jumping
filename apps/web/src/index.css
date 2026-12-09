@@ -450,6 +450,41 @@ body {
   overflow-wrap: anywhere;
   font-size: 11px;
 }
+.mp-match {
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  margin-top: 8px;
+  padding-top: 6px;
+}
+.mp-match p {
+  font-size: 12px;
+  padding: 2px 0;
+}
+.mp-row {
+  display: flex;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.mp-row .mp-pos {
+  width: 14px;
+  opacity: 0.7;
+}
+.mp-row .mp-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mp-row .mp-dists {
+  opacity: 0.85;
+}
+.mp-row .mp-pts {
+  width: 52px;
+  text-align: right;
+}
+.training.mp .mp-actions button.ready {
+  border-color: rgba(140, 230, 140, 0.6);
+  background: rgba(140, 230, 140, 0.18);
+}
 .meet h3 {
   font-size: 13px;
   letter-spacing: 0.08em;

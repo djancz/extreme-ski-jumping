@@ -215,13 +215,25 @@ importers:
 
   apps/server:
     dependencies:
+      '@esj/hills':
+        specifier: workspace:*
+        version: link:../../packages/hills
       '@esj/net':
         specifier: workspace:*
         version: link:../../packages/net
+      '@esj/replay':
+        specifier: workspace:*
+        version: link:../../packages/replay
+      '@esj/scoring':
+        specifier: workspace:*
+        version: link:../../packages/scoring
       ws:
         specifier: ^8.19.0
         version: 8.23.1
     devDependencies:
+      '@esj/sim':
+        specifier: workspace:*
+        version: link:../../packages/sim
       '@types/ws':
         specifier: ^8.18.1
         version: 8.18.2

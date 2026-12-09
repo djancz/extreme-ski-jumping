@@ -21,13 +21,73 @@ export interface MpPlayer {
   name: string;
 }
 
+// ── match views (M30 rounds & submissions) ─────────────────────────────────
+
+/** One completed jump in a round column. */
+export interface MatchEntryCell {
+  distanceM: number;
+  points: number;
+  outcome: string;
+}
+
+export interface MatchRow {
+  playerId: string;
+  name: string;
+  /** One cell per round; null = not jumped (yet). */
+  entries: (MatchEntryCell | null)[];
+  /** Sum of server-recomputed points. */
+  total: number;
+}
+
+export interface MatchView {
+  phase: 'waiting' | 'round' | 'final';
+  /** 1-based current round for display. */
+  round: number;
+  rounds: number;
+  /** Whose jump the room is waiting for (null between rounds/at end). */
+  turnId: string | null;
+  /** Player ids that pressed Ready (waiting phase). */
+  ready: string[];
+  rows: MatchRow[];
+}
+
 export type MpErrorCode =
-  'bad-message' | 'unknown-room' | 'room-full' | 'already-in-room' | 'offline';
+  | 'bad-message'
+  | 'unknown-room'
+  | 'room-full'
+  | 'already-in-room'
+  | 'offline'
+  // M30 match play:
+  | 'not-your-turn'
+  | 'not-in-match'
+  | 'bad-replay'
+  | 'unknown-hill'
+  | 'not-in-room';
 
 // ── client → server ─────────────────────────────────────────────────────────
 
+/** The exact observables the client's score was computed from (M30): the
+ *  server recomputes the FIS total itself — same pure ruleset, same numbers —
+ *  instead of trusting a points figure. Physics-origin re-sim is M31. */
+export interface ScoreClaim {
+  distanceM: number;
+  outcome: string;
+  telemarkQuality: number;
+  /** Flight-phase style samples, as recorded by the scoring client. */
+  flight: { alphaDeg: number; wobble: number; vOpen: number }[];
+  /** Tick-averaged along-hill wind during flight (m/s, + headwind). */
+  avgWindMs: number;
+  /** Judge panel seed — same seed → same five judges, reproducibly. */
+  seed: number;
+}
+
 export type ClientMsg =
-  { t: 'create'; name: string } | { t: 'join'; code: string; name: string } | { t: 'leave' };
+  | { t: 'create'; name: string; rounds?: number }
+  | { t: 'join'; code: string; name: string }
+  | { t: 'leave' }
+  | { t: 'ready' }
+  | { t: 'rematch' }
+  | { t: 'submit'; replay: string; score: ScoreClaim };
 
 // ── server → client ─────────────────────────────────────────────────────────
 
@@ -42,6 +102,7 @@ export type ServerMsg =
       spectators: MpPlayer[];
     }
   | { t: 'left' }
+  | { t: 'match'; code: string; match: MatchView }
   | { t: 'error'; code: MpErrorCode; message: string };
 
 /** Trim, cap and sanitize a display name; fallback when nothing usable remains. */
@@ -61,6 +122,74 @@ function str(v: unknown): v is string {
   return typeof v === 'string';
 }
 
+function num(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+const SUBMIT_MAX_REPLAY_CHARS = 2_500_000;
+const SUBMIT_MAX_FLIGHT_SAMPLES = 500_000;
+
+function parseScoreClaim(v: unknown): ScoreClaim | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  if (!num(o['distanceM']) || !str(o['outcome']) || !num(o['telemarkQuality'])) return null;
+  if (!num(o['avgWindMs']) || !num(o['seed'])) return null;
+  if (!Array.isArray(o['flight']) || o['flight'].length > SUBMIT_MAX_FLIGHT_SAMPLES) return null;
+  const flight: ScoreClaim['flight'] = [];
+  for (const s of o['flight']) {
+    if (typeof s !== 'object' || s === null) return null;
+    const q = s as Record<string, unknown>;
+    if (!num(q['alphaDeg']) || !num(q['wobble']) || !num(q['vOpen'])) return null;
+    flight.push({ alphaDeg: q['alphaDeg'], wobble: q['wobble'], vOpen: q['vOpen'] });
+  }
+  return {
+    distanceM: o['distanceM'],
+    outcome: o['outcome'],
+    telemarkQuality: o['telemarkQuality'],
+    flight,
+    avgWindMs: o['avgWindMs'],
+    seed: Math.round(o['seed']),
+  };
+}
+
+function parseMatchView(v: unknown): MatchView | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  const phase = o['phase'];
+  if (phase !== 'waiting' && phase !== 'round' && phase !== 'final') return null;
+  if (!num(o['round']) || !num(o['rounds'])) return null;
+  if (o['turnId'] !== null && !str(o['turnId'])) return null;
+  if (!Array.isArray(o['ready']) || !o['ready'].every(str)) return null;
+  if (!Array.isArray(o['rows'])) return null;
+  const rows: MatchRow[] = [];
+  for (const r of o['rows']) {
+    if (typeof r !== 'object' || r === null) return null;
+    const q = r as Record<string, unknown>;
+    if (!str(q['playerId']) || !str(q['name']) || !num(q['total'])) return null;
+    if (!Array.isArray(q['entries'])) return null;
+    const entries: (MatchEntryCell | null)[] = [];
+    for (const e of q['entries']) {
+      if (e === null) {
+        entries.push(null);
+        continue;
+      }
+      if (typeof e !== 'object' || e === null) return null;
+      const c = e as Record<string, unknown>;
+      if (!num(c['distanceM']) || !num(c['points']) || !str(c['outcome'])) return null;
+      entries.push({ distanceM: c['distanceM'], points: c['points'], outcome: c['outcome'] });
+    }
+    rows.push({ playerId: q['playerId'], name: q['name'], entries, total: q['total'] });
+  }
+  return {
+    phase,
+    round: o['round'],
+    rounds: o['rounds'],
+    turnId: (o['turnId'] as string) ?? null,
+    ready: o['ready'] as string[],
+    rows,
+  };
+}
+
 /** Parse one inbound client frame. Null on anything malformed (never throws). */
 export function parseClientMessage(raw: string): ClientMsg | null {
   let o: unknown;
@@ -72,14 +201,27 @@ export function parseClientMessage(raw: string): ClientMsg | null {
   if (typeof o !== 'object' || o === null) return null;
   const m = o as Record<string, unknown>;
   switch (m['t']) {
-    case 'create':
-      return str(m['name']) ? { t: 'create', name: sanitizeName(m['name']) } : null;
+    case 'create': {
+      if (!str(m['name'])) return null;
+      const rounds = m['rounds'];
+      if (rounds !== undefined && !(num(rounds) && rounds >= 1 && rounds <= 5)) return null;
+      return { t: 'create', name: sanitizeName(m['name']), ...(rounds ? { rounds } : {}) };
+    }
     case 'join':
       return str(m['name']) && isRoomCode(m['code'])
         ? { t: 'join', code: (m['code'] as string).toUpperCase(), name: sanitizeName(m['name']) }
         : null;
     case 'leave':
       return { t: 'leave' };
+    case 'ready':
+      return { t: 'ready' };
+    case 'rematch':
+      return { t: 'rematch' };
+    case 'submit': {
+      if (!str(m['replay']) || m['replay'].length > SUBMIT_MAX_REPLAY_CHARS) return null;
+      const score = parseScoreClaim(m['score']);
+      return score ? { t: 'submit', replay: m['replay'], score } : null;
+    }
     default:
       return null;
   }
@@ -124,6 +266,11 @@ export function parseServerMessage(raw: string): ServerMsg | null {
     }
     case 'left':
       return { t: 'left' };
+    case 'match': {
+      if (!str(m['code'])) return null;
+      const match = parseMatchView(m['match']);
+      return match ? { t: 'match', code: m['code'], match } : null;
+    }
     case 'error': {
       const codes: MpErrorCode[] = [
         'bad-message',
@@ -131,6 +278,11 @@ export function parseServerMessage(raw: string): ServerMsg | null {
         'room-full',
         'already-in-room',
         'offline',
+        'not-your-turn',
+        'not-in-match',
+        'bad-replay',
+        'unknown-hill',
+        'not-in-room',
       ];
       const code = m['code'];
       return str(code) && (codes as string[]).includes(code)

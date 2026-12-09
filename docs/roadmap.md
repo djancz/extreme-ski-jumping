@@ -456,6 +456,34 @@ dead-server-never-touches-the-game (sim keeps its phases). 10 new unit tests (pr
 room book), `pnpm dev:server` runs it. No sim/hills changes; wire format already equals
 the archive format's vocabulary — submissions ride the same codec next.
 
+**M30 (2026-12-09):** ✅ Rounds & submissions — multiplayer competes for real, and the
+SERVER does the scoring. Protocol `esj-mp-v1` gained `ready`/`rematch`/`submit` frames and
+a broadcast `match` view (phase, round, turn, ready marks, standings rows validated cell
+by cell). A submission is the canonical `esj-replay-v1` document + the exact observables
+the jumper scored with (distance, outcome, telemark quality, flight samples, tick-averaged
+wind, judge seed): the server decodes through the strict v1 decoder, verifies the claim
+describes exactly that replay (exact distance/outcome/telemark agreement + plausibility
+bounds) and RECOMPUTES the FIS total itself with `@esj/scoring` — standings equal HUD
+numbers without ever trusting a points claim; physics-origin validation stays honestly
+documented as M31's re-sim job (the panel says so). `MatchBook` (pure, unit-tested):
+everyone-ready start, turn rotation by round index (nobody always leads off), out-of-turn
+refusal, leaver hands the turn over, solo matches allowed, rematch resets the board.
+Engine side: my turn's finished jump auto-submits (replay + observables), and an arriving
+turn while standing still auto-starts the attempt (mirrors pressing R) — guarded
+one-per-turn, because the two-frame room/match broadcast let a stale "my turn" view launch
+a phantom second jump (reproduced in E2E; server now pushes `match` before `room`, and the
+engine marks each turn key consumed at restart/submit). HUD match strip: phase line,
+YOUR-turn highlight, per-round distance columns, totals, Ready/Rematch, honesty note. Live
+3-screen proof: two pilots + spectator watch standings update in real time;
+`e2e/match.spec.ts` (2) plays a full server-scored round (incl. the jumper's own official
+0.5 m rounding equalling the server's) and a rematch reset. Machine gotcha on record:
+Ubuntu 26.04 mounts /tmp as a RAM tmpfs with a _hidden per-user quota_ (80 % of tmpfs
+size; EDQUOT fires while `df` still shows free space — actions/runner-images#14777), and
+it silently killed Playwright's in-process spec transpile and every screenshot write. A
+disk-backed /tmp avoids it. The e2e script now runs light and `@heavy` (multi-browser
+WebGL) specs in two passes with at most 2 workers — six Chromium contexts sharing
+SwiftShader produced timing flakes, not product bugs.
+
 ## Phase 5 — Tournaments & career `[ ]`
 
 Tournament engine (multi-round/multi-hill, qualification/elimination, standings,

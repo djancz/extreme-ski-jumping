@@ -14,6 +14,10 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   timeout: 120_000,
+  // SwiftShader software rendering: each worker can host multiple WebGL
+  // contexts (the multiplayer specs open 2–3 pages). Six cores saturate at
+  // three such workers, so the cap keeps timing-sensitive assertions honest.
+  workers: 2,
   reporter: [['list']],
   use: {
     baseURL: 'http://localhost:5173',

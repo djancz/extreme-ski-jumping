@@ -8,7 +8,14 @@
  * connects lazily on the first create/join (a page without ?room= never opens
  * one), and a dead server degrades to a plain `offline` note, never a crash.
  */
-import { parseServerMessage, type ClientMsg, type MpErrorCode, type MpPlayer } from '@esj/net';
+import {
+  parseServerMessage,
+  type ClientMsg,
+  type MatchView,
+  type MpErrorCode,
+  type MpPlayer,
+  type ScoreClaim,
+} from '@esj/net';
 
 export interface MpSnapshot {
   connected: boolean;
@@ -17,6 +24,8 @@ export interface MpSnapshot {
   youId: string | null;
   players: MpPlayer[];
   spectators: MpPlayer[];
+  /** M30 match state for the room (rounds, turn, standings). */
+  match: MatchView | null;
   error: MpErrorCode | 'connecting' | null;
 }
 
@@ -26,6 +35,7 @@ const SOLO: MpSnapshot = {
   youId: null,
   players: [],
   spectators: [],
+  match: null,
   error: null,
 };
 
@@ -88,7 +98,15 @@ export class MpClient {
           error: null,
         };
       else if (msg.t === 'left')
-        this.snap = { ...this.snap, code: null, players: [], spectators: [], error: null };
+        this.snap = {
+          ...this.snap,
+          code: null,
+          players: [],
+          spectators: [],
+          match: null,
+          error: null,
+        };
+      else if (msg.t === 'match') this.snap = { ...this.snap, match: msg.match };
       else if (msg.t === 'error') this.snap = { ...this.snap, error: msg.code };
       this.notify();
     };
@@ -114,12 +132,30 @@ export class MpClient {
     else this.pending.push(msg);
   }
 
-  createRoom(name: string): void {
-    this.dispatch({ t: 'create', name }, false);
+  createRoom(name: string, rounds?: number): void {
+    this.dispatch({ t: 'create', name, ...(rounds ? { rounds } : {}) }, false);
   }
 
   joinRoom(code: string, name: string, spectate = false): void {
     this.dispatch({ t: 'join', code, name }, spectate);
+  }
+
+  /** Match actions ride the already-open room socket (never connect lazily). */
+  private sendInRoom(msg: ClientMsg): void {
+    if (this.ws?.readyState === WebSocket.OPEN && this.snap.code) this.ws.send(JSON.stringify(msg));
+  }
+
+  ready(): void {
+    this.sendInRoom({ t: 'ready' });
+  }
+
+  rematch(): void {
+    this.sendInRoom({ t: 'rematch' });
+  }
+
+  /** Auto-called by the engine when my turn's jump finishes. */
+  submitJump(replayJson: string, score: ScoreClaim): void {
+    this.sendInRoom({ t: 'submit', replay: replayJson, score });
   }
 
   leave(): void {

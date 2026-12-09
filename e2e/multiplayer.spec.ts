@@ -30,11 +30,12 @@ const mp = (page: Page): Promise<MpState | undefined> =>
 async function boot(page: Page, url = '/'): Promise<void> {
   await page.goto(url);
   await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj, null, {
-    timeout: 30_000,
+    timeout: 45_000,
   });
 }
 
-test.describe('multiplayer lobby (M29)', () => {
+test.describe('multiplayer lobby (M29)', { tag: '@heavy' }, () => {
+  // @heavy: multi-context WebGL specs get the uncontended second e2e pass.
   test('two browsers meet in a created room through the production UI', async ({ browser }) => {
     const a = await browser.newPage(); // newPage per test context isolation is fine here
     const b = await browser.newPage();

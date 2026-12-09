@@ -13,6 +13,65 @@ import type { QualityTier } from '../scene/scene.ts';
 import { THEATER_SPEEDS } from '../game/theater.ts';
 import { WEATHER_IDS, WEATHERS, type WeatherId } from '../game/weather.ts';
 
+/** M30 match strip inside the multiplayer panel: phase, turn, standings. */
+function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
+  const m = s.mp.match;
+  if (!m) return null;
+  const turnName = s.mp.players.find((p) => p.id === m.turnId)?.name ?? '…';
+  const meReady = m.ready.includes(s.mp.youId ?? '');
+  return (
+    <div className="mp-match" data-testid="hud-mp-match">
+      {m.phase === 'waiting' && (
+        <p className="dim" data-testid="hud-mp-phase">
+          Ready {m.ready.length}/{s.mp.players.length} · {m.rounds} round
+          {m.rounds > 1 ? 's' : ''}
+        </p>
+      )}
+      {m.phase === 'round' && (
+        <p className={m.turnId === s.mp.youId ? 'drill-pass' : 'dim'} data-testid="hud-mp-phase">
+          Round {m.round}/{m.rounds} —{' '}
+          {m.turnId === s.mp.youId ? 'YOUR turn — submits on landing' : `${turnName} jumping`}
+        </p>
+      )}
+      {m.phase === 'final' && (
+        <p className="drill-pass" data-testid="hud-mp-phase">
+          FINAL
+        </p>
+      )}
+      {m.phase === 'waiting' && (
+        <div className="mp-actions">
+          <button
+            type="button"
+            data-testid="hud-mp-ready"
+            className={meReady ? 'ready' : undefined}
+            onClick={() => engine.mp.ready()}
+          >
+            {meReady ? 'Ready ✓' : 'Ready'}
+          </button>
+        </div>
+      )}
+      {m.phase === 'final' && (
+        <div className="mp-actions">
+          <button type="button" data-testid="hud-mp-rematch" onClick={() => engine.mp.rematch()}>
+            Rematch
+          </button>
+        </div>
+      )}
+      {m.rows.map((r, i) => (
+        <p key={r.playerId} className={`mp-row${r.playerId === s.mp.youId ? ' me-you' : ''}`}>
+          <span className="mp-pos">{i + 1}</span>
+          <span className="mp-name">{r.name}</span>
+          <span className="mp-dists">
+            {r.entries.map((e) => (e ? e.distanceM.toFixed(1) : '–')).join(' ')}
+          </span>
+          <span className="mp-pts">{r.total.toFixed(1)}</span>
+        </p>
+      ))}
+      <p className="dim">Server recomputes every score; physics re-sim check lands in M31</p>
+    </div>
+  );
+}
+
 const MP_ERROR_TEXT: Record<string, string> = {
   'bad-message': 'Protocol error — server rejected the frame',
   'unknown-room': 'No room with that code on this server',
@@ -132,6 +191,7 @@ function Hud({ engine }: { engine: GameEngine }) {
   const [mpCode, setMpCode] = useState(
     () => new URLSearchParams(window.location.search).get('room') ?? '',
   );
+  const [mpRounds, setMpRounds] = useState(3);
   const mpGo = (fn: (name: string) => void): void => {
     const name = mpName.trim() || 'Pilot';
     try {
@@ -537,7 +597,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                 <button
                   type="button"
                   data-testid="hud-mp-create"
-                  onClick={() => mpGo((name) => engine.mp.createRoom(name))}
+                  onClick={() => mpGo((name) => engine.mp.createRoom(name, mpRounds))}
                 >
                   Create room
                 </button>
@@ -558,6 +618,19 @@ function Hud({ engine }: { engine: GameEngine }) {
                   maxLength={5}
                   placeholder="ABCDE"
                   onChange={(e) => setMpCode(e.target.value.toUpperCase())}
+                />
+              </label>
+              <label>
+                Rounds
+                <input
+                  type="number"
+                  data-testid="hud-mp-rounds"
+                  min={1}
+                  max={5}
+                  value={mpRounds}
+                  onChange={(e) =>
+                    setMpRounds(Math.max(1, Math.min(5, Number(e.target.value) || 3)))
+                  }
                 />
               </label>
               {s.mp.error && (
@@ -595,6 +668,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                   </p>
                 ))}
               </div>
+              <MpMatch s={s} engine={engine} />
               <div className="mp-actions">
                 <button type="button" data-testid="hud-mp-leave" onClick={() => engine.mp.leave()}>
                   Leave

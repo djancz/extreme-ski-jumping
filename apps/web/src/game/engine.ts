@@ -19,7 +19,7 @@ import {
   type TelemetryFrame,
   type TelemetryStream,
 } from '@esj/headless';
-import { computeJumpScore, type JumpScore } from '@esj/scoring';
+import { computeJumpScore, type JumpScore, type JumpScoreInput } from '@esj/scoring';
 import { hashString } from '@esj/shared';
 import {
   configHashString,
@@ -30,7 +30,7 @@ import {
 } from '@esj/replay';
 import { GameAudio } from './audio.ts';
 import { MpClient, type MpSnapshot } from './net.ts';
-import { isRoomCode } from '@esj/net';
+import { isRoomCode, type ScoreClaim } from '@esj/net';
 import { interpSimState } from './interp.ts';
 import { buildAttribution, corridorPaths, predictLandingM, type Attribution } from './analysis.ts';
 import {
@@ -313,6 +313,10 @@ export class GameEngine {
   // survives restart() so the last jump stays exportable from the console.
   private rec: ReplayRecorder | null = null;
   private lastReplay: ReplayFile | null = null;
+  /** M30: observables the last jump was scored with (mp submission payload). */
+  private lastScoreClaim: ScoreClaim | null = null;
+  /** M30: turn key the auto-restart/submit already consumed (one per turn). */
+  private mpConsumedTurn: string | null = null;
   // Replay Theater (M24): pure playback over a ReplayFile; while open the
   // live sim is untouched and the scene renders recorded states.
   private theater: ReplayTheater | null = null;
@@ -414,7 +418,26 @@ export class GameEngine {
     this.snapshot = this.buildSnapshot();
     // M29 multiplayer wiring — last, because the connecting state notifies
     // (rebuilds the snapshot), which needs the fully built engine above.
-    this.mp.subscribe(() => this.notify());
+    this.mp.subscribe(() => {
+      // M30: the room waiting for MY jump and I'm standing still → start the
+      // attempt for me (mirrors pressing R; a jump already in flight counts).
+      // Exactly once per turn: a submission marks the same turn consumed so
+      // no late or stale message can launch a phantom second attempt. A
+      // waiting phase (rematch/new match) re-arms the marker.
+      const snap = this.mp.getSnapshot();
+      const match = snap.match;
+      if (match && match.phase === 'waiting') this.mpConsumedTurn = null;
+      if (!match || match.phase !== 'round' || match.turnId !== snap.youId) {
+        this.notify();
+        return;
+      }
+      const turnKey = `${match.round}:${match.turnId}`;
+      if (this.curr.phase === 'stopped' && this.mpConsumedTurn !== turnKey) {
+        this.mpConsumedTurn = turnKey;
+        this.restart();
+      }
+      this.notify();
+    });
     // Invite link: /?room=CODE[&spectate=1] joins straight from the URL,
     // under the pilot's saved name (the same key the HUD panel persists).
     const url = new URLSearchParams(window.location.search);
@@ -513,10 +536,12 @@ export class GameEngine {
         audioState: () => this.audio.audioState(),
         // M29 multiplayer: lobby presence through the production client.
         mpState: () => this.mp.getSnapshot(),
-        mpCreate: (name?: string) => this.mp.createRoom(name ?? 'Pilot'),
+        mpCreate: (name?: string, rounds?: number) => this.mp.createRoom(name ?? 'Pilot', rounds),
         mpJoin: (code: string, name?: string, spectate?: boolean) =>
           this.mp.joinRoom(code, name ?? 'Pilot', spectate ?? false),
         mpLeave: () => this.mp.leave(),
+        mpReady: () => this.mp.ready(),
+        mpRematch: () => this.mp.rematch(),
         // Deterministic rival field for E2E ladder assertions: the live hill
         // and jumpIndex, one named tier at a time (≈5 ms).
         field: (tier: string) =>
@@ -1200,9 +1225,24 @@ export class GameEngine {
           });
           this.rec = null;
         }
+        this.mpAutoSubmit();
         this.notify();
       }
     }
+  }
+
+  /**
+   * M30: when the room's match is waiting for MY jump, submit the finished
+   * replay + the exact observables it was scored with — the server recomputes
+   * the total itself. Solo jumps never reach this path.
+   */
+  private mpAutoSubmit(): void {
+    const snap = this.mp.getSnapshot();
+    if (!snap.code || !snap.match || snap.match.phase !== 'round') return;
+    if (snap.match.turnId !== snap.youId) return;
+    if (!this.lastReplay || !this.lastScoreClaim) return;
+    this.mpConsumedTurn = `${snap.match.round}:${snap.match.turnId}`;
+    this.mp.submitJump(encodeReplay(this.lastReplay), this.lastScoreClaim);
   }
 
   /**
@@ -1215,16 +1255,20 @@ export class GameEngine {
     const flight = this.frames
       .filter((f) => f.phase === 'flight')
       .map((f) => ({ alphaDeg: f.alphaDeg, wobble: f.wobble, vOpen: f.vOpen }));
+    const input: JumpScoreInput = {
+      distanceM: e.distanceM,
+      outcome: e.outcome,
+      telemarkQuality: e.telemarkQuality,
+      flight,
+      avgWindMs: this.flightWindSum / Math.max(1, this.flightWindTicks),
+      seed: 2000 + this.jumpIndex,
+    };
+    // M30: exactly these observables travel with the mp submission — the
+    // server recomputes the FIS total from them (never trusts a points claim).
+    this.lastScoreClaim = input;
     this.score = computeJumpScore(
       { kM: def.kM, hsM: def.hsM, windFactorHeadMs: def.scoring?.windFactorHeadMs },
-      {
-        distanceM: e.distanceM,
-        outcome: e.outcome,
-        telemarkQuality: e.telemarkQuality,
-        flight,
-        avgWindMs: this.flightWindSum / Math.max(1, this.flightWindTicks),
-        seed: 2000 + this.jumpIndex,
-      },
+      input,
     );
     const entry: JumpRecordEntry = {
       hillId: def.id,

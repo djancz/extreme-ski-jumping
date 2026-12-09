@@ -59,4 +59,80 @@ describe('mp protocol v1 (esj-mp-v1)', () => {
     expect(sanitizeName(undefined)).toBe('Pilot');
     expect(sanitizeName('J', 'Fallback')).toBe('J');
   });
+
+  it('M30: match frames parse only in exact shape', () => {
+    expect(parseClientMessage('{"t":"ready"}')).toEqual({ t: 'ready' });
+    expect(parseClientMessage('{"t":"rematch"}')).toEqual({ t: 'rematch' });
+    expect(parseClientMessage('{"t":"create","name":"A","rounds":2}')).toEqual({
+      t: 'create',
+      name: 'A',
+      rounds: 2,
+    });
+    expect(parseClientMessage('{"t":"create","name":"A","rounds":9}')).toBeNull();
+    expect(parseClientMessage('{"t":"create","name":"A","rounds":"2"}')).toBeNull();
+    const submit = {
+      t: 'submit',
+      replay: '{"header":{}}',
+      score: {
+        distanceM: 105.3,
+        outcome: 'telemark',
+        telemarkQuality: 0.8,
+        flight: [{ alphaDeg: 25, wobble: 0.1, vOpen: 0.5 }],
+        avgWindMs: 1.1,
+        seed: 42,
+      },
+    };
+    expect(parseClientMessage(JSON.stringify(submit))).toEqual(submit);
+    expect(
+      parseClientMessage(
+        JSON.stringify({ ...submit, score: { ...submit.score, distanceM: 'NaN' } }),
+      ),
+    ).toBeNull();
+    expect(
+      parseClientMessage(
+        JSON.stringify({ ...submit, score: { ...submit.score, flight: [{ alphaDeg: 1 }] } }),
+      ),
+    ).toBeNull();
+    // NaN smuggled through JSON (null literal) must die in the finite check.
+    expect(
+      parseClientMessage(JSON.stringify({ ...submit, score: { ...submit.score, seed: null } })),
+    ).toBeNull();
+  });
+
+  it('M30: match views validate down to every standings cell', () => {
+    const match = {
+      phase: 'round',
+      round: 1,
+      rounds: 3,
+      turnId: 'c1',
+      ready: ['c1'],
+      rows: [
+        {
+          playerId: 'c1',
+          name: 'Aino',
+          entries: [{ distanceM: 100.5, points: 55.5, outcome: 'telemark' }, null],
+          total: 55.5,
+        },
+      ],
+    };
+    expect(parseServerMessage(JSON.stringify({ t: 'match', code: 'K7MQP', match }))).toEqual({
+      t: 'match',
+      code: 'K7MQP',
+      match,
+    });
+    expect(
+      parseServerMessage(
+        JSON.stringify({ t: 'match', code: 'K7MQP', match: { ...match, phase: 'somewhere' } }),
+      ),
+    ).toBeNull();
+    expect(
+      parseServerMessage(
+        JSON.stringify({
+          t: 'match',
+          code: 'K7MQP',
+          match: { ...match, rows: [{ ...match.rows[0], total: 'lots' }] },
+        }),
+      ),
+    ).toBeNull();
+  });
 });

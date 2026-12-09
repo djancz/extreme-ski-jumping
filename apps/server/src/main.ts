@@ -1,22 +1,32 @@
 /**
- * Multiplayer server entry (ADR-0014, M29 slice: rooms + lobbies).
+ * Multiplayer server entry (ADR-0014; M29 lobby + M30 rounds & submissions).
  * Node-native TypeScript: `pnpm dev:server` → ws://0.0.0.0:8787/mp + GET /healthz.
  *
  * Topology: one HTTP port carries the health probe and the WebSocket upgrade
- * (path `/mp`, optional `?spectate=1`). All game logic lives in the pure
- * `RoomBook`; this file is transport glue only. `ws` is a declared trade-off
- * dependency (minimal, framework-free). No simulation runs here yet — re-sim
- * validation lands in the next milestone; M29 moves presence only, so nothing
- * on this socket is competition-relevant data yet.
+ * (path `/mp`, optional `?spectate=1`). All state lives in the pure
+ * `RoomBook` / `MatchBook`; this file is transport glue only. `ws` is the
+ * declared trade-off dependency (minimal, framework-free).
+ *
+ * Trust story (honest, per ADR-0014): submissions must decode through the
+ * strict replay v1 decoder, describe themselves consistently, and their FIS
+ * score is RECOMPUTED here with the same pure ruleset the client uses — so
+ * standings numbers equal the jumper's HUD numbers. Whether the underlying
+ * physics were standard is M31's re-sim validation; until then the room
+ * shows entries as server-scored but not physics-validated.
  */
 import { createServer } from 'node:http';
 import { randomInt, randomUUID } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { parseClientMessage, type ServerMsg } from '@esj/net';
 import { RoomBook } from './rooms.ts';
+import { MatchBook } from './matches.ts';
+import { scoreSubmission } from './matchscore.ts';
 
 const PORT = Number(process.env['ESJ_PORT'] ?? 8787);
 const HOST = process.env['ESJ_BIND'] ?? '0.0.0.0';
+// A 22 s mouse-flown jump is ~400 KB canonical JSON; submissions ride that
+// plus flight samples. 4 MB frames keep hostile payloads bounded.
+const MAX_FRAME_BYTES = 4_000_000;
 
 // Room-code alphabet must match @esj/net ROOM_CODE_RE (no I/O/0/1).
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -31,6 +41,7 @@ function newCode(book: RoomBook): string {
 }
 
 const book = new RoomBook();
+const matches = new MatchBook();
 
 const http = createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/healthz') {
@@ -42,7 +53,7 @@ const http = createServer((req, res) => {
   res.end();
 });
 
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 http.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   if (url.pathname !== '/mp') {
@@ -60,20 +71,33 @@ function send(ws: WebSocket, msg: ServerMsg): void {
 
 const sockets = new Map<string, WebSocket>();
 
+/** Push fresh roster + match state to everyone in a room (both messages). */
 function broadcast(code: string): void {
   const room = book.snapshot(code);
   if (!room) return;
+  matches.sync(code, room.players);
+  const match = matches.view(code, room.players);
   for (const m of book.members(code)) {
     const ws = sockets.get(m.id);
-    if (ws)
-      send(ws, {
-        t: 'room',
-        code: room.code,
-        youId: m.id,
-        players: room.players,
-        spectators: room.spectators,
-      });
+    if (!ws) continue;
+    // Match first: the client's turn-driven auto-restart must never observe
+    // a fresh roster alongside a stale match (room-then-match ordering used
+    // to reopen the current turn for one frame after its own submission).
+    if (match) send(ws, { t: 'match', code: room.code, match });
+    send(ws, {
+      t: 'room',
+      code: room.code,
+      youId: m.id,
+      players: room.players,
+      spectators: room.spectators,
+    });
   }
+}
+
+type MpErr = Extract<ServerMsg, { t: 'error' }>['code'];
+
+function fail(ws: WebSocket, code: MpErr, message: string): void {
+  send(ws, { t: 'error', code, message });
 }
 
 wss.on('connection', (ws: WebSocket, spectate: boolean) => {
@@ -84,28 +108,63 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
   ws.on('message', (data: Buffer | string) => {
     const msg = parseClientMessage(String(data));
     if (!msg) {
-      send(ws, { t: 'error', code: 'bad-message', message: 'malformed protocol frame' });
+      fail(ws, 'bad-message', 'malformed protocol frame');
       return;
     }
-    if (msg.t === 'create') {
-      const r = book.create(id, msg.name, newCode(book));
-      if (r.ok) broadcast(r.code);
-      else send(ws, { t: 'error', code: r.error, message: 'cannot create room' });
-    } else if (msg.t === 'join') {
-      const r = spectate
-        ? book.joinSpectator(id, msg.name, msg.code)
-        : book.join(id, msg.name, msg.code);
-      if (r.ok) broadcast(r.code);
-      else
-        send(ws, {
-          t: 'error',
-          code: r.error,
-          message: r.error === 'unknown-room' ? `no room ${msg.code} on this server` : r.error,
-        });
-    } else {
-      const code = book.leave(id);
-      send(ws, { t: 'left' });
-      if (code) broadcast(code);
+    switch (msg.t) {
+      case 'create': {
+        const r = book.create(id, msg.name, newCode(book));
+        if (!r.ok) return fail(ws, r.error, 'cannot create room');
+        // Match state exists only after a sync; rounds are the host's wish.
+        const room = book.snapshot(r.code);
+        if (room) matches.sync(room.code, room.players);
+        if (msg.rounds) matches.setRounds(r.code, msg.rounds);
+        broadcast(r.code);
+        break;
+      }
+      case 'join': {
+        const r = spectate
+          ? book.joinSpectator(id, msg.name, msg.code)
+          : book.join(id, msg.name, msg.code);
+        if (!r.ok)
+          return fail(
+            ws,
+            r.error,
+            r.error === 'unknown-room' ? `no room ${msg.code} on this server` : r.error,
+          );
+        broadcast(r.code);
+        break;
+      }
+      case 'ready': {
+        const code = book.roomOf(id);
+        if (!code) return fail(ws, 'not-in-room', 'join a room first');
+        matches.ready(code, id);
+        broadcast(code);
+        break;
+      }
+      case 'rematch': {
+        const code = book.roomOf(id);
+        if (!code) return fail(ws, 'not-in-room', 'join a room first');
+        matches.rematch(code);
+        broadcast(code);
+        break;
+      }
+      case 'submit': {
+        const code = book.roomOf(id);
+        if (!code) return fail(ws, 'not-in-room', 'join a room first');
+        const scored = scoreSubmission(msg.replay, msg.score);
+        if (!scored.ok) return fail(ws, scored.error, 'submission rejected');
+        const accepted = matches.submit(code, id, scored.entry);
+        if (!accepted.ok) return fail(ws, accepted.error, 'submission refused');
+        broadcast(code);
+        break;
+      }
+      case 'leave': {
+        const code = book.leave(id);
+        send(ws, { t: 'left' });
+        if (code) broadcast(code);
+        break;
+      }
     }
   });
 
