@@ -8,6 +8,7 @@ import { recordTags } from '../game/stats.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
 import { THEATER_SPEEDS } from '../game/theater.ts';
+import { WEATHER_IDS, WEATHERS, type WeatherId } from '../game/weather.ts';
 
 const CUE_TEXT: Record<HudCue, string> = {
   'roll-in': 'Hold SPACE to crouch and charge the takeoff',
@@ -159,6 +160,21 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="low">low</option>
             <option value="medium">medium</option>
             <option value="high">high</option>
+          </select>
+        </label>
+        <label>
+          Weather
+          <select
+            data-testid="hud-weather-select"
+            value={s.weather}
+            onChange={(e) => engine.setWeather(e.target.value)}
+          >
+            <option value="auto">auto — {WEATHERS[s.weatherActive].label.toLowerCase()}</option>
+            {WEATHER_IDS.map((w: WeatherId) => (
+              <option key={w} value={w}>
+                {WEATHERS[w].label}
+              </option>
+            ))}
           </select>
         </label>
         <label>

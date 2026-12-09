@@ -179,6 +179,15 @@ sky dome, ACES filmic tone mapping and seeded snow drift banding set the light; 
 banners double as a speed cue. The crowd is visual for now — the procedural crowd audio
 swell (M15) will grow with stand size.
 
+Implemented (M26): **weather & time-of-day** — six presentation-only conditions
+(clear noon, morning, overcast, dusk, floodlit night, snowfall) stage the sky
+gradient, sun position, hemisphere light, fog reach and tone-mapping exposure per
+hill; snowfall adds seeded, camera-following instanced flakes. It never touches
+the simulation (wind stays the sim's own input), so replays and records are
+condition-independent. The HUD Weather select pins a condition (persisted);
+`auto` resolves deterministically from hill identity, so each hill keeps its look
+— no wall clock anywhere in staging.
+
 ## 10. Cameras
 
 Side, rear-chase, cockpit/first-person, front-tracking, TV broadcast (auto-pans, distance

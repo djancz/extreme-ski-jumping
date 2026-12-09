@@ -41,6 +41,7 @@ import {
 } from './flight-control.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
 import { ReplayTheater, theaterTrailPoints, THEATER_SPEEDS, type TheaterSpeed } from './theater.ts';
+import { isWeatherId, WEATHERS, weatherForAuto, type WeatherId } from './weather.ts';
 import {
   buildMeet,
   compPlayerRank,
@@ -145,6 +146,10 @@ export interface HudSnapshot {
   difficulty: DifficultyTier;
   /** Player assist level (M20); anything but 'off' tags records (ADR-0007). */
   assist: AssistLevel;
+  /** Weather preference (M26): 'auto' or a pinned condition. */
+  weather: 'auto' | WeatherId;
+  /** The condition actually staged on screen right now. */
+  weatherActive: WeatherId;
   /** Record book overlay (M21, key P); null while closed. */
   stats: StatsView | null;
   /** Replay Theater (M24): a replay is watchable once a jump has finished. */
@@ -187,11 +192,18 @@ export interface E2eProbe {
   /** Instanced world dressing counts (M19 identity pass). */
   envTrees: number;
   envCrowd: number;
+  /** Live snowfall flake count (M26 weather staging). */
+  snowPoints: number;
+  /** Flakes projected inside the frustum right now (M26 staging proof). */
+  snowInView: number;
   /** Difficulty axes (M20), for live E2E assertion. */
   difficulty: DifficultyTier;
   assist: AssistLevel;
   /** Wind factor of the last computed score (M22), for live sheet assertion. */
   windFactor: number | null;
+  /** Weather preference and resolved condition (M26 staging assertion). */
+  weather: 'auto' | WeatherId;
+  weatherActive: WeatherId;
 }
 
 interface LandingEvent {
@@ -291,6 +303,8 @@ export class GameEngine {
   // Difficulty axes (M20): rival field strength + player assist level.
   private difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
   private assist: AssistLevel = 'off';
+  // Weather & time-of-day (M26): cosmetic staging, 'auto' = per-hill identity.
+  private weatherPref: 'auto' | WeatherId = 'auto';
   // Record book overlay (M21).
   private statsOpen = false;
   private pointerNy = 0.5;
@@ -326,6 +340,8 @@ export class GameEngine {
     this.flightControl = this.readFlightControl();
     this.difficulty = this.readDifficulty();
     this.assist = this.readAssist();
+    this.weatherPref = this.readWeatherPref();
+    this.scene.applyWeather(WEATHERS[this.weatherId()]);
     this.sim = this.createSim();
     this.newRecorder();
     this.joinInrun();
@@ -410,6 +426,7 @@ export class GameEngine {
           if (level === 'off' || level === 'standard' || level === 'beginner')
             this.setAssist(level);
         },
+        setWeather: (v: string) => this.setWeather(v),
         // Deterministic rival field for E2E ladder assertions: the live hill
         // and jumpIndex, one named tier at a time (≈5 ms).
         field: (tier: string) =>
@@ -511,6 +528,8 @@ export class GameEngine {
   setHill(id: string): void {
     this.hillId = id;
     this.scene.setHill(this.built());
+    // 'auto' weather is per-hill identity — restage after the swap.
+    this.scene.applyWeather(WEATHERS[this.weatherId()]);
     this.restart();
   }
 
@@ -670,6 +689,35 @@ export class GameEngine {
       /* not critical */
     }
     this.restart();
+  }
+
+  // ── Weather & time-of-day (M26) ───────────────────────────────────────────
+
+  private readWeatherPref(): 'auto' | WeatherId {
+    try {
+      const v = localStorage.getItem('esj-weather');
+      if (v === 'auto' || (v && isWeatherId(v))) return v;
+    } catch {
+      /* private mode */
+    }
+    return 'auto';
+  }
+
+  /** The condition actually on screen ('auto' resolves per hill identity). */
+  weatherId(): WeatherId {
+    return this.weatherPref === 'auto' ? weatherForAuto(this.hillId) : this.weatherPref;
+  }
+
+  setWeather(v: string): void {
+    if (v !== 'auto' && !isWeatherId(v)) return;
+    this.weatherPref = v;
+    try {
+      localStorage.setItem('esj-weather', v);
+    } catch {
+      /* private mode */
+    }
+    this.scene.applyWeather(WEATHERS[this.weatherId()]);
+    this.notify();
   }
 
   cycleCamera(): void {
@@ -1227,6 +1275,8 @@ export class GameEngine {
       quality: this.scene.qualityTier,
       difficulty: this.difficulty,
       assist: this.assist,
+      weather: this.weatherPref,
+      weatherActive: this.weatherId(),
       stats: this.statsOpen ? buildStatsView(this.records.load(), this.listHills()) : null,
       replayAvailable: this.lastReplay !== null,
       replayError: this.replayError,
@@ -1275,9 +1325,13 @@ export class GameEngine {
       fps: this.fps,
       envTrees: this.scene.envStats().trees,
       envCrowd: this.scene.envStats().crowd,
+      snowPoints: this.scene.snowStats().points,
+      snowInView: this.scene.snowStats().inview,
       difficulty: this.difficulty,
       assist: this.assist,
       windFactor: this.score?.windFactor ?? null,
+      weather: this.weatherPref,
+      weatherActive: this.weatherId(),
     };
   }
 

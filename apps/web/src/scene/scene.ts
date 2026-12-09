@@ -8,6 +8,8 @@ import { DebugOverlay } from './debug-overlay.ts';
 import { Windsock } from './windsock.ts';
 import { planEnvironment, type EnvironmentPlan } from './environment.ts';
 import { buildEnvironmentGroup } from './environment-mesh.ts';
+import { createRng, hashString } from '@esj/shared';
+import { WEATHERS, type WeatherSpec } from '../game/weather.ts';
 
 /** Replay Theater polyline capacity (M24): one point per snapshot + head. */
 const REPLAY_TRAIL_MAX = 4096;
@@ -25,17 +27,20 @@ export interface WindSample {
 
 const SKY = 0xbdd7ee;
 
+/** Tile the camera-following snowfall field wraps inside (m). */
+const SNOW_BOX = { x: 220, y: 150, z: 220 };
+
 /** Vertical gradient sky (zenith → horizon → ground haze), M19 identity pass. */
-function skyGradientTexture(): THREE.CanvasTexture {
+function skyGradientTexture(zenith: string, horizon: string, haze: string): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
   cv.width = 4;
   cv.height = 256;
   const ctx = cv.getContext('2d');
   if (ctx) {
     const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#5f92cc'); // zenith blue
-    g.addColorStop(0.52, '#bdd7ee'); // horizon, matches the fog color
-    g.addColorStop(1, '#dbe6ef'); // ground haze
+    g.addColorStop(0, zenith);
+    g.addColorStop(0.52, horizon);
+    g.addColorStop(1, haze);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 4, 256);
   }
@@ -75,6 +80,16 @@ export class GameScene {
   private envPlan: EnvironmentPlan | null = null;
   private skyDome: THREE.Mesh | null = null;
   private replayTrail: THREE.Line | null = null;
+  // Weather & time-of-day (M26, cosmetic-only): light staging + seeded snow.
+  private weather: WeatherSpec = WEATHERS.clear;
+  private readonly hemi = new THREE.HemisphereLight(0xcfe6ff, 0x9fb4c8, 1.1);
+  private hillCenter = { x: 0, y: 0 };
+  private baseFogFar = 2400;
+  private snow: THREE.InstancedMesh | null = null;
+  private snowBase: Float32Array | null = null; // x0,y0,z0,speed,phase,radius per flake
+  private snowPos: Float32Array | null = null; // last placed world positions
+  private readonly snowM = new THREE.Matrix4();
+  private snowT = 0;
 
   private readonly smoothPos = new THREE.Vector3(40, 60, 140);
   private readonly smoothTarget = new THREE.Vector3(40, 20, 0);
@@ -108,7 +123,7 @@ export class GameScene {
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(3400, 32, 16),
       new THREE.MeshBasicMaterial({
-        map: skyGradientTexture(),
+        map: skyGradientTexture('#5f92cc', '#bdd7ee', '#dbe6ef'),
         side: THREE.BackSide,
         fog: false,
         depthWrite: false,
@@ -123,7 +138,7 @@ export class GameScene {
       4000,
     );
 
-    this.scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x9fb4c8, 1.1));
+    this.scene.add(this.hemi);
     this.sun.position.set(-200, 260, 220);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
@@ -154,6 +169,7 @@ export class GameScene {
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
     this.rebuildEnvironment(); // density follows the tier; layout does not
+    this.rebuildSnow(); // flake budget follows the tier too
   }
 
   /** World dressing for the current hill + tier; layout is seeded per hill. */
@@ -175,6 +191,32 @@ export class GameScene {
     return {
       trees: this.envPlan?.trees.length ?? 0,
       crowd: this.envPlan?.crowd.length ?? 0,
+    };
+  }
+
+  /** Snowfall state (E2E probe for M26 weather staging). */
+  snowStats(): { points: number; visible: boolean; meanDist: number; inview: number } {
+    const n = this.snowBase ? this.snowBase.length / 6 : 0;
+    let meanDist = 0;
+    let inview = 0;
+    if (this.snow && this.snow.visible && this.snowPos) {
+      const cam = this.camera.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < n; i++) {
+        const x = this.snowPos[i * 3]!;
+        const y = this.snowPos[i * 3 + 1]!;
+        const z = this.snowPos[i * 3 + 2]!;
+        meanDist += Math.hypot(x - cam.x, y - cam.y, z - cam.z);
+        v.set(x, y, z).project(this.camera);
+        if (v.x > -1 && v.x < 1 && v.y > -1 && v.y < 1 && v.z > -1 && v.z < 1) inview++;
+      }
+      meanDist /= Math.max(1, n);
+    }
+    return {
+      points: this.snow && this.snow.visible ? n : 0,
+      visible: this.snow?.visible ?? false,
+      meanDist,
+      inview,
     };
   }
 
@@ -215,10 +257,10 @@ export class GameScene {
     const half = Math.max(b.maxX - b.minX, b.maxY - b.minY) * 0.75 + 60;
     Object.assign(this.sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half });
     this.sun.shadow.camera.updateProjectionMatrix();
-    this.sun.position.set(cx - 260, cy + 320, 240);
-    this.sun.target.position.set(cx, cy, 0);
-    this.sun.target.updateMatrixWorld();
-    (this.scene.fog as THREE.Fog).far = Math.max(1600, half * 6);
+    this.hillCenter = { x: cx, y: cy };
+    this.baseFogFar = Math.max(1600, half * 6);
+    // Restage light/fog/snow around this hill (weather survives hill swaps).
+    this.applyWeather(this.weather);
     if (this.skyDome) this.skyDome.position.set(cx, cy, 0); // keep the dome around the action
 
     // Opening shot: the established static overview, then the engine's rig
@@ -276,6 +318,140 @@ export class GameScene {
     if (this.replayTrail) this.replayTrail.visible = false;
   }
 
+  /**
+   * Weather & time-of-day (M26): restages sky, fog, key/fill light, exposure
+   * and snowfall around the current hill. Purely presentational — the
+   * simulation never sees any of it; wind stays the sim's own business.
+   */
+  applyWeather(w: WeatherSpec): void {
+    this.weather = w;
+    const domeMat = this.skyDome ? (this.skyDome.material as THREE.MeshBasicMaterial) : null;
+    if (domeMat) {
+      domeMat.map?.dispose();
+      domeMat.map = skyGradientTexture(w.skyZenith, w.skyHorizon, w.skyHaze);
+      domeMat.needsUpdate = true;
+    }
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.set(w.fogColor);
+    (this.scene.background as THREE.Color).set(w.fogColor);
+    fog.near = 260 * w.fogFarK;
+    fog.far = this.baseFogFar * w.fogFarK;
+    const az = (w.sunAzimuthDeg * Math.PI) / 180;
+    const el = (w.sunElevationDeg * Math.PI) / 180;
+    const r = 470;
+    this.sun.color.set(w.sunColor);
+    this.sun.intensity = w.sunIntensity;
+    this.sun.position.set(
+      this.hillCenter.x + r * Math.cos(el) * Math.sin(az),
+      this.hillCenter.y + r * Math.sin(el),
+      r * Math.cos(el) * Math.cos(az),
+    );
+    this.sun.target.position.set(this.hillCenter.x, this.hillCenter.y, 0);
+    this.sun.target.updateMatrixWorld();
+    this.hemi.color.set(w.hemiSky);
+    this.hemi.groundColor.set(w.hemiGround);
+    this.hemi.intensity = w.hemiIntensity;
+    this.renderer.toneMappingExposure = w.exposure;
+    this.rebuildSnow();
+  }
+
+  /**
+   * Snowflakes live in a camera-following box (a few hundred metres of tile,
+   * wrapped around the lens), seeded from the hill id — never Math.random,
+   * and their drift is a pure function of elapsed weather time, so two
+   * renders of one session look identical. Camera-relative placement keeps
+   * flakes in frame on every one of the six cameras; cosmetic only, so the
+   * determinism invariant of the sim is untouched.
+   *
+   * Deliberately an InstancedMesh, not THREE.Points: in headless software
+   * rendering point sprites reach the GL buffer (readPixels sees them) but
+   * never make it into the compositor, while this instanced path is exactly
+   * what crowd, banners and trees already render through.
+   */
+  private rebuildSnow(): void {
+    const wanted = Math.round(
+      (this.quality === 'high' ? 1600 : this.quality === 'medium' ? 900 : 350) *
+        this.weather.snowfall,
+    );
+    if (wanted === 0 || !this.built) {
+      if (this.snow) this.snow.visible = false;
+      return;
+    }
+    const seededFor = hashString('snow:' + this.built.def.id + ':' + String(wanted));
+    if (this.snow && this.snow.userData['seed'] === seededFor) {
+      this.snow.visible = true;
+      return;
+    }
+    if (this.snow) {
+      this.scene.remove(this.snow);
+      this.snow.dispose();
+      this.snow.geometry.dispose();
+      (this.snow.material as THREE.Material).dispose();
+      this.snow = null;
+      this.snowBase = null;
+      this.snowPos = null;
+    }
+    const rng = createRng(seededFor);
+    const base = new Float32Array(wanted * 6);
+    for (let i = 0; i < wanted; i++) {
+      base[i * 6] = rng.range(0, SNOW_BOX.x);
+      base[i * 6 + 1] = rng.range(0, SNOW_BOX.y);
+      base[i * 6 + 2] = rng.range(0, SNOW_BOX.z);
+      base[i * 6 + 3] = rng.range(4, 11); // fall speed m/s
+      base[i * 6 + 4] = rng.range(0, Math.PI * 2); // sway phase
+      base[i * 6 + 5] = rng.range(0.16, 0.42); // flake radius, m
+    }
+    const geo = new THREE.OctahedronGeometry(1, 0); // 8 tris, scaled per instance
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      toneMapped: false, // ACES would pull pure white down to snow-albedo luminance
+    });
+    const mesh = new THREE.InstancedMesh(geo, mat, wanted);
+    mesh.name = 'snowfall';
+    mesh.frustumCulled = false; // positions roam with the camera
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.userData['seed'] = seededFor;
+    this.snow = mesh;
+    this.snowBase = base;
+    this.snowPos = new Float32Array(wanted * 3);
+    this.snowT = 0;
+    this.scene.add(mesh);
+    this.stepSnow(0); // place immediately so the first frame already snows
+  }
+
+  private stepSnow(dt: number): void {
+    if (!this.snow || !this.snowBase || !this.snowPos) return;
+    this.snowT += dt;
+    const cam = this.camera.position;
+    const wrap = (v: number, span: number): number => ((v % span) + span) % span;
+    const m = this.snowM;
+    const n = this.snowBase.length / 6;
+    for (let i = 0; i < n; i++) {
+      const x0 = this.snowBase[i * 6]!;
+      const y0 = this.snowBase[i * 6 + 1]!;
+      const z0 = this.snowBase[i * 6 + 2]!;
+      const fall = this.snowBase[i * 6 + 3]! * this.snowT;
+      const phase = this.snowBase[i * 6 + 4]!;
+      const r = this.snowBase[i * 6 + 5]!;
+      const sway = Math.sin(this.snowT * 0.9 + phase);
+      // wrap() lands in [0, span), so centre the box on the camera by
+      // subtracting the half-span AFTER wrapping, not before.
+      const px = cam.x + wrap(x0 + sway * 2.5, SNOW_BOX.x) - SNOW_BOX.x / 2;
+      const py = cam.y + wrap(y0 - fall, SNOW_BOX.y) - SNOW_BOX.y / 2;
+      const pz =
+        cam.z + wrap(z0 + Math.cos(this.snowT * 0.6 + phase) * 1.8, SNOW_BOX.z) - SNOW_BOX.z / 2;
+      this.snowPos[i * 3] = px;
+      this.snowPos[i * 3 + 1] = py;
+      this.snowPos[i * 3 + 2] = pz;
+      m.makeScale(r, r, r);
+      m.setPosition(px, py, pz);
+      this.snow.setMatrixAt(i, m);
+    }
+    this.snow.instanceMatrix.needsUpdate = true;
+  }
   /**
    * Corridor ribbon (M17): the style corridor made visible in the world — a
    * translucent band between the lift-side and stall-side ride lines with a
@@ -531,6 +707,7 @@ export class GameScene {
     }
 
     this.overlay.update(view, surf.y, overlayOn);
+    if (this.snow && this.snow.visible) this.stepSnow(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -551,6 +728,12 @@ export class GameScene {
     window.removeEventListener('resize', this.onResize);
     this.overlay.dispose();
     if (this.hillGroup) disposeGroup(this.hillGroup);
+    if (this.snow) {
+      this.snow.dispose();
+      this.snow.geometry.dispose();
+      (this.snow.material as THREE.Material).dispose();
+      this.snow = null;
+    }
     disposeGroup(this.scene);
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.mount) {

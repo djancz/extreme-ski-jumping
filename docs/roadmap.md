@@ -346,6 +346,39 @@ file content, so no engine can drift a replay. Fixture added to `.prettierignore
 generated golden artifact (prettifying canonical JSON would destroy what the test
 asserts). 19 E2E (16 Chromium + 3 Firefox), 160 unit tests.
 
+**M26 (2026-12-09):** ✅ Weather & time-of-day staging — presentation-only by
+construction: `apps/web/src/game/weather.ts` carries six `WeatherSpec`s
+(clear/morning/overcast/dusk/night/snowfall — sky gradient, sun azimuth/elevation
+around hill centre, hemisphere light, fog colour + `fogFarK`, tone-mapping
+exposure, snowfall density). Nothing crosses into `@esj/sim`; wind remains the
+sim's own business, replays and records are untouched. `@esj/web` staging only.
+`'auto'` resolves from hill identity (`hashString('weather:'+hillId)` into the
+table) — deliberately not the wall clock, so a hill looks like itself every run;
+a pinned condition persists in `localStorage['esj-weather']` and the HUD select
+shows `auto — <resolved>`. Snowfall is a camera-following wrap box
+(`220×150×220 m`) of seeded octahedron flakes (budget 1600/900/350 × spec
+density by quality tier); drift is a pure function of elapsed weather time, so
+the theater replays it identically. Two hard lessons, both regression-guarded:
+(1) **the shared RNG was biased** — `createRng` carried the widely copy-pasted
+sfc32 variant that omits the output-feedback line (`c += t`), degenerates toward
+a rotation and draws means 0.58–0.61 with even/odd parity skew; it hid by
+cluster-flaking the snow layout out of the frustum. Fixed with corrected sfc32
+
+- 12-draw warm-up + burst-statistics regression test; the wind stream shifts, so
+  `e2e/fixtures/replay-proto100.json` was regenerated and all calibration bands held. (2)
+  **point sprites never composite** under headless SwiftShader (proven: `readPixels` shows
+  them, page screenshots never do) — snow is an `InstancedMesh` (the crowd/banners path),
+  white `MeshBasicMaterial` with `toneMapped: false` (ACES otherwise pulls snow-white
+  below the slope's albedo). `e2e/weather.spec.ts` (3 tests): auto resolves identically
+  across fresh contexts and matches the HUD label; snowfall flakes reach the frustum
+  (`snowInView > 0` — the gate that caught the RNG bug); pins persist across reload and
+  the HUD select drives the engine (clear ⇒ 0 flakes). Also de-flaked the keyboard-takeoff
+  spec: CDP key round-trips under software rendering can consume the entire ~2 s inrun
+  between commands, so the whole keydown→charge→release→takeoff lifecycle now runs as one
+  in-page rAF loop against the production `window` listeners, restart-and-retry on missed
+  windows. 22 E2E (19 Chromium + 3 Firefox), 166 unit tests. Remaining Phase 3:
+  Extreme/Sandbox modes with record quarantine, GameAudio audit.
+
 ## Phase 4 — Competitive multiplayer `[ ]`
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with

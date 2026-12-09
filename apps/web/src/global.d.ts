@@ -20,6 +20,8 @@ export interface EsjDebug {
   setDifficulty(tier: string): void;
   /** M20: player assist level ('off' | 'standard' | 'beginner'). */
   setAssist(level: string): void;
+  /** M26: 'auto' or a weather id; restages light/sky/fog/snow instantly. */
+  setWeather(v: string): void;
   /** M20: deterministic rival field for the live hill + jumpIndex at a tier. */
   field(tier: string): { name: string; distanceM: number; points: number }[];
   /** M23: canonical `esj-replay-v1` JSON of the last finished jump. */

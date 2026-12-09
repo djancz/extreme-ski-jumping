@@ -31,6 +31,10 @@ interface Probe {
   difficulty: string;
   assist: string;
   windFactor: number | null;
+  snowPoints: number;
+  snowInView: number;
+  weather: 'auto' | string;
+  weatherActive: string;
 }
 
 interface Stream {
@@ -690,43 +694,82 @@ test.describe('playable prototype — full jump loop', () => {
     await page.goto('/');
     await waitForRun(page);
 
-    await page.keyboard.down('Space'); // real keydown on the production path
-    await expect
-      .poll(async () => (await probe(page))?.charge, { timeout: 8_000 })
-      .toBeGreaterThan(0.9); // inrun crouch → takeoff charge wired
-
-    // Space release near the edge is the takeoff press. The release and its
-    // observation run as one in-page rAF loop: software rendering cannot
-    // deliver or observe CDP events at game timing precision, and page-side
-    // polling latency can outlive the whole 4 s flight. The press *quality*
-    // achievable only at real frame rates is not asserted here — the wiring
-    // is (press-quality physics is covered by the headless suite).
+    // Full keyboard lifecycle runs as ONE in-page rAF loop dispatching
+    // KeyboardEvents to the production window listeners (input.ts). CDP key
+    // round-trips are the flake source: under software rendering each command
+    // costs hundreds of ms of wall time while the sim keeps advancing, so a
+    // real keydown/keyup can land after the ~2 s inrun is already over.
+    // Events here hit the same handlers a physical press does. The press
+    // *quality* achievable only at real frame rates is not asserted — the
+    // wiring is (press-quality physics is covered by the headless suite).
     const result = await page.evaluate(
       () =>
-        new Promise<{ released: boolean; tookOff: boolean }>((resolve) => {
-          let released = false;
-          const tick = (): void => {
-            const p = (window as unknown as EsjWindow).__esj?.probe();
-            if (!p) return resolve({ released, tookOff: false });
-            if (!released && p.phase === 'inrun') {
-              // Under software rendering sim state advances in frame-sized
-              // jumps; release as soon as the ideal point is within one frame.
-              const frameStep = (p.speedMs / Math.max(1, p.fps)) * 1.25;
-              if (p.trackS >= p.tableEdgeS - p.idealLeadM - frameStep) {
-                window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }));
-                released = true;
+        new Promise<{ released: boolean; tookOff: boolean; maxCharge: number; attempts: number }>(
+          (resolve) => {
+            const send = (type: 'keydown' | 'keyup'): void => {
+              window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', bubbles: true }));
+            };
+            let attempts = 1;
+            let holding = false;
+            let released = false;
+            let maxCharge = 0;
+            const retry = (): void => {
+              attempts++;
+              holding = false;
+              released = false;
+              maxCharge = 0;
+              (window as unknown as EsjWindow).__esj?.restart();
+            };
+            const tick = (): void => {
+              const p = (window as unknown as EsjWindow).__esj?.probe();
+              if (!p) {
+                requestAnimationFrame(tick);
+                return;
               }
-            }
-            if (p.takeoffAgeS !== null) return resolve({ released, tookOff: true });
-            if (p.phase === 'stopped') return resolve({ released, tookOff: false });
+              maxCharge = Math.max(maxCharge, p.charge ?? 0);
+              if (p.phase === 'inrun') {
+                if (!holding) {
+                  send('keydown'); // production path: window keydown → crouch charge
+                  holding = true;
+                }
+                if (!released) {
+                  // Software rendering advances sim state in frame-sized
+                  // jumps; release as soon as the ideal point is within a frame.
+                  const frameStep = (p.speedMs / Math.max(1, p.fps)) * 1.25;
+                  if (p.trackS >= p.tableEdgeS - p.idealLeadM - frameStep) {
+                    send('keyup'); // the takeoff press
+                    released = true;
+                  }
+                }
+              } else if (p.takeoffAgeS !== null || p.phase === 'stopped') {
+                if (released && maxCharge > 0.9) {
+                  return resolve({
+                    released,
+                    tookOff: p.takeoffAgeS !== null,
+                    maxCharge,
+                    attempts,
+                  });
+                }
+                if (attempts >= 5) {
+                  return resolve({
+                    released,
+                    tookOff: p.takeoffAgeS !== null,
+                    maxCharge,
+                    attempts,
+                  });
+                }
+                retry(); // lost the window to a frame hitch — fresh run
+              }
+              requestAnimationFrame(tick);
+            };
             requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
-        }),
+          },
+        ),
     );
+
+    expect(result.maxCharge, 'crouch charge never built during inrun').toBeGreaterThan(0.9);
     expect(result.released, 'release watcher did not fire during inrun').toBe(true);
     expect(result.tookOff, 'no takeoff after the keyboard release').toBe(true);
-    await page.keyboard.up('Space');
   });
 
   test('replay theater (M24): record, watch, slow-mo, scrub, save/load round-trip', async ({
