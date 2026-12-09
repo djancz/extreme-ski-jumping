@@ -431,6 +431,10 @@ documented tolerances, spectator streaming of snapshot feeds, leaderboards, Dock
 deployment for local/server hosting. Exit: two humans complete a validated 3-round
 competition with spectating, including reconnects.
 
+`ADR-0014` (proposed 2026-12-09): server-authoritative re-sim over WebSocket, replay v1 as
+the wire format, measured validation tolerance, SQLite persistence; the first milestone
+starts after the Phase 3 playtest.
+
 ## Phase 5 — Tournaments & career `[ ]`
 
 Tournament engine (multi-round/multi-hill, qualification/elimination, standings,
