@@ -7,6 +7,7 @@
  *  V          hold = V-style open
  *  L          telemark stance before landing
  *  R          restart    C / 1…6 camera    O  debug overlay    P  record book
+ *  T          replay theater (watch the last jump back)
  */
 
 export interface InputHeld {
@@ -29,6 +30,7 @@ export interface InputBindings {
   onSetCamera(index: number): void;
   onToggleOverlay(): void;
   onToggleStats(): void;
+  onToggleTheater(): void;
 }
 
 const GAME_CODES = new Set([
@@ -40,6 +42,7 @@ const GAME_CODES = new Set([
   'KeyV',
   'KeyB',
   'KeyL',
+  'KeyT',
   'Enter',
   'KeyR',
   'KeyC',
@@ -137,6 +140,9 @@ export class InputController {
         break;
       case 'KeyP':
         this.bindings.onToggleStats();
+        break;
+      case 'KeyT':
+        this.bindings.onToggleTheater();
         break;
     }
   }

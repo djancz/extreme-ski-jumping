@@ -40,6 +40,7 @@ import {
   type FlightControlMode,
 } from './flight-control.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
+import { ReplayTheater, theaterTrailPoints, THEATER_SPEEDS, type TheaterSpeed } from './theater.ts';
 import {
   buildMeet,
   compPlayerRank,
@@ -146,6 +147,23 @@ export interface HudSnapshot {
   assist: AssistLevel;
   /** Record book overlay (M21, key P); null while closed. */
   stats: StatsView | null;
+  /** Replay Theater (M24): a replay is watchable once a jump has finished. */
+  replayAvailable: boolean;
+  /** Honest reason when a replay failed to decode/stage (theater UI shows it). */
+  replayError: string | null;
+  theater: {
+    playing: boolean;
+    speed: number;
+    tick: number;
+    totalTicks: number;
+    timeS: number;
+    phase: PhaseId;
+    hillId: string;
+    outcome: string;
+    distanceM: number;
+    trajectoryOn: boolean;
+    events: { tick: number; label: string }[];
+  } | null;
 }
 
 export interface E2eProbe {
@@ -229,6 +247,11 @@ export class GameEngine {
   // survives restart() so the last jump stays exportable from the console.
   private rec: ReplayRecorder | null = null;
   private lastReplay: ReplayFile | null = null;
+  // Replay Theater (M24): pure playback over a ReplayFile; while open the
+  // live sim is untouched and the scene renders recorded states.
+  private theater: ReplayTheater | null = null;
+  private theaterTrajectory = true;
+  private replayError: string | null = null;
   private takeoffT: number | null = null;
   private takeoff: HudSnapshot['takeoff'] = null;
   private landing: LandingEvent | null = null;
@@ -296,6 +319,7 @@ export class GameEngine {
       onSetCamera: (i) => this.setCamera(i),
       onToggleOverlay: () => this.toggleOverlay(),
       onToggleStats: () => this.toggleStats(),
+      onToggleTheater: () => this.toggleTheater(),
     });
     this.input.attach();
     window.addEventListener('pointermove', this.onPointerMove);
@@ -352,6 +376,25 @@ export class GameEngine {
         // jump (null until one completes), plus an encode/decode self-check.
         exportReplay: () => (this.lastReplay ? encodeReplay(this.lastReplay) : null),
         replayProbe: () => this.replayProbe(),
+        // M24 theater: deterministic playback control for E2E.
+        toggleTheater: () => this.toggleTheater(),
+        theaterState: () =>
+          this.theater
+            ? {
+                playing: this.theater.playing,
+                speed: this.theater.speed,
+                tick: this.theater.currentTick,
+                totalTicks: this.theater.totalTicks,
+                hillId: this.theater.file.header.hillId,
+                trajectoryOn: this.theaterTrajectory,
+              }
+            : null,
+        theaterSeek: (tick: number) => this.theaterSeek(tick),
+        theaterStep: (ticks: number) => this.theaterStep(ticks),
+        theaterLoad: (json: string) => this.theaterLoad(json),
+        theaterSetSpeed: (s: number) => {
+          if (THEATER_SPEEDS.includes(s as TheaterSpeed)) this.theaterSetSpeed(s as TheaterSpeed);
+        },
         setFlightControl: (mode: string) => {
           if (isFlightControlMode(mode)) this.setFlightControl(mode);
         },
@@ -377,6 +420,7 @@ export class GameEngine {
   }
 
   dispose(): void {
+    this.closeTheater();
     cancelAnimationFrame(this.raf);
     this.input.detach();
     window.removeEventListener('pointermove', this.onPointerMove);
@@ -389,6 +433,7 @@ export class GameEngine {
   }
 
   restart(): void {
+    this.closeTheater(); // a new attempt always takes the scene back from replay
     const roundDone = this.score !== null;
     this.jumpIndex++;
     this.sim = this.createSim();
@@ -754,6 +799,106 @@ export class GameEngine {
     };
   }
 
+  // ── Replay Theater (M24) ──────────────────────────────────────────────────
+
+  /** T — watch the last jump back (or close the theater). */
+  toggleTheater(): void {
+    if (this.theater) this.closeTheater();
+    else if (this.lastReplay) this.openTheater(this.lastReplay);
+  }
+
+  /** Play any decoded replay (the last jump, or a loaded .esjreplay file). */
+  openTheater(file: ReplayFile): void {
+    this.closeTheater();
+    if (!HILL_CATALOG[file.header.hillId]) {
+      this.replayError = `Replay is from unknown hill '${file.header.hillId}' — cannot stage it.`;
+      this.notify();
+      return;
+    }
+    if (file.header.hillId !== this.hillId) this.setHill(file.header.hillId);
+    this.theater = new ReplayTheater(file);
+    this.replayError = null;
+    window.addEventListener('keydown', this.onTheaterKey);
+    this.scene.resetVisual();
+    if (this.theaterTrajectory) this.scene.setReplayTrail(theaterTrailPoints(file, 0));
+    this.notify();
+  }
+
+  closeTheater(): void {
+    const was = this.theater;
+    this.theater = null;
+    window.removeEventListener('keydown', this.onTheaterKey);
+    if (!was) return;
+    this.scene.setReplayTrail(null);
+    this.curr = this.sim.getState(); // hand the scene back to the live sim
+    this.prev = this.curr;
+    this.notify();
+  }
+
+  /** Load a saved .esjreplay (canonical esj-replay-v1 JSON). */
+  theaterLoad(json: string): void {
+    try {
+      this.openTheater(decodeReplay(json));
+    } catch (e) {
+      this.replayError = e instanceof Error ? e.message : String(e);
+      this.notify();
+    }
+  }
+
+  /** Canonical JSON of what's on stage (or the last jump) — for saving. */
+  theaterJson(): string | null {
+    const f = this.theater?.file ?? this.lastReplay;
+    return f ? encodeReplay(f) : null;
+  }
+
+  theaterToggle(): void {
+    this.theater?.toggle();
+    this.notify();
+  }
+  theaterStep(ticks: number): void {
+    this.theater?.step(ticks);
+    this.notify();
+  }
+  theaterSeek(tick: number): void {
+    this.theater?.seek(tick);
+    this.notify();
+  }
+  theaterSetSpeed(s: TheaterSpeed): void {
+    this.theater?.setSpeed(s);
+    this.notify();
+  }
+  theaterToggleTrajectory(): void {
+    this.theaterTrajectory = !this.theaterTrajectory;
+    if (!this.theaterTrajectory) this.scene.setReplayTrail(null);
+    this.notify();
+  }
+
+  /** Keys live only while the theater is open (T itself stays global). */
+  private readonly onTheaterKey = (e: KeyboardEvent): void => {
+    const t = this.theater;
+    if (!t) return;
+    switch (e.code) {
+      case 'Space':
+        e.preventDefault();
+        if (!e.repeat) t.toggle();
+        break;
+      case 'ArrowLeft':
+        e.preventDefault();
+        t.step(e.shiftKey ? -10 : -1);
+        break;
+      case 'ArrowRight':
+        e.preventDefault();
+        t.step(e.shiftKey ? 10 : 1);
+        break;
+      case 'Escape':
+        this.closeTheater();
+        return;
+      default:
+        return;
+    }
+    this.notify();
+  };
+
   private readQuality(): QualityTier {
     try {
       const v = localStorage.getItem('esj-quality');
@@ -1078,6 +1223,23 @@ export class GameEngine {
       difficulty: this.difficulty,
       assist: this.assist,
       stats: this.statsOpen ? buildStatsView(this.records.load(), this.listHills()) : null,
+      replayAvailable: this.lastReplay !== null,
+      replayError: this.replayError,
+      theater: this.theater
+        ? {
+            playing: this.theater.playing,
+            speed: this.theater.speed,
+            tick: this.theater.currentTick,
+            totalTicks: this.theater.totalTicks,
+            timeS: this.theater.state().timeS,
+            phase: this.theater.state().phase,
+            hillId: this.theater.file.header.hillId,
+            outcome: this.theater.file.header.outcome ?? 'unknown',
+            distanceM: this.theater.file.header.distanceM ?? 0,
+            trajectoryOn: this.theaterTrajectory,
+            events: this.theater.events().map((e) => ({ tick: e.tick, label: e.label })),
+          }
+        : null,
     };
   }
 
@@ -1119,6 +1281,24 @@ export class GameEngine {
     this.lastFrameMs = now;
     if (dt > 0) this.fps = this.fps * 0.92 + (1 / dt) * 0.08;
     this.pointerVel.tick(dt);
+
+    // Replay Theater: the live sim is not touched — recorded states drive the
+    // same scene path as live flight (camera, overlay and hill stay in charge).
+    if (this.theater) {
+      this.theater.advance(dt);
+      const view = this.theater.state();
+      if (this.theaterTrajectory) {
+        this.scene.setReplayTrail(theaterTrailPoints(this.theater.file, this.theater.currentTick));
+      }
+      this.scene.update(view, dt, this.cameraMode, this.overlayOn, this.sim.sampleWind());
+      this.hudAccum += dt;
+      if (this.hudAccum >= 1 / 30) {
+        this.hudAccum = 0;
+        this.notify();
+      }
+      this.raf = requestAnimationFrame(this.frame);
+      return;
+    }
 
     this.acc += dt;
     let steps = 0;

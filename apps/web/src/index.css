@@ -561,3 +561,99 @@ b.minus {
   opacity: 0.85;
   align-self: flex-end;
 }
+
+/* ── Replay Theater (M24) ──────────────────────────────────────────────── */
+
+.replay-open {
+  position: absolute;
+  bottom: 124px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.theater {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(900px, 94vw);
+  background: var(--esj-panel);
+  backdrop-filter: blur(6px);
+  border-radius: 12px;
+  padding: 10px 16px 12px;
+  line-height: 1.4;
+}
+.theater-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.theater-title {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.theater-head .dim {
+  margin-left: auto;
+}
+.theater-track {
+  position: relative;
+  margin: 10px 0 26px;
+}
+.theater-track input[type='range'] {
+  width: 100%;
+  accent-color: var(--esj-accent-soft);
+}
+.hud-layer input[type='range'] {
+  pointer-events: auto;
+}
+.theater-mark {
+  position: absolute;
+  top: 16px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--esj-accent-soft);
+  white-space: nowrap;
+  text-align: center;
+}
+.theater-mark i {
+  display: block;
+  width: 2px;
+  height: 8px;
+  margin: 0 auto 1px;
+  background: var(--esj-accent-soft);
+}
+.theater-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0;
+}
+.theater-btn {
+  background: rgba(31, 111, 255, 0.22);
+  color: var(--esj-snow);
+  border: 1px solid rgba(121, 170, 255, 0.5);
+  border-radius: 7px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.theater-btn.active {
+  background: var(--esj-accent);
+  border-color: var(--esj-accent-soft);
+}
+.theater-btn:hover {
+  background: rgba(31, 111, 255, 0.45);
+}
+.theater-speeds {
+  display: inline-flex;
+  gap: 4px;
+  margin: 0 4px;
+}
+.theater-error {
+  color: var(--esj-warn);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.hidden-file {
+  display: none;
+}

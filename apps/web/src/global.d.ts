@@ -34,6 +34,22 @@ export interface EsjDebug {
     outcome: string;
     roundTripStable: boolean;
   } | null;
+  /** M24: open/close the Replay Theater over the last jump. */
+  toggleTheater(): void;
+  /** M24: live playback cursor state (null when the theater is closed). */
+  theaterState(): {
+    playing: boolean;
+    speed: number;
+    tick: number;
+    totalTicks: number;
+    hillId: string;
+    trajectoryOn: boolean;
+  } | null;
+  theaterSeek(tick: number): void;
+  theaterStep(ticks: number): void;
+  theaterSetSpeed(speed: number): void;
+  /** M24: feed saved esj-replay-v1 JSON onto the theater stage. */
+  theaterLoad(json: string): void;
 }
 
 declare global {

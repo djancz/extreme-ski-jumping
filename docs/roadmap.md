@@ -311,6 +311,22 @@ procedural audio (wind/carving/impact/crowd); Extreme Mode + Sandbox Mode UIs wi
 record quarantine. Exit: replay byte-stable playback across Chrome/Firefox in CI; audio
 present; both modes playable.
 
+**M24 (2026-12-09):** ✅ Replay Theater UI — Phase 3 replay scope done. T opens a theater
+over the last jump (button after landing, too); the pure `ReplayTheater` cursor
+(apps/web/src/game/theater.ts) advances a decoded file at 240 Hz × speed while the live
+sim is untouched — recorded states render through the same scene.update path, so all six
+cameras and the debug vectors work on replays. Timeline: scrub slider +
+Takeoff/Wobble/Landing/Run-out event marks; playback at ¼×/½×/1×/2× slow-mo ladder;
+frame-step ←/→ (Shift ×10) pauses; trajectory polyline (violet, scene-level, independent
+of the O overlay) draws itself along the cursor. Save writes canonical `esj-replay-v1`
+JSON as `esj-<hill>-<dist>.esjreplay`; open runs the same decodeReplay validation as CI —
+a hostile file shows the honest `replay: invalid file — …` line in the panel instead of
+crashing or reshaping. Opening a foreign hill switches to it first so geometry always
+matches the recording; R/Escape/T take the scene back to the live jump. Played in-browser
+(headless Chromium): 48–73 m jumps recorded →watched → scrubbed/stepped → exported and
+re-staged byte-identically, marks and slow-mo verified through the HUD. New E2E covers
+record→watch→scrub→load→close (13 E2E total), 160 unit tests.
+
 ## Phase 4 — Competitive multiplayer `[ ]`
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with

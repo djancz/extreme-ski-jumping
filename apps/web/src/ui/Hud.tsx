@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import type { AssistLevel, ProfileId } from '@esj/sim';
 import { DRILLS, type DrillId } from '../game/drills.ts';
 import type { GameEngine, HudCue, HudSnapshot } from '../game/engine.ts';
@@ -7,6 +7,7 @@ import { DIFFICULTY_LABELS, DIFFICULTY_TIERS, type DifficultyTier } from '../gam
 import { recordTags } from '../game/stats.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
+import { THEATER_SPEEDS } from '../game/theater.ts';
 
 const CUE_TEXT: Record<HudCue, string> = {
   'roll-in': 'Hold SPACE to crouch and charge the takeoff',
@@ -102,6 +103,18 @@ function Hud({ engine }: { engine: GameEngine }) {
   const fresh = (tS: number): boolean => s.timeS - tS < 4;
   const hills = engine.listHills();
   const landingFresh = s.landing !== null && fresh(s.landing.timeS);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const th = s.theater; // const: keeps non-null narrowing inside JSX callbacks
+
+  const saveReplay = (): void => {
+    const json = engine.theaterJson();
+    if (!json || !s.theater) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = `esj-${s.theater.hillId}-${s.theater.distanceM.toFixed(1)}m.esjreplay`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
 
   return (
     <>
@@ -511,6 +524,142 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
+      {!s.theater && s.replayAvailable && s.phase === 'stopped' && (
+        <div className="replay-open">
+          <button
+            type="button"
+            className="theater-btn"
+            data-testid="btn-watch-replay"
+            onClick={() => engine.toggleTheater()}
+          >
+            ▶ Watch last jump (T)
+          </button>
+        </div>
+      )}
+
+      {th && (
+        <div className="theater" data-testid="hud-theater">
+          <div className="theater-head">
+            <span className="theater-title" data-testid="theater-title">
+              Replay · {th.distanceM.toFixed(1)} m · {th.outcome}
+            </span>
+            <span className="dim">
+              {th.phase} · {th.timeS.toFixed(1)} s · {((th.tick / th.totalTicks) * 100).toFixed(0)}{' '}
+              %
+            </span>
+            <button
+              type="button"
+              className="theater-btn"
+              data-testid="theater-close"
+              onClick={() => engine.closeTheater()}
+            >
+              ✕ close (T)
+            </button>
+          </div>
+          <div className="theater-track" data-testid="theater-track">
+            <input
+              type="range"
+              min={0}
+              max={th.totalTicks}
+              value={th.tick}
+              data-testid="theater-scrub"
+              onChange={(e) => engine.theaterSeek(Number(e.target.value))}
+              aria-label="replay timeline"
+            />
+            {th.events.map((ev) => (
+              <span
+                key={`${ev.tick}-${ev.label}`}
+                className="theater-mark"
+                style={{ left: `${(ev.tick / th.totalTicks!) * 100}%` }}
+                title={ev.label}
+              >
+                <i />
+                {ev.label}
+              </span>
+            ))}
+          </div>
+          <div className="theater-controls">
+            <button
+              type="button"
+              className="theater-btn"
+              data-testid="theater-play"
+              onClick={() => engine.theaterToggle()}
+            >
+              {th.playing ? '⏸ pause' : '▶ play'}
+            </button>
+            <button
+              type="button"
+              className="theater-btn"
+              data-testid="theater-step-back"
+              onClick={() => engine.theaterStep(-1)}
+              title="Frame step back (←; Shift ×10)"
+            >
+              ⏮ −1
+            </button>
+            <button
+              type="button"
+              className="theater-btn"
+              data-testid="theater-step-fwd"
+              onClick={() => engine.theaterStep(1)}
+              title="Frame step forward (→; Shift ×10)"
+            >
+              +1 ⏭
+            </button>
+            <span className="theater-speeds" role="group" aria-label="playback speed">
+              {THEATER_SPEEDS.map((sp) => (
+                <button
+                  key={sp}
+                  type="button"
+                  className={`theater-btn ${th.speed === sp ? 'active' : ''}`}
+                  data-testid={`theater-speed-${sp}`}
+                  onClick={() => engine.theaterSetSpeed(sp)}
+                >
+                  {sp === 0.25 ? '¼×' : sp === 0.5 ? '½×' : `${sp}×`}
+                </button>
+              ))}
+            </span>
+            <button
+              type="button"
+              className={`theater-btn ${th.trajectoryOn ? 'active' : ''}`}
+              data-testid="theater-trail"
+              onClick={() => engine.theaterToggleTrajectory()}
+            >
+              trajectory
+            </button>
+            <button type="button" className="theater-btn" onClick={() => saveReplay()}>
+              ⤓ save .esjreplay
+            </button>
+            <button
+              type="button"
+              className="theater-btn"
+              data-testid="theater-load"
+              onClick={() => fileRef.current?.click()}
+            >
+              ⤒ open .esjreplay
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".esjreplay,application/json"
+              className="hidden-file"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void f.text().then((t) => engine.theaterLoad(t));
+                e.target.value = '';
+              }}
+            />
+          </div>
+          {s.replayError && (
+            <p className="theater-error" data-testid="theater-error">
+              {s.replayError}
+            </p>
+          )}
+          <p className="dim">
+            SPACE play/pause · ←/→ frame-step (Shift ×10) · C / 1–6 cameras · O vectors · T close
+          </p>
+        </div>
+      )}
+
       <div className="panel panel-br dim" data-testid="hud-keys">
         {s.flightControl === 'keyboard'
           ? 'SPACE crouch/takeoff · ↑↓ pitch · V style · B telemark · R restart · C camera · O debug · M sound'
@@ -518,6 +667,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             ? 'SPACE crouch/takeoff · aim the ribbon with the mouse (centre = ride it) · V style · B telemark · R'
             : 'SPACE crouch/takeoff · mouse up/down = pitch rate · V style · B telemark · R'}
         {s.muted ? ' · MUTED' : ''} · P record book
+        {s.replayAvailable ? ' · T replay' : ''}
         <br />
         cameras 1–{CAMERA_MODES.length}: side · chase · cockpit · TV · fan POV · overview
       </div>

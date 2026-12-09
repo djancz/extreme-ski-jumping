@@ -55,16 +55,17 @@ across an abyss. The tension is always the same: _master the flight, survive the
 
 ## 3. Controls (keyboard + mouse flight, gamepad later)
 
-| Action                        | Keyboard                                      |
-| ----------------------------- | --------------------------------------------- |
-| Inrun crouch (charge takeoff) | `Space` hold to charge, release near the gate |
-| Torso pitch (keyboard scheme) | `↑`/`↓` or `W`/`S` (bang-bang)                |
-| V-style opening               | `V` hold                                      |
-| Telemark stance               | `B` (`L` / `Enter` alias)                     |
-| Restart                       | `R` (anytime)                                 |
-| Camera cycle / set            | `C`, `1`–`6`                                  |
-| Debug overlay                 | `O`                                           |
-| Sound on/off                  | `M`                                           |
+| Action                        | Keyboard                                                                |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| Inrun crouch (charge takeoff) | `Space` hold to charge, release near the gate                           |
+| Torso pitch (keyboard scheme) | `↑`/`↓` or `W`/`S` (bang-bang)                                          |
+| V-style opening               | `V` hold                                                                |
+| Telemark stance               | `B` (`L` / `Enter` alias)                                               |
+| Restart                       | `R` (anytime)                                                           |
+| Camera cycle / set            | `C`, `1`–`6`                                                            |
+| Debug overlay                 | `O`                                                                     |
+| Sound on/off                  | `M`                                                                     |
+| Replay theater                | `T` (after a jump; `SPACE` play/pause, `←`/`→` frame-step, `Shift` ×10) |
 
 Flight steering is selectable (`Fly` in the HUD, persisted): keyboard keys, **Mouse:
 follow**, or **Mouse: drag** (vertical pointer velocity = pitch rate). In follow mode
@@ -165,6 +166,10 @@ aero-efficiency loss moments — "why did this jump work?" is a first-class UI f
   Implemented (M21): the **record book** (`P`) — hill medals per physics profile with
   honesty tags, headline realistic stats, and a recent-jumps ledger; menus land with
   the replay theater.
+  Implemented (M24): the **replay theater** (`T`) — the last jump plays back through
+  the codec's snapshots (never a re-simulation): scrub timeline with event marks,
+  slow-mo ladder, frame-step, trajectory polyline, and `.esjreplay` save/load that
+  runs the same strict decoder validation as CI.
 
 Implemented (M19): the venue itself carries the identity — every hill is dressed
 deterministically (seeded per hill id) with a conifer forest, grandstands with crowds,

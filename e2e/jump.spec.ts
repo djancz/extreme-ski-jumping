@@ -50,9 +50,28 @@ type EsjWindow = {
     setDifficulty(tier: string): void;
     setAssist(level: string): void;
     field(tier: string): { name: string; distanceM: number; points: number }[];
+    /** M23/M24 replay: export, self-check and theater control. */
+    exportReplay(): string | null;
+    toggleTheater(): void;
+    theaterState(): TheaterState | null;
+    theaterSeek(tick: number): void;
+    theaterStep(ticks: number): void;
+    theaterLoad(json: string): void;
     scene: GameSceneRef;
   };
 };
+
+type TheaterState = {
+  playing: boolean;
+  speed: number;
+  tick: number;
+  totalTicks: number;
+  hillId: string;
+  trajectoryOn: boolean;
+};
+
+const theaterState = (page: Page): Promise<TheaterState | null> =>
+  page.evaluate(() => (window as unknown as EsjWindow).__esj?.theaterState() ?? null);
 
 /** Structural view of the GameScene privates we assert on (dev handle). */
 type GameSceneRef = {
@@ -708,5 +727,77 @@ test.describe('playable prototype — full jump loop', () => {
     expect(result.released, 'release watcher did not fire during inrun').toBe(true);
     expect(result.tookOff, 'no takeoff after the keyboard release').toBe(true);
     await page.keyboard.up('Space');
+  });
+
+  test('replay theater (M24): record, watch, slow-mo, scrub, save/load round-trip', async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await page.goto('/');
+    await flyJump(page, { shots: false });
+    await expect.poll(() => probe(page).then((p) => p?.phase), { timeout: 60_000 }).toBe('stopped');
+
+    // The codec recorded the jump: export → decode self-check must be byte-stable.
+    const info = await page.evaluate(
+      () =>
+        (
+          window as unknown as { __esj?: { replayProbe?(): Record<string, unknown> } }
+        ).__esj?.replayProbe?.() ?? null,
+    );
+    expect(info, 'no replay recorded for a finished jump').not.toBeNull();
+    expect(info!.roundTripStable).toBe(true);
+    const json = await page.evaluate(
+      () => (window as unknown as EsjWindow).__esj?.exportReplay() ?? null,
+    );
+    expect(json).toBeTruthy();
+
+    // Open through the HUD button: playback runs, timeline marks the landing.
+    await page.getByTestId('btn-watch-replay').click();
+    const open = await theaterState(page);
+    expect(open?.totalTicks).toBeGreaterThan(600);
+    expect(open?.trajectoryOn).toBe(true);
+    await expect(page.getByTestId('theater-title')).toContainText('Replay ·');
+    await expect
+      .poll(
+        () =>
+          theaterState(page).then((t) => {
+            if (t && !t.playing && t.tick >= t.totalTicks) return 'end'; // slow render may finish
+            return t?.playing === true;
+          }),
+        { timeout: 5_000, message: 'theater playback never ran' },
+      )
+      .toBeTruthy();
+
+    // Pause first, then scrub: the cursor follows the slider exactly (the 3D
+    // render of recorded states is asserted visually — the state source is the codec).
+    await page.getByTestId('theater-play').click(); // pause
+    expect((await theaterState(page))?.playing).toBe(false);
+    await page.getByTestId('theater-scrub').fill('100');
+    const scrub = await theaterState(page);
+    expect(scrub?.tick).toBe(100);
+    const held = scrub!.tick;
+    await page.waitForTimeout(300);
+    expect((await theaterState(page))?.tick, 'paused playback kept advancing').toBe(held);
+
+    // Frame-step (keyboard path) steps exactly one tick while paused.
+    await page.keyboard.press('ArrowRight');
+    expect((await theaterState(page))?.tick).toBe(held + 1);
+
+    // Save/load honesty: a hostile file surfaces a readable error, the real
+    // export re-stages cleanly through the same engine entry as the file input.
+    await page.evaluate(() => (window as unknown as EsjWindow).__esj?.theaterLoad('{"header":{}}'));
+    await expect(page.getByTestId('theater-error')).toContainText('invalid file');
+    await page.evaluate((j) => (window as unknown as EsjWindow).__esj?.theaterLoad(j), json!);
+    await expect(page.getByTestId('theater-error')).toHaveCount(0);
+    const staged = await theaterState(page);
+    expect(staged?.hillId).toBe('proto-100');
+    expect(staged?.totalTicks).toBe(open!.totalTicks);
+    await page.screenshot({ path: '/tmp/esj/m5-shots/34-m24-theater.png' });
+
+    // Closing hands the live sim back; a new attempt starts clean.
+    await page.keyboard.press('Escape');
+    expect(await theaterState(page)).toBeNull();
+    await page.keyboard.press('r');
+    await expect.poll(() => probe(page).then((p) => p?.phase), { timeout: 3_000 }).toBe('inrun');
   });
 });

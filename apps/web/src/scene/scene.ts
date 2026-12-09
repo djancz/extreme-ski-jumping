@@ -9,6 +9,9 @@ import { Windsock } from './windsock.ts';
 import { planEnvironment, type EnvironmentPlan } from './environment.ts';
 import { buildEnvironmentGroup } from './environment-mesh.ts';
 
+/** Replay Theater polyline capacity (M24): one point per snapshot + head. */
+const REPLAY_TRAIL_MAX = 4096;
+
 export type { CameraMode };
 export { CAMERA_MODES, CAMERA_LABELS } from './camera.ts';
 
@@ -71,6 +74,7 @@ export class GameScene {
   private envGroup: THREE.Group | null = null;
   private envPlan: EnvironmentPlan | null = null;
   private skyDome: THREE.Mesh | null = null;
+  private replayTrail: THREE.Line | null = null;
 
   private readonly smoothPos = new THREE.Vector3(40, 60, 140);
   private readonly smoothTarget = new THREE.Vector3(40, 20, 0);
@@ -235,7 +239,41 @@ export class GameScene {
     this.jumper.reset();
     this.overlay.clearTrail();
     this.clearCorridorRibbon();
+    this.clearReplayTrail();
     this.windsock?.reset();
+  }
+
+  /**
+   * Replay Theater trajectory (M24): the recorded path drawn independently of
+   * the live debug overlay — a violet line growing along the playback cursor.
+   * Passing null (or < 2 points) hides it; the geometry persists and refills.
+   */
+  setReplayTrail(points: readonly { x: number; y: number }[] | null): void {
+    if (!points || points.length < 2) {
+      this.clearReplayTrail();
+      return;
+    }
+    if (!this.replayTrail) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array(REPLAY_TRAIL_MAX * 3), 3),
+      );
+      geo.setDrawRange(0, 0);
+      this.replayTrail = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xb07cff }));
+      this.replayTrail.name = 'replay-trail';
+      this.scene.add(this.replayTrail);
+    }
+    const attr = this.replayTrail.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const n = Math.min(points.length, REPLAY_TRAIL_MAX);
+    for (let i = 0; i < n; i++) attr.setXYZ(i, points[i]!.x, points[i]!.y + 0.9, -0.35);
+    attr.needsUpdate = true;
+    this.replayTrail.geometry.setDrawRange(0, n);
+    this.replayTrail.visible = true;
+  }
+
+  clearReplayTrail(): void {
+    if (this.replayTrail) this.replayTrail.visible = false;
   }
 
   /**
