@@ -28,6 +28,32 @@ describe('rng', () => {
     }
   });
 
+  it('stream is unbiased over short bursts (no degenerate seeding)', () => {
+    // Regression: the copy-paste sfc32 variant without output feedback
+    // (c += t) degenerates toward a rotation — draw means land at 0.58–0.61
+    // instead of 0.5. Guard several seeds with burst statistics, not just
+    // one long run, so the failure mode that hid this bug stays caught.
+    for (const seed of [1, 42, hashString('snow:proto-100:900')]) {
+      const rng = createRng(seed);
+      let mean = 0;
+      const n = 5400; // same burst size as a 900-flake snowfall layout
+      for (let i = 0; i < n; i++) mean += rng.next();
+      expect(Math.abs(mean / n - 0.5), `seed ${String(seed)} biased`).toBeLessThan(0.05);
+      // and no alternation pattern between even/odd draws
+      const r = createRng(seed);
+      let even = 0;
+      let odd = 0;
+      for (let i = 0; i < 600; i++) {
+        const v = r.next();
+        if (i % 2 === 0) even += v;
+        else odd += v;
+      }
+      expect(Math.abs(even / 300 - odd / 300), `seed ${String(seed)} parity skew`).toBeLessThan(
+        0.05,
+      );
+    }
+  });
+
   it('hashString is stable', () => {
     expect(hashString('planica')).toBe(hashString('planica'));
     expect(hashString('planica')).not.toBe(hashString('vikersund'));
