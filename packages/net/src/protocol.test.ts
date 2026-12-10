@@ -91,8 +91,12 @@ describe('mp protocol v1 (esj-mp-v1)', () => {
         avgWindMs: 1.1,
         seed: 42,
       },
+      physics: { assist: 'off' },
     };
     expect(parseClientMessage(JSON.stringify(submit))).toEqual(submit);
+    // M31: the physics declaration is part of the submit frame.
+    expect(parseClientMessage(JSON.stringify({ ...submit, physics: undefined }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ ...submit, physics: {} }))).toBeNull();
     expect(
       parseClientMessage(
         JSON.stringify({ ...submit, score: { ...submit.score, distanceM: 'NaN' } }),

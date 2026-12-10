@@ -62,7 +62,10 @@ export type MpErrorCode =
   | 'not-in-match'
   | 'bad-replay'
   | 'unknown-hill'
-  | 'not-in-room';
+  | 'not-in-room'
+  // M31 re-sim validation:
+  | 'bad-config'
+  | 'resim-mismatch';
 
 // ── client → server ─────────────────────────────────────────────────────────
 
@@ -87,7 +90,7 @@ export type ClientMsg =
   | { t: 'leave' }
   | { t: 'ready' }
   | { t: 'rematch' }
-  | { t: 'submit'; replay: string; score: ScoreClaim };
+  | { t: 'submit'; replay: string; score: ScoreClaim; physics: { assist: string } };
 
 // ── server → client ─────────────────────────────────────────────────────────
 
@@ -229,7 +232,14 @@ export function parseClientMessage(raw: string): ClientMsg | null {
     case 'submit': {
       if (!str(m['replay']) || m['replay'].length > SUBMIT_MAX_REPLAY_CHARS) return null;
       const score = parseScoreClaim(m['score']);
-      return score ? { t: 'submit', replay: m['replay'], score } : null;
+      if (!score) return null;
+      // Shape only — whether the assist level exists is server domain logic
+      // (the config-hash anchor proves it), same split as join codes.
+      const p = m['physics'];
+      if (typeof p !== 'object' || p === null) return null;
+      const assist = (p as Record<string, unknown>)['assist'];
+      if (!str(assist) || assist.length > 16) return null;
+      return { t: 'submit', replay: m['replay'], score, physics: { assist } };
     }
     default:
       return null;
@@ -292,6 +302,8 @@ export function parseServerMessage(raw: string): ServerMsg | null {
         'bad-replay',
         'unknown-hill',
         'not-in-room',
+        'bad-config',
+        'resim-mismatch',
       ];
       const code = m['code'];
       return str(code) && (codes as string[]).includes(code)

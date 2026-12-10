@@ -1,8 +1,9 @@
 # ADR-0014: Authoritative server topology for Phase 4 multiplayer
 
 - Status: accepted (2026-12-09). Shipped so far: rooms/lobbies (M29), rounds &
-  replay-document submissions with server-recomputed FIS scores (M30); re-sim validation,
-  live spectating and persistence follow.
+  replay-document submissions with server-recomputed FIS scores (M30, LAN playtest passed
+  2026-12-10), re-sim validation with measured tolerances and authoritative server
+  verdicts (M31); live spectating polish and persistence follow.
 - Date: 2026-12-09
 
 ## Context

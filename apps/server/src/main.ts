@@ -8,11 +8,11 @@
  * declared trade-off dependency (minimal, framework-free).
  *
  * Trust story (honest, per ADR-0014): submissions must decode through the
- * strict replay v1 decoder, describe themselves consistently, and their FIS
- * score is RECOMPUTED here with the same pure ruleset the client uses — so
- * standings numbers equal the jumper's HUD numbers. Whether the underlying
- * physics were standard is M31's re-sim validation; until then the room
- * shows entries as server-scored but not physics-validated.
+ * strict replay v1 decoder, describe themselves consistently, re-simulate
+ * through the production physics within measured tolerances, and their FIS
+ * score is RECOMPUTED here with the same pure ruleset the client uses — the
+ * re-sim's landing verdict is authoritative, so standings numbers are fair
+ * even when a borderline call differs from the jumper's HUD.
  */
 import { createServer } from 'node:http';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -20,7 +20,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { isRoomCode, parseClientMessage, type ServerMsg } from '@esj/net';
 import { RoomBook } from './rooms.ts';
 import { MatchBook } from './matches.ts';
-import { scoreSubmission } from './matchscore.ts';
+import { verifySubmission } from './matchscore.ts';
 
 const PORT = Number(process.env['ESJ_PORT'] ?? 8787);
 const HOST = process.env['ESJ_BIND'] ?? '0.0.0.0';
@@ -170,8 +170,13 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
       case 'submit': {
         const code = book.roomOf(id);
         if (!code) return fail(ws, 'not-in-room', 'join a room first');
-        const scored = scoreSubmission(msg.replay, msg.score);
-        if (!scored.ok) return fail(ws, scored.error, 'submission rejected');
+        const scored = verifySubmission(msg.replay, msg.score, msg.physics);
+        if (!scored.ok)
+          return fail(
+            ws,
+            scored.error,
+            `${'detail' in scored && scored.detail ? scored.detail : 'submission rejected'} (room ${code})`,
+          );
         const accepted = matches.submit(code, id, scored.entry);
         if (!accepted.ok) return fail(ws, accepted.error, 'submission refused');
         broadcast(code);

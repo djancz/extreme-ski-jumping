@@ -53,6 +53,14 @@ export interface EsjDebug {
   mpRematch(): void;
   /** M23: canonical `esj-replay-v1` JSON of the last finished jump. */
   exportReplay(): string | null;
+  lastScoreClaim(): {
+    distanceM: number;
+    outcome: string;
+    telemarkQuality: number;
+    flight: { alphaDeg: number; wobble: number; vOpen: number }[];
+    avgWindMs: number;
+    seed: number;
+  } | null;
   /** M23: encode→decode→re-encode self-check of the last recorded jump. */
   replayProbe(): {
     bytes: number;

@@ -154,8 +154,8 @@ export class MpClient {
   }
 
   /** Auto-called by the engine when my turn's jump finishes. */
-  submitJump(replayJson: string, score: ScoreClaim): void {
-    this.sendInRoom({ t: 'submit', replay: replayJson, score });
+  submitJump(replayJson: string, score: ScoreClaim, physics: { assist: string }): void {
+    this.sendInRoom({ t: 'submit', replay: replayJson, score, physics });
   }
 
   leave(): void {

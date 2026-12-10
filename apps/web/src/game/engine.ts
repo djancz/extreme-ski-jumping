@@ -493,6 +493,9 @@ export class GameEngine {
         // M23 replay: canonical `esj-replay-v1` JSON of the last finished
         // jump (null until one completes), plus an encode/decode self-check.
         exportReplay: () => (this.lastReplay ? encodeReplay(this.lastReplay) : null),
+        // M31 tolerance harness: the exact observables the last jump scored
+        // with, so browser-recorded documents can be re-simmed cross-engine.
+        lastScoreClaim: () => this.lastScoreClaim,
         replayProbe: () => this.replayProbe(),
         // M24 theater: deterministic playback control for E2E.
         toggleTheater: () => this.toggleTheater(),
@@ -1244,7 +1247,11 @@ export class GameEngine {
     if (snap.match.turnId !== snap.youId) return;
     if (!this.lastReplay || !this.lastScoreClaim) return;
     this.mpConsumedTurn = `${snap.match.round}:${snap.match.turnId}`;
-    this.mp.submitJump(encodeReplay(this.lastReplay), this.lastScoreClaim);
+    // M31: declare the assist level so the server can rebuild (and via the
+    // config hash, prove) the physics environment this jump came from.
+    this.mp.submitJump(encodeReplay(this.lastReplay), this.lastScoreClaim, {
+      assist: this.assist,
+    });
   }
 
   /**

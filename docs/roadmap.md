@@ -484,6 +484,47 @@ disk-backed /tmp avoids it. The e2e script now runs light and `@heavy` (multi-br
 WebGL) specs in two passes with at most 2 workers — six Chromium contexts sharing
 SwiftShader produced timing flakes, not product bugs.
 
+**M30 LAN playtest (2026-12-10):** ✅ PASSED on real devices; three field bugs found and
+fixed: the right HUD column was a pile of fixed-pixel anchors that collided once the match
+strip grew (now flex-stacked); a mistyped room code — codes exclude the confusables
+I/O/0/1 — was reported as a protocol error instead of "no room", and an invite link whose
+code got lost in transfer silently no-oped (now: honest `unknown-room` answers everywhere,
+panel opens on arrival, empty-code local note, server now logs every create/join). The
+server log shows clean create/join/spectate sessions.
+
+**M31 (2026-12-10):** ✅ Server re-sim validation — the trust story completes. A
+submission now runs the full gate (`apps/server/src/matchscore.ts` → `resim.ts`):
+strict decode → claim describes the exact replay (M30) → **physics anchor**: the
+header config hash must reproduce the canonical config string for the declared
+hill/profile/tick-rate/wind-seed/assist, so sandbox physics tags and hidden assists
+die here and mp stays honestly competitive-only → **re-sim**: the server drives the
+replay's RLE command stream through the production `@esj/sim` and compares every
+pre-landing snapshot; on success its landing verdict (distance/outcome/quality) is
+AUTHORITATIVE for the standings and the FIS total is recomputed from it. Verdict
+authority is not a convenience: landing decisions are discrete over continuous
+timing, so a float-ULP shift can legitimately flip a borderline call — measured at
+157/405 harness jumps (all in the deliberately borderline `hold` policy; positions
+still agreed to 5e-7 m when the verdict flipped: the sims agreed on WHERE contact
+happened, only the call differed). Post-verdict frames are excluded from trajectory
+comparison for exactly this reason — before that fix the landed-vs-crashed speed
+branch (0.77 m/s) masqueraded as divergence. Tolerances are MEASURED, never
+invented: permanent harness `pnpm --filter @esj/server measure:resim` drives 405
+genuine jumps (every catalog hill × 3 profiles × 3 assists × 3 pilot policies)
+through the production recorder: 0 failures, maxima landing 5.5e-7 m, position
+1.5e-6 m, speed 8.1e-7 m/s, alpha 5.2e-7 rad — the replay format's 1e-6 quantization
+floor; shipped tolerance 1e-3 (two-plus orders of margin). Cross-engine: three
+Chromium-recorded jumps re-simmed by Node hit the same floor (position ≤ 5e-7 m,
+landing delta 0) and all passed the production gate; style-claim samples ride
+render-rate frames between snapshots, so the flight-corridor check allows measured
+extremes (α +0.86°, wobble 0.002 at fps 4) padded to 5°/0.05/0.05 — inflation beyond
+that dies. Protocol v1 gains `physics.assist` on submit + `bad-config`/`resim-mismatch`
+error codes (shape validated by protocol, membership by domain — the join-code split
+again). HUD honesty line upgraded: "Server re-simulates every jump and recomputes
+every score". `matchscore`/`resim` unit suites + genuine-jump helper (`testjump.ts`)
+pin the lies that die: header distance lie, fabricated document, hidden assist,
+inflated style samples, tampered command stream. E2E: match.spec proves two Chromium
+pilots pass the live gate with zero server refusals.
+
 ## Phase 5 — Tournaments & career `[ ]`
 
 Tournament engine (multi-round/multi-hill, qualification/elimination, standings,

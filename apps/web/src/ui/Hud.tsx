@@ -67,7 +67,7 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
           <span className="mp-pts">{r.total.toFixed(1)}</span>
         </p>
       ))}
-      <p className="dim">Server recomputes every score; physics re-sim check lands in M31</p>
+      <p className="dim">Server re-simulates every jump and recomputes every score</p>
     </div>
   );
 }
@@ -79,6 +79,8 @@ const MP_ERROR_TEXT: Record<string, string> = {
   'already-in-room': 'Already in a room — leave first',
   offline: 'Multiplayer server offline (start with pnpm dev:server)',
   connecting: 'Connecting…',
+  'bad-config': 'Server refused: jump did not come from standard settings',
+  'resim-mismatch': 'Server refused: the replay did not re-simulate faithfully',
 };
 
 const CUE_TEXT: Record<HudCue, string> = {
