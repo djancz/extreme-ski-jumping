@@ -646,12 +646,44 @@ production path) imports it; local pnpm hoisting masked it, an isolated prod ins
 crashed at boot. Declared correctly now. Remaining for Phase 4: the exit-gate LAN playtest
 — two humans, validated 3 rounds, spectating, deliberate dropout.
 
+**Playtest-readiness polish (2026-12-10):** ✅ Three UX items closed, all proven by the
+suite. (1) _Restart honesty_: `welcome` now carries an optional process `boot` id
+(additive protocol change; old servers stay parseable) and each stored seat keeps the boot
+that issued it — so an invite link reopened after a server restart answers "Server
+restarted — rooms live only while the server runs, so room XYZ is gone. Hill records
+survived; join a fresh code." instead of blaming the player's typing; typo'd codes keep
+the plain answer, and the diagnosis is client-local, never a wire code. The first design
+failed its own E2E twice and taught two durable lessons: a GLOBAL "last boot seen" is
+erased by any reconnect before the dead code is retried (stamp per seat instead), and the
+server answers `bad-session` before `unknown-room`, so releasing a dead token must degrade
+the seat to a boot-stamped memory rather than delete it. (2) _Spectator feed loss_: the
+stalled strip now says how long and what still works — "feed lost Ns ago; holding the last
+position, standings keep updating". (3) _HUD density_: long pilot names genuinely
+overflowed the 300 px panels (flex/grid items floor at min-content); fixed with
+`min-width: 0` ellipsis rules, invite URLs wrap anywhere and click-select whole, hover
+titles show truncated names. Measured: 240 unit tests green; full E2E 27 light (6.1 min) +
+8 heavy (6.3 min) green, the 8th being the live restart proof (create → SIGKILL → restart →
+reopen invite → restart wording; a fresh wrong code still `unknown-room`). Server refusal
+log over the runs: only the specs' own typo probes.
+
 ## Phase 5 — Tournaments & career `[ ]`
 
-Tournament engine (multi-round/multi-hill, qualification/elimination, standings,
-Four-Hills-style formats), career mode (profiles, unlocks by genuine results, seasonal
-rankings, achievements, rivalries), persistence schemas v2. Exit: playable multi-weekend
-career arc; tournament standings verified by E2E.
+Direction (ADR-0015, 2026-12-10): solo fields are deterministic sim-driven AI jumpers —
+the `@esj/headless` `KEYBOARD_HUMAN` model, skill-tiered by release σ, the same honest
+automated pilot that drove the Phase-1 tuning gates — with server-verified ledger jumps
+(M34) mixed in as ghosts. Solo career profiles live in browser `localStorage`;
+authoritative MP history stays in the server's SQLite store. No accounts. AI opponents are
+labelled as AI, and unlocks honor genuine (competitive-profile) results only.
+
+- **M36 — tournament engine v1:** one complete Four-Hills-style format — several
+  hills, aggregate standings, a qualification cut, an AI field with the human's
+  turns interleaved; standings verified by E2E.
+- **M37 — career v1:** local profile, unlocks by genuine results, a multi-weekend
+  season arc built from M36 tournaments.
+- **M38 — seasoning:** seasonal rankings, achievements, rivalries, ghost fields
+  assembled from the M34 ledger.
+
+Exit: playable multi-weekend career arc; tournament standings verified by E2E.
 
 ## Phase 6 — Advanced & polish `[ ]`
 
@@ -681,3 +713,7 @@ recorded as ADRs or dated notes at the bottom of this file.
 - 2026-12-07: **Phase-1R re-gate PASSED** (LAN playtest of the causal-feedback build).
   Phase 1 closed; the causal-feedback spine is mandatory going forward. Phase 2 starts
   with M7 (FIS rules + scoring).
+- 2026-12-10: **Phase-5 direction set** (ADR-0015): solo fields are
+  `KEYBOARD_HUMAN`-driven AI jumpers with M34 ledger ghosts as seasoning; career profiles
+  live in `localStorage` while authoritative MP history stays server-side (no accounts);
+  build order is tournament engine → career arc → seasoning.
