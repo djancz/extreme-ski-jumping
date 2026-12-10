@@ -32,6 +32,7 @@ import { GameAudio } from './audio.ts';
 import { MpClient, type MpSnapshot } from './net.ts';
 import { type ScoreClaim } from '@esj/net';
 import { interpSimState } from './interp.ts';
+import { LiveFeed, poseFromState, poseToState } from './livefeed.ts';
 import { buildAttribution, corridorPaths, predictLandingM, type Attribution } from './analysis.ts';
 import {
   alphaAimFromPointer,
@@ -184,6 +185,9 @@ export interface HudSnapshot {
   sandbox: SandboxParams | null;
   /** M29 multiplayer lobby presence (`esj-mp-v1`). */
   mp: MpSnapshot;
+  /** M33: live spectating — following the current jumper's pose stream
+   *  (waiting pilots and spectators alike), or null when it is our own view. */
+  mpLive: { name: string; hillId: string | null; stalled: boolean } | null;
   /** Sound on/off (M toggles). */
   muted: boolean;
   fps: number;
@@ -320,6 +324,15 @@ export class GameEngine {
   /** M32: turn whose submission is in flight (sent or queued through a
    *  dropout). Clears when the board shows the result or the turn moved on. */
   private mpSubmitTurn: string | null = null;
+  // Live spectating (M33): the waiting side follows the current jumper's
+  // pose stream through the same scene path as a local flight. Purely
+  // presentational — the local sim is never touched by a pose frame.
+  private liveFeed: LiveFeed | null = null;
+  private liveKey: string | null = null;
+  private liveName = '';
+  private liveHillId: string | null = null;
+  /** Jumper side: pacing for the outgoing stream (~12/s). */
+  private lastPoseSentMs = 0;
   // Replay Theater (M24): pure playback over a ReplayFile; while open the
   // live sim is untouched and the scene renders recorded states.
   private theater: ReplayTheater | null = null;
@@ -422,6 +435,18 @@ export class GameEngine {
     // M29 multiplayer wiring — last, because the connecting state notifies
     // (rebuilds the snapshot), which needs the fully built engine above.
     this.mp.subscribe(() => {
+      // M33: the stream belongs to a (round, jumper) turn — when the server's
+      // match view names someone else, following ends and our own hill comes
+      // back. (Placed before the turn logic below so a restart for MY turn
+      // never renders one stale remote frame.)
+      const s0 = this.mp.getSnapshot();
+      if (
+        this.liveKey &&
+        (!s0.match ||
+          s0.match.phase !== 'round' ||
+          `${s0.match.round}:${s0.match.turnId}` !== this.liveKey)
+      )
+        this.endLiveFollow();
       // M30: the room waiting for MY jump and I'm standing still → start the
       // attempt for me (mirrors pressing R; a jump already in flight counts).
       // Exactly once per turn: a submission marks the same turn consumed so
@@ -454,6 +479,33 @@ export class GameEngine {
         this.restart();
       }
       this.notify();
+    });
+    // M33 live spectating: relayed poses rebuild remote sim states and drive
+    // the scene directly. A pose frame is only trusted while the SERVER's
+    // match view says its sender is the jumper — a stale or spoofed stream
+    // can therefore never hijack the view outside a live turn.
+    this.mp.onPose((from, hillId, phase, s) => {
+      const snap = this.mp.getSnapshot();
+      const match = snap.match;
+      if (!match || match.phase !== 'round' || match.turnId !== from || from === snap.youId) return;
+      try {
+        this.builtFor(hillId); // unknown hill → nothing renderable: ignore honestly
+      } catch {
+        return;
+      }
+      const key = `${match.round}:${from}`;
+      let feed = this.liveFeed;
+      if (this.liveKey !== key) {
+        this.liveKey = key;
+        this.liveName = snap.players.find((p) => p.id === from)?.name ?? 'a pilot';
+        this.liveHillId = hillId;
+        feed = new LiveFeed();
+        this.liveFeed = feed;
+        // Visual swap only: the local simulation keeps its own hill.
+        this.setSceneHill(hillId !== this.hillId ? hillId : null);
+      }
+      if (!feed) return; // cannot happen while a liveKey exists; belt & braces
+      feed.push(performance.now(), poseToState(phase, s));
     });
     // Invite link: /?room=CODE[&spectate=1] joins straight from the URL,
     // under the pilot's saved name (the same key the HUD panel persists).
@@ -558,6 +610,8 @@ export class GameEngine {
         audioState: () => this.audio.audioState(),
         // M29 multiplayer: lobby presence through the production client.
         mpState: () => this.mp.getSnapshot(),
+        // M33 tolerance/E2E hook: what the live spectating view follows now.
+        followState: () => (this.liveKey ? { name: this.liveName, key: this.liveKey } : null),
         mpCreate: (name?: string, rounds?: number) => this.mp.createRoom(name ?? 'Pilot', rounds),
         mpJoin: (code: string, name?: string, spectate?: boolean) =>
           this.mp.joinRoom(code, name ?? 'Pilot', spectate ?? false),
@@ -594,6 +648,7 @@ export class GameEngine {
 
   restart(): void {
     this.closeTheater(); // a new attempt always takes the scene back from replay
+    this.endLiveFollow(); // and from a remote stream: our own view owns the scene
     const roundDone = this.score !== null;
     this.jumpIndex++;
     this.sim = this.createSim();
@@ -954,12 +1009,38 @@ export class GameEngine {
   }
 
   private built(): BuiltHill {
-    let b = this.builtCache.get(this.hillId);
+    return this.builtFor(this.hillId);
+  }
+
+  /** Cached build for ANY hill id (live spectating renders the jumper's
+   *  hill); throws for unknown ids — callers guard. */
+  private builtFor(id: string): BuiltHill {
+    let b = this.builtCache.get(id);
     if (!b) {
-      b = buildHill(this.hillDef());
-      this.builtCache.set(this.hillId, b);
+      b = buildHill(getHill(id));
+      this.builtCache.set(id, b);
     }
     return b;
+  }
+
+  /** Which hill the SCENE shows that isn't ours (live spectating). Visual
+   *  swap only — the local simulation keeps its own hill, hillId and
+   *  physics; `null` means "our own hill" (the normal state). */
+  private sceneHill: string | null = null;
+
+  private setSceneHill(id: string | null): void {
+    if (this.sceneHill === id) return;
+    this.sceneHill = id;
+    this.scene.setHill(this.builtFor(id ?? this.hillId));
+    this.scene.applyWeather(WEATHERS[this.weatherId()]);
+  }
+
+  /** Stop following: the scene returns to OUR hill and our own idle view. */
+  private endLiveFollow(): void {
+    this.liveKey = null;
+    this.liveFeed = null;
+    this.liveHillId = null;
+    this.setSceneHill(null);
   }
 
   private createSim(): Simulation {
@@ -1508,6 +1589,14 @@ export class GameEngine {
           : null,
       sandbox: this.mode === 'sandbox' ? { ...this.sandboxParams } : null,
       mp: this.mp.getSnapshot(),
+      mpLive:
+        this.liveFeed && this.liveKey
+          ? {
+              name: this.liveName,
+              hillId: this.liveHillId,
+              stalled: this.liveFeed.stalled(performance.now()),
+            }
+          : null,
       fps: this.fps,
       muted: this.audio.isMuted,
       cameraMode: this.cameraMode,
@@ -1610,6 +1699,25 @@ export class GameEngine {
       return;
     }
 
+    // Live spectating (M33): while we wait and a stream is running, the
+    // REMOTE pilot's flight drives the scene — the same render path a local
+    // jump uses. The local sim below stays exactly as it was standing.
+    if (this.liveFeed && this.curr.phase === 'stopped') {
+      const view = this.liveFeed.viewAt(now);
+      if (view) {
+        this.scene.update(view, dt, this.cameraMode, this.overlayOn, this.sim.sampleWind());
+        this.hudAccum += dt;
+        if (this.hudAccum >= 1 / 30) {
+          this.hudAccum = 0;
+          this.notify();
+        }
+        this.raf = requestAnimationFrame(this.frame);
+        return;
+      }
+      // No frames yet this turn: fall through, our idle view holds the scene
+      // until the jumper's stream starts.
+    }
+
     this.acc += dt;
     let steps = 0;
     while (this.acc >= SIM_DT && steps < 120) {
@@ -1634,6 +1742,21 @@ export class GameEngine {
       }
     }
     if (this.acc > 0.5) this.acc = 0.5; // after long stalls: don't replay time
+
+    // M33: while it is MY turn and I am moving, stream my own state (~12/s).
+    // Pure reporting — watchers only render frames, and the server drops any
+    // stream that is not the current jumper's.
+    const mpNow = this.mp.getSnapshot();
+    if (
+      this.curr.phase !== 'stopped' &&
+      now - this.lastPoseSentMs >= 83 &&
+      mpNow.code &&
+      mpNow.match?.phase === 'round' &&
+      mpNow.match.turnId === mpNow.youId
+    ) {
+      this.lastPoseSentMs = now;
+      this.mp.sendPose(this.hillId, this.curr.phase, poseFromState(this.curr));
+    }
 
     const wind = this.sim.sampleWind();
     // Causal-feedback projections (pure sims of the current state).

@@ -424,7 +424,7 @@ sees it. 27 E2E (24 Chromium + 3 Firefox), 181 unit tests. **Phase 3 exit gate m
 (replay byte-stable cross-engine since M25, audio present + wired, both modes playable
 since M27); weather and extreme/sandbox await a hardware playtest before Phase 4 starts.
 
-## Phase 4 — Competitive multiplayer `[~]` (M32 in progress)
+## Phase 4 — Competitive multiplayer `[~]` (M33 in progress)
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with
 documented tolerances, spectator streaming of snapshot feeds, leaderboards, Docker Compose
@@ -564,6 +564,40 @@ carried profile storage re-enters through the invite link and the server
 hands back the exact same seat id (`[esj-server] Pilot reclaimed their seat
 in P86Y7`), Bo keeps the owed turn, and the match completes FINAL with both
 pilots' jumps standing — zero server refusals.
+
+**M33 (2026-12-10):** ✅ Live spectating — ADR-0014's snapshot feed lands.
+The current jumper streams its own sim state (`pose` frames, ~12/s over 14
+millimetre-quantised fields in a documented wire order, `POSE_FIELDS`); the
+server relays ONLY the turn holder's frames (silently dropping every other
+sender, ≤25/s per connection) to the rest of the room; watchers rebuild the
+`SimState` and render the remote flight through the SAME scene path a local
+jump and the Replay Theater use. Playback is jitter-buffered ~250 ms with
+the engine's existing `interpSimState`: positions interpolate, phase
+switches snap (never blending inrun into flight), and a silent stream FREEZES
+on the last honest frame labelled "feed lost" — no invented motion. Waiting
+pilots and spectators alike auto-follow whenever their own view is idle: the
+waiting pilot watches the rival live in their own window (their sim provably
+never launches — asserted in E2E) and then takes their own turn; the stream
+ends exactly with the match. When the jumper flies a different hill, the
+SCENE swaps to it visually and swaps back when the stream ends — visual
+only: `hillId`, sim and physics stay local, so spectating can never contaminate
+one's own jump. Trust model intact: pose frames are pure observation, trusted
+only while the SERVER's match view names the sender as the jumper, so a
+spoofed or stale stream cannot hijack anyone's view. Protocol stays additive
+(`pose` validated both directions: field count, finiteness, |value| ≤ 5000,
+known phases). `livefeed.ts` + 5 unit tests (mm round-trip, buffered
+interpolation, frozen stall, empty/future-only buffers, phase snap) +
+protocol pose validation — 230 unit tests.
+
+Live proof (heavy match spec, 3/3 green): while Ada flies, BOTH the waiting
+pilot and the spectator follow her live — their `followState()` names Ada,
+the HUD strip reads "Watching Ada live", and both watcher engines are
+provably still `stopped` (spectating never launches your own jump; the
+waiting pilot watches the rival inside their own window, then takes their
+turn). The follow ends exactly with the match (`followState()` → null at
+FINAL), and the spectator stays a spectator through the standings. Server
+log over the run: normal roster only — created/joined/spectator, zero
+refusals.
 
 ## Phase 5 — Tournaments & career `[ ]`
 

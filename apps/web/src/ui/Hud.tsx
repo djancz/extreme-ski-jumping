@@ -41,6 +41,12 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
           FINAL
         </p>
       )}
+      {s.mpLive && (
+        <p
+          className={s.mpLive.stalled ? 'drill-fail' : 'drill-pass'}
+          data-testid="hud-mp-live"
+        >{`Watching ${s.mpLive.name} live${s.mpLive.stalled ? ' — feed lost' : ''}`}</p>
+      )}
       {m.phase === 'waiting' && (
         <div className="mp-actions">
           <button

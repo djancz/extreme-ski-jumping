@@ -138,14 +138,17 @@ takeoff, milder gusts), `extreme` (fictional-hill physics with optional labeled 
    history, never medals/PBs; sandbox replay hashes carry the physics tag so a sandbox
    file can never masquerade as a standard-config jump.
 4. **Multiplayer** (Phase 4): rooms/lobbies, authoritative server re-sim, spectating,
-   leaderboards. Shipped (M29–M32): lobby, rounds, turn rotation, replay-document
+   leaderboards. Shipped (M29–M33): lobby, rounds, turn rotation, replay-document
    submissions, server-recomputed FIS standings, full re-sim validation with
    MEASURED tolerances — the server re-runs every submitted replay's command stream
    through the production physics, and its landing verdict is authoritative (honest
-   about borderline calls; roadmap M31 note) — and seat-based reconnects: pilots play
+   about borderline calls; roadmap M31 note) — seat-based reconnects: pilots play
    under a session-stable seat, so a dropped connection keeps the board, the match
-   moves past absent turns, and the rejoin reclaims the exact seat (roadmap M32 note).
-   3-D spectating polish follows. The wire format is the archive format:
+   moves past absent turns, and the rejoin reclaims the exact seat (roadmap M32
+   note) — and live 3-D spectating: the current jumper streams millimetre-quantised
+   sim-state frames through the server, and waiting pilots and spectators follow the
+   flight rendered through the same scene path as a local jump (roadmap M33 note).
+   Persistence and hosting prep follow. The wire format is the archive format:
    a submitted jump _is_ an `esj-replay-v1` file (ADR-0014).
 5. **Tournaments & Career** (Phase 5): multi-round events, Four-Hills-style formats,
    season progression driven by genuine skill + training minigame-free progression

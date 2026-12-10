@@ -36,11 +36,15 @@ type EsjWindow = {
   __esj?: {
     mpState(): MpState;
     probe(): { phase: string; distanceM: number };
+    followState(): { name: string; key: string } | null;
   };
 };
 
 const mp = (page: Page): Promise<MpState | undefined> =>
   page.evaluate(() => (window as unknown as EsjWindow).__esj?.mpState());
+
+const follow = (page: Page): Promise<{ name: string; key: string } | null> =>
+  page.evaluate(() => (window as unknown as EsjWindow).__esj?.followState() ?? null);
 
 async function boot(page: Page, url = '/'): Promise<void> {
   await page.goto(url);
@@ -85,6 +89,24 @@ test.describe('scored mp round (M30)', { tag: '@heavy' }, () => {
       // Match order = join order: Ada leads off, rounds=1 honored.
       expect(aState.match?.turnId).toBe(aState.youId);
       expect(aState.match?.rounds).toBe(1);
+
+      // M33 live spectating: the spectator AND the waiting pilot follow Ada's
+      // flight live — pose frames relayed through the server, rendered via
+      // the same scene path as a local jump.
+      await expect
+        .poll(async () => (await follow(c))?.name, { timeout: 30_000, message: 'C follows Ada' })
+        .toBe('Ada');
+      await expect
+        .poll(async () => (await follow(b))?.name, { timeout: 30_000, message: 'Bo follows Ada' })
+        .toBe('Ada');
+      await expect(c.getByTestId('hud-mp-live')).toContainText('Watching Ada live');
+      // Followers render without launching anything of their own.
+      await expect
+        .poll(() => b.evaluate(() => (window as unknown as EsjWindow).__esj?.probe().phase ?? ''), {
+          timeout: 30_000,
+        })
+        .toBe('stopped');
+      expect((await follow(b))?.name).toBe('Ada');
 
       // Ada's passive jump completes and auto-submits; server recomputes.
       await expect
@@ -131,6 +153,7 @@ test.describe('scored mp round (M30)', { tag: '@heavy' }, () => {
       await expect(c.getByTestId('hud-mp-phase')).toHaveText('FINAL');
       await expect(c.getByTestId('hud-mp-match')).toContainText('Ada');
       expect((await mp(c))!.spectators.length).toBe(1); // still a spectator
+      expect(await follow(c)).toBeNull(); // the stream ends with the match
     } finally {
       await a.close();
       await b.close();

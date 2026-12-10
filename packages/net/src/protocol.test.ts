@@ -150,6 +150,25 @@ describe('mp protocol v1 (esj-mp-v1)', () => {
     ).toBeNull();
   });
 
+  it('M33: pose frames validate strictly in both directions', () => {
+    const s = [1, 2, 0, 0, 25, 100, 0.1, -0.2, 0.6, 0.1, 0, 3.2, 1, 0];
+    const pose = { t: 'pose', hillId: 'proto-100', phase: 'flight', s };
+    expect(parseClientMessage(JSON.stringify(pose))).toEqual(pose);
+    // Field count, finite values, sane magnitude, known phases only.
+    expect(parseClientMessage(JSON.stringify({ ...pose, s: s.slice(1) }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ ...pose, s: [...s.slice(0, 13), NaN] }))).toBeNull();
+    expect(
+      parseClientMessage(
+        JSON.stringify({ ...pose, s: [...s.slice(0, 13), 9_999] }), // beyond any hill
+      ),
+    ).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ ...pose, phase: 'orbiting' }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ ...pose, hillId: 7 }))).toBeNull();
+    const relayed = { ...pose, code: 'K7MQP', from: 'seat-1' };
+    expect(parseServerMessage(JSON.stringify(relayed))).toEqual(relayed);
+    expect(parseServerMessage(JSON.stringify({ ...relayed, from: 42 }))).toBeNull();
+  });
+
   it('M32: session tokens and connection flags ride join and room frames', () => {
     expect(
       parseClientMessage(

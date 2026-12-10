@@ -46,6 +46,7 @@ export interface EsjDebug {
   field(tier: string): { name: string; distanceM: number; points: number }[];
   /** M29 multiplayer: lobby presence + actions through the production client. */
   mpState(): MpSnapshot;
+  followState(): { name: string; key: string } | null;
   mpCreate(name?: string, rounds?: number): void;
   mpJoin(code: string, name?: string, spectate?: boolean): void;
   mpLeave(): void;

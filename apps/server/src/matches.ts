@@ -79,6 +79,12 @@ export class MatchBook {
       m.rounds = Math.max(1, Math.min(MAX_ROUNDS, Math.round(rounds)));
   }
 
+  /** Whose jump the room is waiting for (live-feed gate, M33) — O(1), no view build. */
+  turnOf(code: string): string | null {
+    const m = this.matches.get(code);
+    return m && m.phase === 'round' ? m.turnId : null;
+  }
+
   /** Record readiness; when every connected pilot is ready, the match starts.
    *  A match PAUSED by total dropout resumes on the same round: only `rematch`
    *  rewinds rounds, so the round counter belongs to the match, not the phase. */

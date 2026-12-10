@@ -107,7 +107,33 @@ export type ClientMsg =
   | { t: 'leave' }
   | { t: 'ready' }
   | { t: 'rematch' }
-  | { t: 'submit'; replay: string; score: ScoreClaim; physics: { assist: string } };
+  | { t: 'submit'; replay: string; score: ScoreClaim; physics: { assist: string } }
+  /** Live spectating (M33): the current jumper streams its own sim state so
+   *  watchers can follow the flight in 3-D. Ephemeral by design — the server
+   *  relays it to the room and drops it from anyone not on turn; no frame
+   *  here can influence anyone's simulation, it is pure observation. */
+  | { t: 'pose'; hillId: string; phase: PhaseWireId; s: number[] };
+
+/** Wire order of `pose.s` — keep in sync with the engine's encoder. Booleans
+ *  ride as 0/1; the watcher's clock supplies `tick`. */
+export const POSE_FIELDS = [
+  'x',
+  'y',
+  'vx',
+  'vy',
+  'speed',
+  'trackS',
+  'alphaRad',
+  'chordRad',
+  'vOpen',
+  'wobble',
+  'charge',
+  'timeS',
+  'telemarkStance',
+  'crashed',
+] as const;
+export const POSE_WIRE_PHASES = ['inrun', 'flight', 'outrun', 'stopped'] as const;
+export type PhaseWireId = (typeof POSE_WIRE_PHASES)[number];
 
 // ── server → client ─────────────────────────────────────────────────────────
 
@@ -128,6 +154,8 @@ export type ServerMsg =
     }
   | { t: 'left' }
   | { t: 'match'; code: string; match: MatchView }
+  /** Relayed live-spectating frame (M33): `from` is the jumper's seat id. */
+  | { t: 'pose'; code: string; from: string; hillId: string; phase: PhaseWireId; s: number[] }
   | { t: 'error'; code: MpErrorCode; message: string };
 
 /** Trim, cap and sanitize a display name; fallback when nothing usable remains. */
@@ -274,9 +302,26 @@ export function parseClientMessage(raw: string): ClientMsg | null {
       if (!str(assist) || assist.length > 16) return null;
       return { t: 'submit', replay: m['replay'], score, physics: { assist } };
     }
+    case 'pose': {
+      const pose = parsePose(m);
+      return pose ? { t: 'pose', ...pose } : null;
+    }
     default:
       return null;
   }
+}
+
+/** Shared shape check for live-spectating payloads (both directions). */
+function parsePose(
+  m: Record<string, unknown>,
+): { hillId: string; phase: PhaseWireId; s: number[] } | null {
+  if (!str(m['hillId']) || m['hillId'].length > 32) return null;
+  const phase = m['phase'];
+  if (!(POSE_WIRE_PHASES as readonly unknown[]).includes(phase)) return null;
+  const s = m['s'];
+  if (!Array.isArray(s) || s.length !== POSE_FIELDS.length) return null;
+  for (const v of s) if (!num(v) || Math.abs(v) > 5000) return null;
+  return { hillId: m['hillId'], phase: phase as PhaseWireId, s: s as number[] };
 }
 
 /** Parse one inbound server frame (client side). Null on anything malformed. */
@@ -327,6 +372,11 @@ export function parseServerMessage(raw: string): ServerMsg | null {
       if (!str(m['code'])) return null;
       const match = parseMatchView(m['match']);
       return match ? { t: 'match', code: m['code'], match } : null;
+    }
+    case 'pose': {
+      if (!str(m['code']) || !str(m['from'])) return null;
+      const pose = parsePose(m);
+      return pose ? { t: 'pose', code: m['code'], from: m['from'], ...pose } : null;
     }
     case 'error': {
       const codes: MpErrorCode[] = [

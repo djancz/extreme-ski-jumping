@@ -22,6 +22,7 @@ import {
   type MatchView,
   type MpErrorCode,
   type MpPlayer,
+  type PhaseWireId,
   type ScoreClaim,
 } from '@esj/net';
 
@@ -109,6 +110,11 @@ export class MpClient {
   private pending: ClientMsg[] = [];
   private snap: MpSnapshot = SOLO;
   private readonly listeners = new Set<() => void>();
+  /** Live-spectating pose listeners: deliberately NOT snapshot listeners —
+   *  pose frames arrive ~25/s and must never thrash the React tree. */
+  private readonly poseListeners = new Set<
+    (from: string, hillId: string, phase: PhaseWireId, s: readonly number[]) => void
+  >();
   /** Last create/join intent + our current name, replayed on every (re)connect. */
   private intent: Intent | null = null;
   private myName = 'Pilot';
@@ -181,7 +187,12 @@ export class MpClient {
           error: null,
         };
       else if (msg.t === 'match') this.snap = { ...this.snap, match: msg.match };
-      else if (msg.t === 'error') {
+      else if (msg.t === 'pose') {
+        // Raw observer path: no snapshot update, no notify — the engine's
+        // render loop consumes poses directly.
+        for (const l of this.poseListeners) l(msg.from, msg.hillId, msg.phase, msg.s);
+        return;
+      } else if (msg.t === 'error') {
         this.handleServerError(msg.code);
         if (this.snap.error !== msg.code) return; // recovered invisibly
       }
@@ -328,6 +339,21 @@ export class MpClient {
     const msg = { t: 'submit', replay: replayJson, score, physics } satisfies ClientMsg;
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
     else this.pending = [msg];
+  }
+
+  /** Live spectating (M33): the jumper's engine streams its pose ~12/s.
+   *  Fire-and-forget observation — never queued, never influences play. */
+  sendPose(hillId: string, phase: PhaseWireId, s: readonly number[]): void {
+    if (this.ws?.readyState === WebSocket.OPEN && this.snap.code)
+      this.ws.send(JSON.stringify({ t: 'pose', hillId, phase, s: [...s] } satisfies ClientMsg));
+  }
+
+  /** Watcher side: subscribe to relayed poses. Returns an unsubscribe. */
+  onPose(
+    cb: (from: string, hillId: string, phase: PhaseWireId, s: readonly number[]) => void,
+  ): () => void {
+    this.poseListeners.add(cb);
+    return () => this.poseListeners.delete(cb);
   }
 
   leave(): void {

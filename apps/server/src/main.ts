@@ -77,6 +77,8 @@ function send(ws: WebSocket, msg: ServerMsg): void {
 }
 
 const sockets = new Map<string, WebSocket>();
+/** Live-feed pacing guard per connection (transport glue may watch clocks). */
+const lastPoseAt = new Map<string, number>();
 
 /** Push fresh roster + match state to every LIVE connection in a room. */
 function broadcast(code: string): void {
@@ -226,11 +228,39 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
         if (code) broadcast(code);
         break;
       }
+      case 'pose': {
+        // Live spectating (M33): ephemeral relay. Silent drops by design —
+        // a pose from anyone not on turn, or between rooms, is worthless
+        // chatter, not a rule violation worth an error frame.
+        const code = book.roomOf(id);
+        const seat = book.seatOf(id);
+        if (!code || !seat) break;
+        const now = Date.now();
+        const last = lastPoseAt.get(id);
+        if (last !== undefined && now - last < 40) break; // ≤25 frames/s per connection
+        lastPoseAt.set(id, now);
+        if (matches.turnOf(code) !== seat) break; // only the current jumper streams
+        const frame = JSON.stringify({
+          t: 'pose',
+          code,
+          from: seat,
+          hillId: msg.hillId,
+          phase: msg.phase,
+          s: msg.s,
+        } satisfies ServerMsg);
+        for (const c of book.connections(code)) {
+          if (c.connId === id) continue;
+          const peer = sockets.get(c.connId);
+          if (peer?.readyState === WebSocket.OPEN) peer.send(frame);
+        }
+        break;
+      }
     }
   });
 
   ws.on('close', () => {
     sockets.delete(id);
+    lastPoseAt.delete(id);
     // Pilots keep their seat (disconnected, board intact, turns skipped);
     // spectators are simply gone.
     const code = book.markDisconnected(id);
