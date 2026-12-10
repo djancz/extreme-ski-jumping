@@ -19,12 +19,21 @@
 import {
   parseServerMessage,
   type ClientMsg,
+  type MatchRecord,
   type MatchView,
   type MpErrorCode,
   type MpPlayer,
   type PhaseWireId,
+  type RecordCell,
   type ScoreClaim,
 } from '@esj/net';
+
+/** Server-backed hill history (M34): the answer to our `records` query. */
+export interface RecordsView {
+  hill: string;
+  top: RecordCell[];
+  recent: MatchRecord[];
+}
 
 export interface MpSnapshot {
   connected: boolean;
@@ -35,6 +44,9 @@ export interface MpSnapshot {
   spectators: MpPlayer[];
   /** M30 match state for the room (rounds, turn, standings). */
   match: MatchView | null;
+  /** M34: persistent hill records + recent finished matches (server store),
+   *  or null before the first answer. Survives rooms and reconnects. */
+  records: RecordsView | null;
   error: MpErrorCode | 'connecting' | 'reconnecting' | null;
 }
 
@@ -45,6 +57,7 @@ const SOLO: MpSnapshot = {
   players: [],
   spectators: [],
   match: null,
+  records: null,
   error: null,
 };
 
@@ -107,6 +120,8 @@ const RETRY_MAX_MS = 15_000;
 export class MpClient {
   private ws: WebSocket | null = null;
   private spectate = false;
+  /** M34: newest history query asked while offline — flushed on connect. */
+  private recordsWant: string | null = null;
   private pending: ClientMsg[] = [];
   private snap: MpSnapshot = SOLO;
   private readonly listeners = new Set<() => void>();
@@ -159,6 +174,8 @@ export class MpClient {
       this.snap = { ...this.snap, connected: true, error: null };
       this.notify();
       this.sendIntent();
+      // M34: a history query asked while offline rides the fresh socket.
+      if (this.recordsWant) this.sendRecords(this.recordsWant);
     };
     ws.onmessage = (ev: MessageEvent): void => {
       const msg = parseServerMessage(String(ev.data));
@@ -187,6 +204,11 @@ export class MpClient {
           error: null,
         };
       else if (msg.t === 'match') this.snap = { ...this.snap, match: msg.match };
+      else if (msg.t === 'records')
+        this.snap = {
+          ...this.snap,
+          records: { hill: msg.hill, top: msg.top, recent: msg.recent },
+        };
       else if (msg.t === 'pose') {
         // Raw observer path: no snapshot update, no notify — the engine's
         // render loop consumes poses directly.
@@ -346,6 +368,28 @@ export class MpClient {
   sendPose(hillId: string, phase: PhaseWireId, s: readonly number[]): void {
     if (this.ws?.readyState === WebSocket.OPEN && this.snap.code)
       this.ws.send(JSON.stringify({ t: 'pose', hillId, phase, s: [...s] } satisfies ClientMsg));
+  }
+
+  /** Hill history (M34): ask the server's persistent store about one hill.
+   *  Sends at once when a socket exists, otherwise queues the newest hill
+   *  for the next connect. Never opens a socket on its own — a page that
+   *  never touched multiplayer stays silent (M29 laziness). */
+  fetchRecords(hill: string): void {
+    this.recordsWant = hill;
+    if (this.ws?.readyState === WebSocket.OPEN) this.sendRecords(hill);
+  }
+
+  /** Deliberate multiplayer action (opening the panel): queue the history
+   *  query AND make sure a socket exists to carry it — same lazy-intent
+   *  spirit as create/join, which also connect only once the player acts. */
+  browseRecords(hill: string): void {
+    this.fetchRecords(hill);
+    if (!this.ws) this.ensureSocket(this.spectate);
+  }
+
+  private sendRecords(hill: string): void {
+    if (this.ws?.readyState === WebSocket.OPEN)
+      this.ws.send(JSON.stringify({ t: 'records', hill } satisfies ClientMsg));
   }
 
   /** Watcher side: subscribe to relayed poses. Returns an unsubscribe. */

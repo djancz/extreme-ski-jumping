@@ -18,11 +18,15 @@
 import { getHill } from '@esj/hills';
 import { computeJumpScore, type ScoredOutcome } from '@esj/scoring';
 import { decodeReplay } from '@esj/replay';
-import type { MatchEntryCell, MpErrorCode, ScoreClaim } from '@esj/net';
+import type { MpErrorCode, ScoreClaim } from '@esj/net';
+import type { ScoredCell } from './matches.ts';
 import { resimValidate } from './resim.ts';
 
+/** The scored cell carries `hillId` too: persistence files each verified jump
+ *  under the hill it was actually jumped on (M34), and the match view strips
+ *  the extra field before anything goes on the wire. */
 export type ScoredSubmission =
-  { ok: true; entry: MatchEntryCell } | { ok: false; error: MpErrorCode; detail?: string };
+  { ok: true; entry: ScoredCell } | { ok: false; error: MpErrorCode; detail?: string };
 
 const OUTCOMES: string[] = ['telemark', 'landed', 'jump-out', 'fall', 'crash'];
 /** The longest imaginable jump on our largest fictional hill, generously. */
@@ -85,6 +89,11 @@ export function verifySubmission(
   );
   return {
     ok: true,
-    entry: { distanceM: js.distanceM, points: js.totalPoints, outcome: res.measured.outcome },
+    entry: {
+      distanceM: js.distanceM,
+      points: js.totalPoints,
+      outcome: res.measured.outcome,
+      hillId: file.header.hillId,
+    },
   };
 }

@@ -150,6 +150,49 @@ describe('mp protocol v1 (esj-mp-v1)', () => {
     ).toBeNull();
   });
 
+  it('M34: records frames validate strictly in both directions', () => {
+    expect(parseClientMessage(JSON.stringify({ t: 'records', hill: 'proto-100' }))).toEqual({
+      t: 'records',
+      hill: 'proto-100',
+    });
+    expect(parseClientMessage(JSON.stringify({ t: 'records', hill: 3 }))).toBeNull();
+    const answer = {
+      t: 'records',
+      hill: 'proto-100',
+      top: [
+        {
+          pilot: 'Ada',
+          distanceM: 104.5,
+          points: 133.2,
+          outcome: 'telemark',
+          finishedAt: '2026-12-10T12:00:00.000Z',
+        },
+      ],
+      recent: [
+        {
+          code: 'ABC23',
+          rounds: 2,
+          finishedAt: '2026-12-10T12:00:00.000Z',
+          standings: [{ name: 'Ada', total: 250.5 }],
+        },
+      ],
+    };
+    expect(parseServerMessage(JSON.stringify(answer))).toEqual(answer);
+    // Magnitudes, types and lengths are all bounded.
+    expect(
+      parseServerMessage(JSON.stringify({ ...answer, top: [{ ...answer.top[0], points: 9_999 }] })),
+    ).toBeNull();
+    expect(
+      parseServerMessage(JSON.stringify({ ...answer, top: [{ ...answer.top[0], pilot: 7 }] })),
+    ).toBeNull();
+    expect(
+      parseServerMessage(
+        JSON.stringify({ ...answer, recent: [{ ...answer.recent[0], standings: [] }] }),
+      ),
+    ).not.toBeNull(); // an empty standings list is merely empty, not corrupt
+    expect(parseServerMessage(JSON.stringify({ ...answer, recent: [{}] }))).toBeNull();
+  });
+
   it('M33: pose frames validate strictly in both directions', () => {
     const s = [1, 2, 0, 0, 25, 100, 0.1, -0.2, 0.6, 0.1, 0, 3.2, 1, 0];
     const pose = { t: 'pose', hillId: 'proto-100', phase: 'flight', s };

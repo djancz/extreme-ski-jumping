@@ -424,7 +424,7 @@ sees it. 27 E2E (24 Chromium + 3 Firefox), 181 unit tests. **Phase 3 exit gate m
 (replay byte-stable cross-engine since M25, audio present + wired, both modes playable
 since M27); weather and extreme/sandbox await a hardware playtest before Phase 4 starts.
 
-## Phase 4 — Competitive multiplayer `[~]` (M33 in progress)
+## Phase 4 — Competitive multiplayer `[~]` (M34 in progress)
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with
 documented tolerances, spectator streaming of snapshot feeds, leaderboards, Docker Compose
@@ -598,6 +598,37 @@ turn). The follow ends exactly with the match (`followState()` → null at
 FINAL), and the spectator stays a spectator through the standings. Server
 log over the run: normal roster only — created/joined/spectator, zero
 refusals.
+
+**M34 (2026-12-10):** ✅ Persistence — history outlives the process. SQLite
+through Node's built-in `node:sqlite` driver: zero new dependencies (the
+AGENTS trade-off question never comes up), file-based durability by
+definition. New `apps/server/src/records.ts`: a jump ledger and a
+finished-matches table written as ONE atomic transaction the moment a match
+reaches FINAL — built exclusively from server-side truth: cells that passed
+the M31 re-sim gate, roster names, server FIS recomputation. Internal board
+cells quietly gained a `hillId` (stripped from the wire view, so the
+`esj-mp-v1` match format is unchanged) so every jump files under the hill it
+was actually jumped on. Read path: additive `records` frames —
+`{t:'records', hill}` → all-time hill top by server-computed points plus the
+ten newest finished matches; any connection may ask (solo browsing needs no
+room), throttled 4/s. The HUD's Multiplayer panel shows "Hill records"
+(top 5 + recent matches), refreshed when the panel opens, when the hill
+changes and when a match hits FINAL — pure observation, never game input.
+Client laziness stays intact: opening the panel is a deliberate multiplayer
+action that may open a browsing socket; a page that never touched
+multiplayer still opens nothing, and offline queries queue for the next
+connect. Rooms and seats remain process-lifetime (a restart forgets live
+rooms — noted since M32; history is what survives, rejoining a dead room
+code stays honestly "unknown room").
+Proof: 6 unit tests (store ranking, per-hill isolation, newest-first
+history, reopen-as-restart, rematch appends; strict records-frame validation
+both directions; `recordData`/`justFinished`/wire-cell stripping); a new
+heavy spec (`e2e/records.spec.ts`) boots a DEDICATED server on a spare port
+with a scratch DB, plays a real fully-validated match, then SIGKILLs the
+process — no exit handler, no checkpoint — and restarts it on the same file:
+a reloaded, total-stranger page with no room and no cached state gets the
+match back byte-for-byte off disk. Full suite 34/34 (27 light + 7 heavy),
+236 unit tests.
 
 ## Phase 5 — Tournaments & career `[ ]`
 

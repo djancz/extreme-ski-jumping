@@ -112,7 +112,11 @@ export type ClientMsg =
    *  watchers can follow the flight in 3-D. Ephemeral by design — the server
    *  relays it to the room and drops it from anyone not on turn; no frame
    *  here can influence anyone's simulation, it is pure observation. */
-  | { t: 'pose'; hillId: string; phase: PhaseWireId; s: number[] };
+  | { t: 'pose'; hillId: string; phase: PhaseWireId; s: number[] }
+  /** Hill records + recent finished matches (M34), read from the server's
+   *  persistent store. Pure query: the answer is server-verified history,
+   *  never an input to anything. */
+  | { t: 'records'; hill: string };
 
 /** Wire order of `pose.s` — keep in sync with the engine's encoder. Booleans
  *  ride as 0/1; the watcher's clock supplies `tick`. */
@@ -156,7 +160,28 @@ export type ServerMsg =
   | { t: 'match'; code: string; match: MatchView }
   /** Relayed live-spectating frame (M33): `from` is the jumper's seat id. */
   | { t: 'pose'; code: string; from: string; hillId: string; phase: PhaseWireId; s: number[] }
+  /** Answer to a records query (M34): top jumps on one hill (all times,
+   *  server-validated, completed matches only) and recent finished matches. */
+  | { t: 'records'; hill: string; top: RecordCell[]; recent: MatchRecord[] }
   | { t: 'error'; code: MpErrorCode; message: string };
+
+/** One leaderboard row — every cell was server-recomputed (M31 gate). */
+export interface RecordCell {
+  pilot: string;
+  distanceM: number;
+  points: number;
+  outcome: string;
+  /** ISO-8601 UTC instant the match finished (server clock). */
+  finishedAt: string;
+}
+
+/** One finished match as history: standings snapshots only, no re-sim data. */
+export interface MatchRecord {
+  code: string;
+  rounds: number;
+  finishedAt: string;
+  standings: { name: string; total: number }[];
+}
 
 /** Trim, cap and sanitize a display name; fallback when nothing usable remains. */
 export function sanitizeName(raw: unknown, fallback = 'Pilot'): string {
@@ -306,6 +331,10 @@ export function parseClientMessage(raw: string): ClientMsg | null {
       const pose = parsePose(m);
       return pose ? { t: 'pose', ...pose } : null;
     }
+    case 'records': {
+      if (!str(m['hill']) || m['hill'].length > 32) return null;
+      return { t: 'records', hill: m['hill'] };
+    }
     default:
       return null;
   }
@@ -377,6 +406,54 @@ export function parseServerMessage(raw: string): ServerMsg | null {
       if (!str(m['code']) || !str(m['from'])) return null;
       const pose = parsePose(m);
       return pose ? { t: 'pose', code: m['code'], from: m['from'], ...pose } : null;
+    }
+    case 'records': {
+      if (!str(m['hill']) || m['hill'].length > 32) return null;
+      const top = m['top'];
+      if (!Array.isArray(top) || top.length > 25) return null;
+      const cells: RecordCell[] = [];
+      for (const e of top) {
+        if (typeof e !== 'object' || e === null) return null;
+        const c = e as Record<string, unknown>;
+        if (!str(c['pilot']) || !str(c['outcome']) || !str(c['finishedAt'])) return null;
+        if (
+          !num(c['distanceM']) ||
+          Math.abs(c['distanceM']) > 5000 ||
+          !num(c['points']) ||
+          Math.abs(c['points']) > 5000
+        )
+          return null;
+        cells.push({
+          pilot: c['pilot'],
+          distanceM: c['distanceM'],
+          points: c['points'],
+          outcome: c['outcome'],
+          finishedAt: c['finishedAt'],
+        });
+      }
+      const recent = m['recent'];
+      if (!Array.isArray(recent) || recent.length > 10) return null;
+      const matches: MatchRecord[] = [];
+      for (const e of recent) {
+        if (typeof e !== 'object' || e === null) return null;
+        const r = e as Record<string, unknown>;
+        if (!str(r['code']) || !str(r['finishedAt']) || !num(r['rounds'])) return null;
+        if (!Array.isArray(r['standings']) || r['standings'].length > 8) return null;
+        const standings: { name: string; total: number }[] = [];
+        for (const s of r['standings']) {
+          if (typeof s !== 'object' || s === null) return null;
+          const row = s as Record<string, unknown>;
+          if (!str(row['name']) || !num(row['total']) || Math.abs(row['total']) > 5000) return null;
+          standings.push({ name: row['name'], total: row['total'] });
+        }
+        matches.push({
+          code: r['code'],
+          rounds: r['rounds'],
+          finishedAt: r['finishedAt'],
+          standings,
+        });
+      }
+      return { t: 'records', hill: m['hill'], top: cells, recent: matches };
     }
     case 'error': {
       const codes: MpErrorCode[] = [

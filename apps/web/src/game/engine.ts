@@ -324,6 +324,8 @@ export class GameEngine {
   /** M32: turn whose submission is in flight (sent or queued through a
    *  dropout). Clears when the board shows the result or the turn moved on. */
   private mpSubmitTurn: string | null = null;
+  /** M34: last observed match phase edge into FINAL (records refresh once). */
+  private mpWasFinal = false;
   // Live spectating (M33): the waiting side follows the current jumper's
   // pose stream through the same scene path as a local flight. Purely
   // presentational — the local sim is never touched by a pose frame.
@@ -447,6 +449,11 @@ export class GameEngine {
           `${s0.match.round}:${s0.match.turnId}` !== this.liveKey)
       )
         this.endLiveFollow();
+      // M34: a match reaching FINAL means the server just wrote persistent
+      // history — refresh the hill records so the panel shows them live.
+      const isFinal = s0.match?.phase === 'final';
+      if (isFinal && !this.mpWasFinal) this.mp.fetchRecords(this.hillId);
+      this.mpWasFinal = isFinal;
       // M30: the room waiting for MY jump and I'm standing still → start the
       // attempt for me (mirrors pressing R; a jump already in flight counts).
       // Exactly once per turn: a submission marks the same turn consumed so
@@ -726,6 +733,7 @@ export class GameEngine {
     this.scene.applyWeather(WEATHERS[this.weatherId()]);
     this.refreshChallenge();
     this.restart();
+    this.mp.fetchRecords(id); // M34: records are per hill (no-op while offline)
   }
 
   setProfile(id: ProfileId): void {

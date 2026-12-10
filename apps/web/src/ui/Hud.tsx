@@ -347,7 +347,10 @@ function Hud({ engine }: { engine: GameEngine }) {
             type="button"
             className="mp-open"
             data-testid="hud-mp-open"
-            onClick={() => setMpOpen(true)}
+            onClick={() => {
+              setMpOpen(true);
+              engine.mp.browseRecords(s.hillId); // M34: show what the server remembers
+            }}
           >
             Multiplayer
           </button>
@@ -742,6 +745,34 @@ function Hud({ engine }: { engine: GameEngine }) {
                   </button>
                 </div>
               </>
+            )}
+            {/* M34 persistent history, read from the server store — visible in
+                the lobby and in a room alike. Fetched when the panel opens,
+                when the hill changes, and when a match reaches FINAL. */}
+            {s.mp.records && (
+              <div className="mp-records" data-testid="hud-mp-records">
+                <h4>{`Hill records — ${s.mp.records.hill === s.hillId ? s.hillName : s.mp.records.hill}`}</h4>
+                {s.mp.records.top.length === 0 ? (
+                  <p className="dim">No verified jumps here yet — finish a match.</p>
+                ) : (
+                  s.mp.records.top
+                    .slice(0, 5)
+                    .map((c, i) => (
+                      <p key={`${c.pilot}-${c.finishedAt}-${i}`}>
+                        {`${i + 1}. ${c.pilot} — ${c.distanceM.toFixed(1)} m · ${c.points.toFixed(1)} pt · ${c.outcome}`}
+                      </p>
+                    ))
+                )}
+                {s.mp.records.recent.length > 0 && (
+                  <p
+                    className="dim"
+                    data-testid="hud-mp-recent"
+                  >{`Finished matches: ${s.mp.records.recent
+                    .slice(0, 3)
+                    .map((m) => `${m.code} · ${m.standings[0]?.name ?? '?'}`)
+                    .join(' · ')}`}</p>
+                )}
+              </div>
             )}
           </div>
         )}

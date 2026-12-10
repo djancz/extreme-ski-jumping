@@ -7,6 +7,7 @@ const cell = (distanceM: number, points: number) => ({
   distanceM,
   points,
   outcome: 'telemark',
+  hillId: 'proto-100', // internal-only field (M34); the view strips it
 });
 
 describe('match book (M30 rounds & submissions)', () => {
@@ -30,7 +31,7 @@ describe('match book (M30 rounds & submissions)', () => {
     m.ready('R1', 'a');
     m.ready('R1', 'b');
     expect(m.submit('R1', 'b', cell(100, 50))).toEqual({ ok: false, error: 'not-your-turn' });
-    expect(m.submit('R1', 'a', cell(105.25, 60))).toEqual({ ok: true });
+    expect(m.submit('R1', 'a', cell(105.25, 60))).toEqual({ ok: true, justFinished: false });
     // b still owes round 1 before the round can flip.
     expect(m.view('R1', [P('a'), P('b')])?.round).toBe(1);
     expect(m.view('R1', [P('a'), P('b')])?.turnId).toBe('b');
@@ -67,6 +68,35 @@ describe('match book (M30 rounds & submissions)', () => {
     expect(x.entries.map((e) => e?.distanceM)).toEqual([100, 101]);
     expect(y.total).toBeCloseTo(115);
     expect(x.total).toBeCloseTo(102);
+  });
+
+  it('recordData files finished matches: standings sorted, every jump with its hill (M34)', () => {
+    const m = new MatchBook();
+    m.sync('R9', [P('x'), P('y')]);
+    m.setRounds('R9', 1);
+    m.ready('R9', 'x');
+    m.ready('R9', 'y');
+    expect(m.submit('R9', 'x', cell(100, 50))).toEqual({ ok: true, justFinished: false });
+    // y jumps a DIFFERENT hill — history must know which one.
+    expect(m.submit('R9', 'y', { ...cell(102, 55), hillId: 'bergisel-128' })).toEqual({
+      ok: true,
+      justFinished: true,
+    });
+    const data = m.recordData('R9', [P('x'), P('y')])!;
+    expect(data.rounds).toBe(1);
+    expect(data.standings).toEqual([
+      { name: 'y', total: 55 },
+      { name: 'x', total: 50 },
+    ]);
+    const yJump = data.jumps.find((j) => j.pilot === 'y')!;
+    expect(yJump.hillId).toBe('bergisel-128');
+    expect(data.jumps.find((j) => j.pilot === 'x')!.hillId).toBe('proto-100');
+    // The wire cell stays plain — the internal hillId never leaks into views.
+    const v = m.view('R9', [P('x'), P('y')])!;
+    expect(Object.keys(v.rows[0]!.entries[0]!).sort()).toEqual(['distanceM', 'outcome', 'points']);
+    // A released seat (name unknown) is skipped, never fabricated.
+    expect(m.recordData('R9', [P('x')])!.standings).toEqual([{ name: 'x', total: 50 }]);
+    expect(m.recordData('NOPE', [P('x')])).toBeNull();
   });
 
   it('a leaver mid-match hands the turn over; a lone pilot can finish solo', () => {

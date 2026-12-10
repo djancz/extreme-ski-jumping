@@ -147,8 +147,11 @@ takeoff, milder gusts), `extreme` (fictional-hill physics with optional labeled 
    moves past absent turns, and the rejoin reclaims the exact seat (roadmap M32
    note) — and live 3-D spectating: the current jumper streams millimetre-quantised
    sim-state frames through the server, and waiting pilots and spectators follow the
-   flight rendered through the same scene path as a local jump (roadmap M33 note).
-   Persistence and hosting prep follow. The wire format is the archive format:
+   flight rendered through the same scene path as a local jump (roadmap M33 note)
+   — and persistent history: hill records and finished matches stored in SQLite
+   (Node's built-in driver) by the server, surviving restarts including crashes,
+   browsable from the Multiplayer panel (roadmap M34 note).
+   Hosting prep follows. The wire format is the archive format:
    a submitted jump _is_ an `esj-replay-v1` file (ADR-0014).
 5. **Tournaments & Career** (Phase 5): multi-round events, Four-Hills-style formats,
    season progression driven by genuine skill + training minigame-free progression

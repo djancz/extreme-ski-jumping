@@ -34,11 +34,16 @@ interface MatchState {
   /** seat id → round index → scored jump. Keyed by round (not submission
    *  order) because disconnected pilots skip rounds and joiners arrive
    *  mid-match — every cell must sit in its true round column. */
-  entries: Map<string, Map<number, MatchEntryCell>>;
+  entries: Map<string, Map<number, ScoredCell>>;
   turnId: string | null;
 }
 
-export type SubmitResult = { ok: true } | { ok: false; error: MpErrorCode };
+/** A scored cell plus the hill it was jumped on — the extra field lives only
+ *  inside the server (the match view ships plain cells); persistence (M34)
+ *  needs it to file each jump under the right hill. */
+export type ScoredCell = MatchEntryCell & { hillId: string };
+
+export type SubmitResult = { ok: true; justFinished: boolean } | { ok: false; error: MpErrorCode };
 
 export class MatchBook {
   private readonly matches = new Map<string, MatchState>();
@@ -109,16 +114,60 @@ export class MatchBook {
     m.entries.clear();
   }
 
-  submit(code: string, playerId: string, cell: MatchEntryCell): SubmitResult {
+  submit(code: string, playerId: string, cell: ScoredCell): SubmitResult {
     const m = this.matches.get(code);
     if (!m || m.phase !== 'round' || m.turnId === null) return { ok: false, error: 'not-in-match' };
     if (m.turnId !== playerId) return { ok: false, error: 'not-your-turn' };
-    const rounds = m.entries.get(playerId) ?? new Map<number, MatchEntryCell>();
+    const rounds = m.entries.get(playerId) ?? new Map<number, ScoredCell>();
     rounds.set(m.roundIdx, cell);
     m.entries.set(playerId, rounds);
     m.turnId = null;
-    this.advance(m);
-    return { ok: true };
+    return { ok: true, justFinished: this.advance(m) === 'final' };
+  }
+
+  /** Everything the persistent history (M34) keeps about a finished match:
+   *  standings in display order, and every scored jump with its hill. The
+   *  caller (transport glue) supplies the live roster for names, exactly as
+   *  `view` does; the timestamp is the server clock at the caller's boundary. */
+  recordData(
+    code: string,
+    players: MpPlayer[],
+  ): {
+    rounds: number;
+    standings: { name: string; total: number }[];
+    jumps: { pilot: string; hillId: string; distanceM: number; points: number; outcome: string }[];
+  } | null {
+    const m = this.matches.get(code);
+    if (!m) return null;
+    const nameOf = new Map(players.map((p) => [p.id, p.name]));
+    const standings: { name: string; total: number }[] = [];
+    const jumps: {
+      pilot: string;
+      hillId: string;
+      distanceM: number;
+      points: number;
+      outcome: string;
+    }[] = [];
+    for (const id of m.order) {
+      const name = nameOf.get(id);
+      if (!name) continue; // seat released — history keeps the pilots of the board
+      const rounds = m.entries.get(id);
+      if (!rounds) continue;
+      let total = 0;
+      for (const e of rounds.values()) {
+        total += e.points;
+        jumps.push({
+          pilot: name,
+          hillId: e.hillId,
+          distanceM: e.distanceM,
+          points: e.points,
+          outcome: e.outcome,
+        });
+      }
+      standings.push({ name, total });
+    }
+    standings.sort((a, b) => b.total - a.total); // same rule the board shows
+    return { rounds: m.rounds, standings, jumps };
   }
 
   view(code: string, players: MpPlayer[]): MatchView | null {
@@ -132,7 +181,12 @@ export class MatchBook {
       .map((id) => {
         const rounds = m.entries.get(id);
         const cells: (MatchEntryCell | null)[] = [];
-        for (let i = 0; i < columns; i++) cells.push(rounds?.get(i) ?? null);
+        for (let i = 0; i < columns; i++) {
+          const c = rounds?.get(i);
+          // Internal cells carry `hillId` for persistence; the wire cell
+          // (M30 format) does not — strip it here.
+          cells.push(c ? { distanceM: c.distanceM, points: c.points, outcome: c.outcome } : null);
+        }
         let total = 0;
         for (const e of rounds?.values() ?? []) total += e.points;
         return {
@@ -175,21 +229,24 @@ export class MatchBook {
     return null;
   }
 
-  private advance(m: MatchState): void {
+  /** Places the match state; returns the resulting phase (submit uses it to
+   *  spot the FINAL transition — the narrowing before the call cannot see
+   *  the mutation, so the truth travels through the return value). */
+  private advance(m: MatchState): MatchState['phase'] {
     m.turnId = this.nextTurn(m);
-    if (m.turnId !== null) return;
+    if (m.turnId !== null) return m.phase;
     if (m.online.size === 0) {
       // Nobody to jump: hold the current round open — a dropout must never
       // burn rounds off an absent pilot's board.
       m.phase = 'waiting';
       m.ready.clear();
-      return;
+      return m.phase;
     }
     // Round complete (connected pilots all submitted; absent seats skipped).
     m.roundIdx++;
     if (m.roundIdx >= m.rounds) {
       m.phase = 'final';
-      return;
+      return m.phase;
     }
     m.turnId = this.nextTurn(m);
     if (m.turnId === null && m.phase !== 'final') {
@@ -197,5 +254,6 @@ export class MatchBook {
       m.phase = 'waiting';
       m.ready.clear();
     }
+    return m.phase;
   }
 }

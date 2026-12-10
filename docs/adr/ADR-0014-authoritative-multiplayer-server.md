@@ -4,7 +4,8 @@
   replay-document submissions with server-recomputed FIS scores (M30, LAN playtest passed
   2026-12-10), re-sim validation with measured tolerances and authoritative server
   verdicts (M31), seat-based reconnects with session tokens (M32), live spectating via a
-  server-relayed pose snapshot feed (M33); persistence and hosting prep follow.
+  server-relayed pose snapshot feed (M33), and SQLite persistence of hill records + match
+  history with the built-in `node:sqlite` driver (M34); hosting prep follows.
 - Date: 2026-12-09
 
 ## Context

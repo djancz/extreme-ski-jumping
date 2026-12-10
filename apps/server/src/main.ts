@@ -28,9 +28,15 @@ import { isRoomCode, parseClientMessage, type ServerMsg } from '@esj/net';
 import { RoomBook } from './rooms.ts';
 import { MatchBook } from './matches.ts';
 import { verifySubmission } from './matchscore.ts';
+import { RecordStore } from './records.ts';
 
 const PORT = Number(process.env['ESJ_PORT'] ?? 8787);
 const HOST = process.env['ESJ_BIND'] ?? '0.0.0.0';
+/** M34 history file (SQLite via `node:sqlite` — zero added deps). Relative
+ *  paths resolve against the server's cwd (`apps/server`), which is what
+ *  `pnpm dev:server` and the compose image both set. */
+const DB_PATH = process.env['ESJ_DB'] ?? 'data/esj-mp.db';
+const records = new RecordStore(DB_PATH);
 // A 22 s mouse-flown jump is ~400 KB canonical JSON; submissions ride that
 // plus flight samples. 4 MB frames keep hostile payloads bounded.
 const MAX_FRAME_BYTES = 4_000_000;
@@ -79,6 +85,25 @@ function send(ws: WebSocket, msg: ServerMsg): void {
 const sockets = new Map<string, WebSocket>();
 /** Live-feed pacing guard per connection (transport glue may watch clocks). */
 const lastPoseAt = new Map<string, number>();
+/** Records-query pacing guard (M34), same reasoning. */
+const lastQueryAt = new Map<string, number>();
+
+/** M34: file a completed match in the persistent history. The wall clock and
+ *  file IO belong to this transport-glue layer; the DATA is pure server
+ *  verdicts — cells that passed the M31 re-sim gate, names from the roster.
+ *  A failed write must not kill the live match: log loudly, keep playing. */
+function recordFinished(code: string): void {
+  const room = book.snapshot(code);
+  if (!room) return;
+  const data = matches.recordData(code, room.players);
+  if (!data) return;
+  try {
+    records.recordFinishedMatch({ code, finishedAt: new Date().toISOString(), ...data });
+    console.log(`[esj-server] history: match ${code} recorded (${data.jumps.length} jumps)`);
+  } catch (e) {
+    console.error(`[esj-server] history write FAILED for ${code}: ${String(e)}`);
+  }
+}
 
 /** Push fresh roster + match state to every LIVE connection in a room. */
 function broadcast(code: string): void {
@@ -219,6 +244,7 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
           );
         const accepted = matches.submit(code, seat, scored.entry);
         if (!accepted.ok) return fail(ws, accepted.error, 'submission refused');
+        if (accepted.justFinished) recordFinished(code);
         broadcast(code);
         break;
       }
@@ -226,6 +252,22 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
         const code = book.leave(id);
         send(ws, { t: 'left' });
         if (code) broadcast(code);
+        break;
+      }
+      case 'records': {
+        // M34 history query: read-only, from the persistent store. Answered
+        // for any connection (a solo pilot may browse hill records without
+        // a room); throttled so a spammer cannot make SQLite a hotspot.
+        const now = Date.now();
+        const last = lastQueryAt.get(id);
+        if (last !== undefined && now - last < 250) break;
+        lastQueryAt.set(id, now);
+        send(ws, {
+          t: 'records',
+          hill: msg.hill,
+          top: records.hillTop(msg.hill),
+          recent: records.recentMatches(),
+        });
         break;
       }
       case 'pose': {
@@ -261,6 +303,7 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
   ws.on('close', () => {
     sockets.delete(id);
     lastPoseAt.delete(id);
+    lastQueryAt.delete(id);
     // Pilots keep their seat (disconnected, board intact, turns skipped);
     // spectators are simply gone.
     const code = book.markDisconnected(id);
@@ -272,4 +315,5 @@ http.listen(PORT, HOST, () => {
   console.log(
     `[esj-server] esj-mp-v1 on ws://${HOST}:${PORT}/mp · health http://${HOST}:${PORT}/healthz`,
   );
+  console.log(`[esj-server] history store: ${DB_PATH}`);
 });
