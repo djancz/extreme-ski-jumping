@@ -1,0 +1,21 @@
+# Extreme Ski Jumping — authoritative mp server (ADR-0014, M35 hosting prep).
+# The repo runs TypeScript source directly (Node 24 type stripping, no build
+# step), so the image is simply: source in, `pnpm dev`-equivalent out.
+FROM node:24-alpine
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NODE_ENV=production
+RUN corepack enable
+WORKDIR /app
+
+# Workspace manifests first — Docker layer cache survives source edits.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/server ./apps/server
+
+# Production deps only: the runtime needs `ws` and the linked workspace
+# packages (which export TS source — nothing to compile).
+RUN pnpm install --frozen-lockfile --prod --filter @esj/server...
+
+ENV ESJ_PORT=8787 ESJ_DB=data/esj-mp.db
+VOLUME /app/apps/server/data
+EXPOSE 8787
+CMD ["pnpm", "--filter", "@esj/server", "start"]

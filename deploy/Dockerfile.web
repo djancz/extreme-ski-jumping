@@ -1,0 +1,17 @@
+# Extreme Ski Jumping — game client as static files (M35 hosting prep).
+# Stage 1 builds with Vite; stage 2 is plain nginx (the mp server URL is
+# derived from window.location.hostname:8787 client-side, so nginx needs no
+# proxy knowledge as long as compose publishes the server on 8787).
+FROM node:24-alpine AS build
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
+RUN corepack enable
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/web ./apps/web
+RUN pnpm install --frozen-lockfile --filter @esj/web...
+RUN pnpm --filter @esj/web build
+
+FROM nginx:alpine
+COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+EXPOSE 80

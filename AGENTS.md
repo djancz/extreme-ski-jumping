@@ -20,6 +20,8 @@ pnpm verify         # typecheck + lint + format:check + test — run before ever
 pnpm test           # Vitest
 pnpm test:e2e       # Playwright E2E in headless Chromium (once: pnpm exec playwright install chromium)
 node packages/headless/src/cli.ts   # headless simulation CLI (Node-native TS)
+docker compose build && docker compose up -d   # local hosting stack (M35): web :8080, mp :8787
+                                   # — prepared for self-hosting; never deploy unprompted
 ```
 
 pnpm comes from corepack (`corepack enable`). The pinned version is in package.json

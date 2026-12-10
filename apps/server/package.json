@@ -16,10 +16,10 @@
     "@esj/replay": "workspace:*",
     "@esj/scoring": "workspace:*",
     "@esj/shared": "workspace:*",
+    "@esj/sim": "workspace:*",
     "ws": "^8.19.0"
   },
   "devDependencies": {
-    "@esj/sim": "workspace:*",
     "@types/ws": "^8.18.1"
   }
 }

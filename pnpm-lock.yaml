@@ -230,13 +230,13 @@ importers:
       '@esj/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@esj/sim':
+        specifier: workspace:*
+        version: link:../../packages/sim
       ws:
         specifier: ^8.19.0
         version: 8.23.1
     devDependencies:
-      '@esj/sim':
-        specifier: workspace:*
-        version: link:../../packages/sim
       '@types/ws':
         specifier: ^8.18.1
         version: 8.18.2

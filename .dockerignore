@@ -1,0 +1,17 @@
+# Keep images honest and small: sources are copied explicitly per Dockerfile.
+.git
+node_modules
+**/node_modules
+dist
+**/dist
+test-results
+playwright-report
+coverage
+*.log
+apps/server/data
+telemetry
+replays
+docs
+e2e
+deploy
+compose.yaml

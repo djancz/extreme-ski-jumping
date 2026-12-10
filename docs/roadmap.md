@@ -424,7 +424,7 @@ sees it. 27 E2E (24 Chromium + 3 Firefox), 181 unit tests. **Phase 3 exit gate m
 (replay byte-stable cross-engine since M25, audio present + wired, both modes playable
 since M27); weather and extreme/sandbox await a hardware playtest before Phase 4 starts.
 
-## Phase 4 — Competitive multiplayer `[~]` (M34 in progress)
+## Phase 4 — Competitive multiplayer `[~]` (M35 in progress)
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with
 documented tolerances, spectator streaming of snapshot feeds, leaderboards, Docker Compose
@@ -629,6 +629,22 @@ process — no exit handler, no checkpoint — and restarts it on the same file:
 a reloaded, total-stranger page with no room and no cached state gets the
 match back byte-for-byte off disk. Full suite 34/34 (27 light + 7 heavy),
 236 unit tests.
+
+**M35 (2026-12-10):** ✅ Hosting PREPARED — compose, not deployed. This milestone delivers
+the files and proves them LOCALLY. `compose.yaml` + `deploy/Dockerfile.{server,web}`: the
+mp server image is simply Node 24 + source (type stripping means no build step) with the
+M34 history directory on a named volume; the web image is a Vite build shipped by plain
+nginx — the client derives the ws URL from its own hostname:8787, so publishing both ports
+needs no proxy config (`?mpserver=` still overrides). Local proof on this box (Docker 29):
+both images build; `docker compose up -d` comes up healthy; the web page serves "Extreme
+Ski Jumping"; a raw socket through the container completes the production handshake
+(`welcome → create → room → leave`); the SQLite file lives in the volume and survives a
+container restart; `docker compose down` left the volume, and the LAN dev environment
+resumed untouched. The container also earned its keep: it caught a REAL dependency bug the
+local install hid — `@esj/sim` was only a devDependency while `resim.ts` (the M31
+production path) imports it; local pnpm hoisting masked it, an isolated prod install
+crashed at boot. Declared correctly now. Remaining for Phase 4: the exit-gate LAN playtest
+— two humans, validated 3 rounds, spectating, deliberate dropout.
 
 ## Phase 5 — Tournaments & career `[ ]`
 

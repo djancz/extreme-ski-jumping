@@ -1,0 +1,47 @@
+# Extreme Ski Jumping — local/self-hosted competitive stack (M35, ADR-0014).
+#
+# PREPARED, NOT DEPLOYED: this file and deploy/* are hosting preparation
+# only.
+#
+#   docker compose build
+#   docker compose up -d          # web on :8080, mp server on :8787
+#   open http://<host>:8080       # invite links: http://<host>:8080/?room=CODE
+#
+# The client derives the mp URL from its own hostname on port 8787 (see
+# apps/web/src/game/net.ts), so publishing both ports on the same host needs
+# no configuration; ?mpserver=host:port overrides it for exotic layouts.
+name: esj
+
+services:
+  mp-server:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.server
+    ports:
+      - '8787:8787'
+    environment:
+      ESJ_PORT: '8787'
+      ESJ_DB: data/esj-mp.db
+    volumes:
+      # M34 history is the only state that outlives a process — keep it.
+      - esj-history:/app/apps/server/data
+    healthcheck:
+      # 127.0.0.1, not localhost: Alpine resolves `localhost` to ::1 first,
+      # and the server binds the IPv4 wildcard by default (ESJ_BIND=0.0.0.0).
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8787/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    ports:
+      - '8080:80'
+    depends_on:
+      mp-server:
+        condition: service_healthy
+
+volumes:
+  esj-history:
