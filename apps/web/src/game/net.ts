@@ -1,12 +1,20 @@
 /**
- * Multiplayer client (ADR-0014, M29 lobby slice). Presentation-only: like the
- * audio layer, it must never influence the simulation — it only reads intent
- * from the UI and reports presence from the server.
+ * Multiplayer client (ADR-0014, M29 lobby, M30 matches, M32 reconnects).
+ * Presentation-only: like the audio layer, it must never influence the
+ * simulation — it only reads intent from the UI and reports presence from the
+ * server.
  *
  * Protocol `esj-mp-v1` messages are validated through `@esj/net` on both ends,
  * so a hostile or broken server frame cannot corrupt the UI state. The socket
  * connects lazily on the first create/join (a page without ?room= never opens
  * one), and a dead server degrades to a plain `offline` note, never a crash.
+ *
+ * Reconnect story: every pilot seat has a session token the server echoes in
+ * `room` frames; we persist it per room code in localStorage. If the socket
+ * dies mid-room we retry with backoff and rejoin with the token — the server
+ * hands back the same seat, id and standings. An explicit Leave releases the
+ * seat and stops all retrying; a `bad-session` answer (server restarted)
+ * silently rejoins fresh rather than leaving the player stuck.
  */
 import {
   parseServerMessage,
@@ -26,7 +34,7 @@ export interface MpSnapshot {
   spectators: MpPlayer[];
   /** M30 match state for the room (rounds, turn, standings). */
   match: MatchView | null;
-  error: MpErrorCode | 'connecting' | null;
+  error: MpErrorCode | 'connecting' | 'reconnecting' | null;
 }
 
 const SOLO: MpSnapshot = {
@@ -39,12 +47,75 @@ const SOLO: MpSnapshot = {
   error: null,
 };
 
+/** What we last asked the server for, so a reconnect can ask again. */
+type Intent =
+  { t: 'create'; name: string; rounds?: number } | { t: 'join'; code: string; name: string };
+
+const SEATS_KEY = 'esj-mp-seats';
+const MAX_STORED_SEATS = 8;
+
+interface StoredSeat {
+  name: string;
+  session: string;
+}
+
+/** localStorage is best-effort: private mode must never break multiplayer. */
+function readSeats(): Record<string, StoredSeat> {
+  try {
+    const raw = localStorage.getItem(SEATS_KEY);
+    if (!raw) return {};
+    const o = JSON.parse(raw) as Record<string, StoredSeat>;
+    if (typeof o !== 'object' || o === null) return {};
+    return o;
+  } catch {
+    return {};
+  }
+}
+
+function storeSeat(code: string, seat: StoredSeat): void {
+  try {
+    const seats = readSeats();
+    delete seats[code]; // keep insertion order for the cap
+    seats[code] = seat;
+    for (const old of Object.keys(seats).slice(
+      0,
+      Math.max(0, Object.keys(seats).length - MAX_STORED_SEATS),
+    ))
+      delete seats[old];
+    localStorage.setItem(SEATS_KEY, JSON.stringify(seats));
+  } catch {
+    /* private mode: reconnect is unavailable, play is not */
+  }
+}
+
+function dropSeat(code: string): void {
+  try {
+    const seats = readSeats();
+    if (code in seats) {
+      delete seats[code];
+      localStorage.setItem(SEATS_KEY, JSON.stringify(seats));
+    }
+  } catch {
+    /* nothing stored anyway */
+  }
+}
+
+const RETRY_BASE_MS = 1_000;
+const RETRY_MAX_MS = 15_000;
+
 export class MpClient {
   private ws: WebSocket | null = null;
   private spectate = false;
   private pending: ClientMsg[] = [];
   private snap: MpSnapshot = SOLO;
   private readonly listeners = new Set<() => void>();
+  /** Last create/join intent + our current name, replayed on every (re)connect. */
+  private intent: Intent | null = null;
+  private myName = 'Pilot';
+  private retryMs = RETRY_BASE_MS;
+  private retryTimer: number | null = null;
+  /** Guards the one-shot automatic retry after a `bad-session` answer. */
+  private sessionDeniedOnce = false;
 
   /** React `useSyncExternalStore` pair. */
   subscribe = (cb: () => void): (() => void) => {
@@ -81,14 +152,13 @@ export class MpClient {
     ws.onopen = (): void => {
       this.snap = { ...this.snap, connected: true, error: null };
       this.notify();
-      for (const msg of this.pending) ws.send(JSON.stringify(msg));
-      this.pending = [];
+      this.sendIntent();
     };
     ws.onmessage = (ev: MessageEvent): void => {
       const msg = parseServerMessage(String(ev.data));
       if (!msg) return; // unknowable frame: stay honest-silent, never trust it
       if (msg.t === 'welcome') this.snap = { ...this.snap, youId: msg.id };
-      else if (msg.t === 'room')
+      else if (msg.t === 'room') {
         this.snap = {
           ...this.snap,
           code: msg.code,
@@ -97,7 +167,11 @@ export class MpClient {
           spectators: msg.spectators,
           error: null,
         };
-      else if (msg.t === 'left')
+        if (msg.session) {
+          storeSeat(msg.code, { name: this.myName, session: msg.session });
+          this.retryMs = RETRY_BASE_MS; // a served room = healthy connection
+        }
+      } else if (msg.t === 'left')
         this.snap = {
           ...this.snap,
           code: null,
@@ -107,13 +181,28 @@ export class MpClient {
           error: null,
         };
       else if (msg.t === 'match') this.snap = { ...this.snap, match: msg.match };
-      else if (msg.t === 'error') this.snap = { ...this.snap, error: msg.code };
+      else if (msg.t === 'error') {
+        this.handleServerError(msg.code);
+        if (this.snap.error !== msg.code) return; // recovered invisibly
+      }
       this.notify();
     };
     ws.onclose = (): void => {
       if (this.ws !== ws) return; // replaced by a reconnect; stay quiet
       this.ws = null;
-      this.snap = { ...SOLO, error: 'offline' };
+      if (this.intent && this.snap.code) {
+        // Mid-room dropout (M32): keep the last known room on screen, say
+        // what is happening, and keep trying to reclaim our seat.
+        this.snap = { ...this.snap, connected: false, error: 'reconnecting' };
+        this.notify();
+        this.scheduleRetry();
+        return;
+      }
+      this.snap = {
+        ...SOLO,
+        // A withdrawn seat says so; it is not a dead server.
+        error: this.snap.error === 'seat-taken' ? 'seat-taken' : 'offline',
+      };
       this.notify();
     };
     ws.onerror = (): void => {
@@ -121,22 +210,95 @@ export class MpClient {
     };
   }
 
-  private dispatch(msg: ClientMsg, spectate: boolean): void {
+  private handleServerError(code: MpErrorCode): void {
+    if (code === 'bad-session' && this.intent?.t === 'join' && !this.sessionDeniedOnce) {
+      // The token names no seat (server restarted, seat released while we
+      // were away): silently rejoin as a fresh player — the alternative is a
+      // red error nobody can act on.
+      this.sessionDeniedOnce = true;
+      dropSeat(this.intent.code);
+      this.sendIntent();
+      return;
+    }
+    if (code === 'seat-taken') {
+      // Same seat claimed by a newer connection (same browser profile twice).
+      // Withdraw quietly and stop retrying — never fight over a seat.
+      this.intent = null;
+      if (this.snap.code) dropSeat(this.snap.code);
+      this.snap = { ...SOLO, error: 'seat-taken' };
+    }
+    this.snap = { ...this.snap, error: code };
+  }
+
+  /** (Re)send what we want from the server, with our seat token if we have one. */
+  private sendIntent(): void {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (this.intent) {
+      if (this.intent.t === 'join') {
+        const seat = readSeats()[this.intent.code];
+        ws.send(
+          JSON.stringify({
+            t: 'join',
+            code: this.intent.code,
+            name: this.intent.name,
+            ...(seat ? { session: seat.session } : {}),
+          } satisfies ClientMsg),
+        );
+      } else {
+        // A created room whose code we stored (reclaiming our own host seat
+        // beats opening a duplicate room).
+        const code = this.snap.code;
+        const seat = code ? readSeats()[code] : undefined;
+        if (seat && code)
+          ws.send(
+            JSON.stringify({
+              t: 'join',
+              code,
+              name: seat.name,
+              session: seat.session,
+            } satisfies ClientMsg),
+          );
+        else ws.send(JSON.stringify(this.intent satisfies ClientMsg));
+      }
+    }
+    for (const msg of this.pending) ws.send(JSON.stringify(msg));
+    this.pending = [];
+  }
+
+  private scheduleRetry(): void {
+    if (this.retryTimer !== null) return;
+    const wait = this.retryMs;
+    this.retryMs = Math.min(this.retryMs * 2, RETRY_MAX_MS);
+    this.retryTimer = window.setTimeout(() => {
+      this.retryTimer = null;
+      if (!this.intent) return;
+      this.ensureSocket(this.spectate);
+      this.sendIntent();
+    }, wait);
+  }
+
+  private dispatch(msg: Intent, spectate: boolean): void {
     if (this.snap.code) {
       this.snap = { ...this.snap, error: 'already-in-room' };
       this.notify();
       return;
     }
+    this.intent = msg;
+    this.pending = [];
+    this.sessionDeniedOnce = false;
+    this.retryMs = RETRY_BASE_MS;
     this.ensureSocket(spectate);
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
-    else this.pending.push(msg);
+    this.sendIntent();
   }
 
   createRoom(name: string, rounds?: number): void {
+    this.myName = name;
     this.dispatch({ t: 'create', name, ...(rounds ? { rounds } : {}) }, false);
   }
 
   joinRoom(code: string, name: string, spectate = false): void {
+    this.myName = name;
     this.dispatch({ t: 'join', code, name }, spectate);
   }
 
@@ -153,17 +315,35 @@ export class MpClient {
     this.sendInRoom({ t: 'rematch' });
   }
 
-  /** Auto-called by the engine when my turn's jump finishes. */
+  /**
+   * Auto-called by the engine when my turn's jump finishes. During a dropout
+   * the finished jump is EXACTLY one turn's submission, so it queues (latest
+   * wins) and rides the reconnected socket right after the seat reclaim —
+   * otherwise a landing between the last frame and the reclaim would be
+   * silently thrown away. If the server already passed the turn it refuses
+   * honestly, and the flight stands only on the local score card.
+   */
   submitJump(replayJson: string, score: ScoreClaim, physics: { assist: string }): void {
-    this.sendInRoom({ t: 'submit', replay: replayJson, score, physics });
+    if (!this.snap.code) return;
+    const msg = { t: 'submit', replay: replayJson, score, physics } satisfies ClientMsg;
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+    else this.pending = [msg];
   }
 
   leave(): void {
     if (!this.ws || this.snap.code === null) return;
+    // Deliberate goodbye: release the seat, drop any queued jump and stop
+    // all reconnecting.
+    dropSeat(this.snap.code);
+    this.intent = null;
+    this.pending = [];
     this.ws.send(JSON.stringify({ t: 'leave' } satisfies ClientMsg));
   }
 
   dispose(): void {
+    if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.intent = null;
     if (this.ws) {
       this.ws.onclose = null;
       this.ws.close();

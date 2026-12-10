@@ -3,7 +3,8 @@
 - Status: accepted (2026-12-09). Shipped so far: rooms/lobbies (M29), rounds &
   replay-document submissions with server-recomputed FIS scores (M30, LAN playtest passed
   2026-12-10), re-sim validation with measured tolerances and authoritative server
-  verdicts (M31); live spectating polish and persistence follow.
+  verdicts (M31), seat-based reconnects with session tokens (M32); live spectating polish
+  and persistence follow.
 - Date: 2026-12-09
 
 ## Context

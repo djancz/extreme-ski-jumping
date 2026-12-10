@@ -16,9 +16,18 @@ export const ROOM_CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/;
 
 export const NAME_MAX = 24;
 
+/**
+ * A roster entry. Players carry a SESSION-STABLE id (their seat): standings,
+ * turn assignment and readiness follow the seat, not the socket, so a pilot
+ * who drops and rejoins with the session token lands back in the match with
+ * their entries intact (M32). Spectators are ephemeral and keyed by
+ * connection id. `connected` is false while the seat's socket is gone — the
+ * match keeps moving past a missing jumper instead of stalling.
+ */
 export interface MpPlayer {
   id: string;
   name: string;
+  connected?: boolean;
 }
 
 // ── match views (M30 rounds & submissions) ─────────────────────────────────
@@ -37,6 +46,8 @@ export interface MatchRow {
   entries: (MatchEntryCell | null)[];
   /** Sum of server-recomputed points. */
   total: number;
+  /** False while this pilot's seat holds no live connection (M32). */
+  connected?: boolean;
 }
 
 export interface MatchView {
@@ -65,7 +76,10 @@ export type MpErrorCode =
   | 'not-in-room'
   // M31 re-sim validation:
   | 'bad-config'
-  | 'resim-mismatch';
+  | 'resim-mismatch'
+  // M32 reconnects:
+  | 'bad-session'
+  | 'seat-taken';
 
 // ── client → server ─────────────────────────────────────────────────────────
 
@@ -86,7 +100,10 @@ export interface ScoreClaim {
 
 export type ClientMsg =
   | { t: 'create'; name: string; rounds?: number }
-  | { t: 'join'; code: string; name: string }
+  /** `session` (M32) reclaims the seat a previous connection held in this
+   *  room — standings and identity survive the dropout. It is an opaque
+   *  server-issued token; shape is validated here, ownership by the domain. */
+  | { t: 'join'; code: string; name: string; session?: string }
   | { t: 'leave' }
   | { t: 'ready' }
   | { t: 'rematch' }
@@ -99,8 +116,13 @@ export type ServerMsg =
   | {
       t: 'room';
       code: string;
-      /** Your connection id, so the UI can highlight "you" in the roster. */
+      /** Your player id — the SEAT id for pilots (stable across reconnects),
+       *  the connection id for spectators, so `match.turnId === youId` works
+       *  for the whole match. */
       youId: string;
+      /** Your room's session token (pilots only): store it and send it in a
+       *  later `join` to reclaim this seat after a dropout (M32). */
+      session?: string;
       players: MpPlayer[];
       spectators: MpPlayer[];
     }
@@ -169,6 +191,8 @@ function parseMatchView(v: unknown): MatchView | null {
     if (typeof r !== 'object' || r === null) return null;
     const q = r as Record<string, unknown>;
     if (!str(q['playerId']) || !str(q['name']) || !num(q['total'])) return null;
+    const connected = q['connected'];
+    if (connected !== undefined && typeof connected !== 'boolean') return null;
     if (!Array.isArray(q['entries'])) return null;
     const entries: (MatchEntryCell | null)[] = [];
     for (const e of q['entries']) {
@@ -181,7 +205,13 @@ function parseMatchView(v: unknown): MatchView | null {
       if (!num(c['distanceM']) || !num(c['points']) || !str(c['outcome'])) return null;
       entries.push({ distanceM: c['distanceM'], points: c['points'], outcome: c['outcome'] });
     }
-    rows.push({ playerId: q['playerId'], name: q['name'], entries, total: q['total'] });
+    rows.push({
+      playerId: q['playerId'],
+      name: q['name'],
+      entries,
+      total: q['total'],
+      ...(connected === false ? { connected } : {}),
+    });
   }
   return {
     phase,
@@ -217,10 +247,13 @@ export function parseClientMessage(raw: string): ClientMsg | null {
       // on the confusable-char exclusion (no I/O/0/1) surfaced as
       // `bad-message`, which is misleading and useless to a player.
       if (!str(m['name']) || !str(m['code']) || m['code'].length > 24) return null;
+      const session = m['session'];
+      if (session !== undefined && !(str(session) && session.length <= 64)) return null;
       return {
         t: 'join',
         code: (m['code'] as string).trim().toUpperCase(),
         name: sanitizeName(m['name']),
+        ...(session ? { session } : {}),
       };
     }
     case 'leave':
@@ -267,11 +300,15 @@ export function parseServerMessage(raw: string): ServerMsg | null {
           if (typeof p !== 'object' || p === null) return null;
           const q = p as Record<string, unknown>;
           if (!str(q['id']) || !str(q['name'])) return null;
-          out.push({ id: q['id'], name: q['name'] });
+          const connected = q['connected'];
+          if (connected !== undefined && typeof connected !== 'boolean') return null;
+          out.push({ id: q['id'], name: q['name'], ...(connected === false ? { connected } : {}) });
         }
         return out;
       };
       if (!str(m['code']) || !str(m['youId'])) return null;
+      const session = m['session'];
+      if (session !== undefined && !(str(session) && session.length <= 64)) return null;
       const players = roster(m['players']);
       const spectators = roster(m['spectators']);
       if (!players || !spectators) return null;
@@ -279,6 +316,7 @@ export function parseServerMessage(raw: string): ServerMsg | null {
         t: 'room',
         code: m['code'],
         youId: m['youId'],
+        ...(session ? { session } : {}),
         players,
         spectators,
       };
@@ -304,6 +342,8 @@ export function parseServerMessage(raw: string): ServerMsg | null {
         'not-in-room',
         'bad-config',
         'resim-mismatch',
+        'bad-session',
+        'seat-taken',
       ];
       const code = m['code'];
       return str(code) && (codes as string[]).includes(code)

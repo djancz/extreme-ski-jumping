@@ -424,7 +424,7 @@ sees it. 27 E2E (24 Chromium + 3 Firefox), 181 unit tests. **Phase 3 exit gate m
 (replay byte-stable cross-engine since M25, audio present + wired, both modes playable
 since M27); weather and extreme/sandbox await a hardware playtest before Phase 4 starts.
 
-## Phase 4 — Competitive multiplayer `[~]` (M29 in progress)
+## Phase 4 — Competitive multiplayer `[~]` (M32 in progress)
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with
 documented tolerances, spectator streaming of snapshot feeds, leaderboards, Docker Compose
@@ -524,6 +524,46 @@ every score". `matchscore`/`resim` unit suites + genuine-jump helper (`testjump.
 pin the lies that die: header distance lie, fabricated document, hidden assist,
 inflated style samples, tampered command stream. E2E: match.spec proves two Chromium
 pilots pass the live gate with zero server refusals.
+
+**M32 (2026-12-10):** ✅ Reconnects — seat identity, the exit gate's last letter.
+Roster ids are now server-issued SESSION tokens: pilots play under a SEAT that
+survives socket death, so standings, turn position and readiness belong to the
+pilot, not the connection. Protocol stays `esj-mp-v1` — purely additive
+optional fields (`join.session`, echoed `room.session`, `connected` flags on
+roster entries and standings rows, honest `bad-session`/`seat-taken` answers);
+an old client simply never gets reconnects. `RoomBook`: socket close marks the
+seat disconnected and keeps the board (only explicit `leave` releases the seat
+forever; a double join with one token evicts the older connection instead of
+forking it; spectator dropouts stay ephemeral; the 8-player cap counts
+simultaneous jumpers — absent seats wait at the door without blocking the
+room; rooms live until their seats leave, which is honest for LAN hobby
+scale and noted for M33 lifecycle work). `MatchBook` honesty: turns SKIP
+absent seats (a missing jumper yields their round like a real missed call —
+the cell stays visibly empty) but a pilot back before the round closes still
+flies it; if nobody is connected the match pauses `waiting` instead of
+silently burning rounds, and resuming on Ready never rewinds the round
+counter (only `rematch` does — and entries are now keyed BY ROUND, so a late
+jump lands in its true column instead of lying in the board); a disconnected
+seat cannot hold the lobby ready-count hostage. Client side: the seat token is
+persisted per room code (localStorage, 8 rooms max, private mode simply
+forfeits reconnect), invite links reclaim the seat on boot, and a dead socket
+keeps the room on screen with an honest "retrying" line and 1 s→15 s backoff;
+`bad-session` (server restarted) rejoins fresh silently, `seat-taken`
+withdraws quietly — seats are never fought over. A jump that LANDS during a
+dropout queues its submission (latest wins) and rides the reconnected socket
+right behind the reclaim; the engine's turn logic now reads the standings row
+(my current-round cell empty = the room still waits for ME) with a
+submission-in-flight marker, so a dropout can neither freeze the attempt nor
+open the M30 phantom-jump hole again. 12 new unit tests re-pin the seat model
+(reclaim/wrong-room/stale-token/eviction/cap, turn skip + return-in-time +
+no-round-burn + resume-exactly-paused, round-keyed cells) — 224 green.
+Live proof (heavy match spec, 3/3 green): Ada scores through the full M31
+gate, her page is then KILLED; Bo sees "connection lost" on the roster while
+her jump stays on the board byte-for-byte; a fresh browser context with the
+carried profile storage re-enters through the invite link and the server
+hands back the exact same seat id (`[esj-server] Pilot reclaimed their seat
+in P86Y7`), Bo keeps the owed turn, and the match completes FINAL with both
+pilots' jumps standing — zero server refusals.
 
 ## Phase 5 — Tournaments & career `[ ]`
 

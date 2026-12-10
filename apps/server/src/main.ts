@@ -1,6 +1,7 @@
 /**
- * Multiplayer server entry (ADR-0014; M29 lobby + M30 rounds & submissions).
- * Node-native TypeScript: `pnpm dev:server` → ws://0.0.0.0:8787/mp + GET /healthz.
+ * Multiplayer server entry (ADR-0014; M29 lobby, M30 rounds & submissions,
+ * M31 re-sim validation, M32 reconnects). Node-native TypeScript:
+ * `pnpm dev:server` → ws://0.0.0.0:8787/mp + GET /healthz.
  *
  * Topology: one HTTP port carries the health probe and the WebSocket upgrade
  * (path `/mp`, optional `?spectate=1`). All state lives in the pure
@@ -13,6 +14,12 @@
  * score is RECOMPUTED here with the same pure ruleset the client uses — the
  * re-sim's landing verdict is authoritative, so standings numbers are fair
  * even when a borderline call differs from the jumper's HUD.
+ *
+ * Reconnect story (M32): pilots play under a SEAT id — a server-issued
+ * session token echoed in every `room` frame. A dropped socket marks the
+ * seat disconnected (the board survives, the match moves past their turns);
+ * a `join` carrying the token reclaims the seat. Explicit `leave` releases
+ * the seat forever. Spectators are ephemeral by design.
  */
 import { createServer } from 'node:http';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -71,14 +78,14 @@ function send(ws: WebSocket, msg: ServerMsg): void {
 
 const sockets = new Map<string, WebSocket>();
 
-/** Push fresh roster + match state to everyone in a room (both messages). */
+/** Push fresh roster + match state to every LIVE connection in a room. */
 function broadcast(code: string): void {
   const room = book.snapshot(code);
   if (!room) return;
   matches.sync(code, room.players);
   const match = matches.view(code, room.players);
-  for (const m of book.members(code)) {
-    const ws = sockets.get(m.id);
+  for (const c of book.connections(code)) {
+    const ws = sockets.get(c.connId);
     if (!ws) continue;
     // Match first: the client's turn-driven auto-restart must never observe
     // a fresh roster alongside a stale match (room-then-match ordering used
@@ -87,7 +94,8 @@ function broadcast(code: string): void {
     send(ws, {
       t: 'room',
       code: room.code,
-      youId: m.id,
+      youId: c.youId,
+      ...(c.session ? { session: c.session } : {}),
       players: room.players,
       spectators: room.spectators,
     });
@@ -119,7 +127,7 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
     }
     switch (msg.t) {
       case 'create': {
-        const r = book.create(id, msg.name, newCode(book));
+        const r = book.create(id, msg.name, newCode(book), randomUUID());
         if (!r.ok) return fail(ws, r.error, 'cannot create room');
         console.log(`[esj-server] room ${r.code} created by ${msg.name}`);
         // Match state exists only after a sync; rounds are the host's wish.
@@ -138,9 +146,37 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
             'unknown-room',
             `no room ${msg.code} — codes are 5 chars without I/O/0/1`,
           );
+        if (msg.session && !spectate) {
+          // M32 seat reclaim: the token must name this room and the seat must
+          // still exist. A stale token (released by leave, lost with a server
+          // restart) answers honestly so the client can rejoin as new.
+          const r = book.reclaim(id, msg.session, msg.code);
+          if (!r.ok)
+            return fail(
+              ws,
+              r.error,
+              r.error === 'bad-session'
+                ? `no seat to reclaim in ${msg.code} — join fresh and lose nothing but an old badge`
+                : r.error,
+            );
+          for (const evicted of r.evicted) {
+            const old = sockets.get(evicted);
+            if (!old) continue;
+            send(old, {
+              t: 'error',
+              code: 'seat-taken',
+              message: 'a newer connection took this seat',
+            });
+            sockets.delete(evicted);
+            old.close();
+          }
+          console.log(`[esj-server] ${msg.name} reclaimed their seat in ${r.code}`);
+          broadcast(r.code);
+          break;
+        }
         const r = spectate
           ? book.joinSpectator(id, msg.name, msg.code)
-          : book.join(id, msg.name, msg.code);
+          : book.join(id, msg.name, msg.code, randomUUID());
         if (!r.ok)
           return fail(
             ws,
@@ -155,8 +191,9 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
       }
       case 'ready': {
         const code = book.roomOf(id);
-        if (!code) return fail(ws, 'not-in-room', 'join a room first');
-        matches.ready(code, id);
+        const seat = book.seatOf(id);
+        if (!code || !seat) return fail(ws, 'not-in-room', 'join a room first');
+        matches.ready(code, seat);
         broadcast(code);
         break;
       }
@@ -169,7 +206,8 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
       }
       case 'submit': {
         const code = book.roomOf(id);
-        if (!code) return fail(ws, 'not-in-room', 'join a room first');
+        const seat = book.seatOf(id);
+        if (!code || !seat) return fail(ws, 'not-in-room', 'join a room first');
         const scored = verifySubmission(msg.replay, msg.score, msg.physics);
         if (!scored.ok)
           return fail(
@@ -177,7 +215,7 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
             scored.error,
             `${'detail' in scored && scored.detail ? scored.detail : 'submission rejected'} (room ${code})`,
           );
-        const accepted = matches.submit(code, id, scored.entry);
+        const accepted = matches.submit(code, seat, scored.entry);
         if (!accepted.ok) return fail(ws, accepted.error, 'submission refused');
         broadcast(code);
         break;
@@ -193,7 +231,9 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
 
   ws.on('close', () => {
     sockets.delete(id);
-    const code = book.leave(id);
+    // Pilots keep their seat (disconnected, board intact, turns skipped);
+    // spectators are simply gone.
+    const code = book.markDisconnected(id);
     if (code) broadcast(code);
   });
 });

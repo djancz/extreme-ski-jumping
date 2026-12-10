@@ -13,7 +13,7 @@ interface MpState {
   connected: boolean;
   code: string | null;
   youId: string | null;
-  players: { id: string; name: string }[];
+  players: { id: string; name: string; connected?: boolean }[];
   spectators: { id: string; name: string }[];
   match: {
     phase: string;
@@ -24,6 +24,7 @@ interface MpState {
     rows: {
       playerId: string;
       name: string;
+      connected?: boolean;
       entries: ({ distanceM: number; points: number; outcome: string } | null)[];
       total: number;
     }[];
@@ -187,6 +188,104 @@ test.describe('scored mp round (M30)', { tag: '@heavy' }, () => {
     } finally {
       await a.close();
       await b.close();
+    }
+  });
+});
+
+test.describe('dropout & seat reclaim (M32)', { tag: '@heavy' }, () => {
+  test('a dropped pilot reclaims their seat; standings survive; the comp completes', async ({
+    browser,
+  }) => {
+    test.setTimeout(360_000);
+    const a = await browser.newPage();
+    const b = await browser.newPage();
+    let a2: Page | null = null;
+    try {
+      await boot(a);
+      await a.getByTestId('hud-mp-open').click();
+      await a.getByTestId('hud-mp-name').fill('Ada');
+      await a.getByTestId('hud-mp-rounds').fill('1');
+      await a.getByTestId('hud-mp-create').click();
+      await expect
+        .poll(async () => (await mp(a))?.code, { timeout: 15_000 })
+        .toMatch(/^[A-Z2-9]{5}$/);
+      const code = (await mp(a))!.code!;
+      await boot(b, `/?room=${code}`);
+      await expect.poll(async () => (await mp(b))?.players.length, { timeout: 15_000 }).toBe(2);
+      await a.getByTestId('hud-mp-ready').click();
+      await b.getByTestId('hud-mp-ready').click();
+      await expect.poll(async () => (await mp(a))?.match?.phase, { timeout: 15_000 }).toBe('round');
+
+      // Ada flies and submits her round-1 jump through the full M31 gate.
+      await expect
+        .poll(
+          async () => {
+            const s = await mp(a);
+            return s?.match?.rows.find((r) => r.playerId === s.youId)?.entries[0]?.distanceM ?? 0;
+          },
+          { timeout: 90_000, message: 'Ada scored before the dropout' },
+        )
+        .toBeGreaterThan(10);
+      const adaYou = (await mp(a))!.youId;
+      const adaJump = (await mp(a))!.match!.rows.find((r) => r.playerId === adaYou)!.entries[0]!
+        .distanceM;
+      // The seat token the rejoin will present (stored per room code).
+      const seats = await a.evaluate(() => localStorage.getItem('esj-mp-seats'));
+      expect(seats).toContain(code);
+
+      // Catastrophic dropout: the page dies while the match waits for Bo.
+      await a.close();
+      await expect
+        .poll(async () => (await mp(b))?.players.find((p) => p.name === 'Ada')?.connected, {
+          timeout: 15_000,
+          message: 'Bo sees Ada disconnected',
+        })
+        .toBe(false);
+      await expect(b.getByTestId('hud-mp-roster')).toContainText('connection lost');
+      // Her standing is on the board while she is gone.
+      expect((await mp(b))!.match!.rows.find((r) => r.name === 'Ada')!.entries[0]?.distanceM).toBe(
+        adaJump,
+      );
+
+      // Rejoin on the same device (profile storage carried over) via the
+      // invite link: the stored session token reclaims the exact seat.
+      const ctx2 = await browser.newContext();
+      await ctx2.addInitScript((v) => localStorage.setItem('esj-mp-seats', v ?? '{}'), seats);
+      a2 = await ctx2.newPage();
+      await boot(a2, `/?room=${code}`);
+      await expect
+        .poll(async () => (await mp(a2!))?.youId, { timeout: 15_000, message: 'seat reclaimed' })
+        .toBe(adaYou);
+      const back = (await mp(a2!))!;
+      expect(back.code).toBe(code);
+      expect(back.match!.rows.find((r) => r.playerId === adaYou)!.entries[0]?.distanceM).toBe(
+        adaJump,
+      ); // board survived the crash, byte for byte
+      // And Bo keeps their owed turn — the reclaim did not steal it.
+      expect(back.match!.turnId).toBe((await mp(b))!.youId);
+
+      // Bo lands; the match completes with both pilots' jumps standing.
+      await expect
+        .poll(
+          async () => {
+            const s = await mp(b);
+            return s?.match?.rows.find((r) => r.playerId === s.youId)?.entries[0]?.distanceM ?? 0;
+          },
+          { timeout: 120_000, message: 'Bo submission scored' },
+        )
+        .toBeGreaterThan(10);
+      for (const p of [a2!, b]) {
+        await expect
+          .poll(async () => (await mp(p))?.match?.phase, { timeout: 15_000 })
+          .toBe('final');
+      }
+      const rows = (await mp(a2!))!.match!.rows;
+      expect(rows).toHaveLength(2);
+      expect(rows.find((r) => r.playerId === adaYou)?.entries[0]?.distanceM).toBe(adaJump);
+    } finally {
+      await a.close().catch(() => undefined);
+      await b.close().catch(() => undefined);
+      await a2?.close().catch(() => undefined);
     }
   });
 });

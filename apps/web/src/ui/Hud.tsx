@@ -19,12 +19,15 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
   if (!m) return null;
   const turnName = s.mp.players.find((p) => p.id === m.turnId)?.name ?? '…';
   const meReady = m.ready.includes(s.mp.youId ?? '');
+  const online = s.mp.players.filter((p) => p.connected !== false).length;
   return (
     <div className="mp-match" data-testid="hud-mp-match">
       {m.phase === 'waiting' && (
         <p className="dim" data-testid="hud-mp-phase">
-          Ready {m.ready.length}/{s.mp.players.length} · {m.rounds} round
-          {m.rounds > 1 ? 's' : ''}
+          Ready {m.ready.length}/{online} · {m.rounds} round{m.rounds > 1 ? 's' : ''}
+          {s.mp.players.some((p) => p.connected === false)
+            ? ' · offline pilots are not waited for'
+            : ''}
         </p>
       )}
       {m.phase === 'round' && (
@@ -58,7 +61,10 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
         </div>
       )}
       {m.rows.map((r, i) => (
-        <p key={r.playerId} className={`mp-row${r.playerId === s.mp.youId ? ' me-you' : ''}`}>
+        <p
+          key={r.playerId}
+          className={`mp-row${r.playerId === s.mp.youId ? ' me-you' : ''}${r.connected === false ? ' dim' : ''}`}
+        >
           <span className="mp-pos">{i + 1}</span>
           <span className="mp-name">{r.name}</span>
           <span className="mp-dists">
@@ -79,8 +85,11 @@ const MP_ERROR_TEXT: Record<string, string> = {
   'already-in-room': 'Already in a room — leave first',
   offline: 'Multiplayer server offline (start with pnpm dev:server)',
   connecting: 'Connecting…',
+  reconnecting: 'Connection lost — retrying, your seat and board are kept',
   'bad-config': 'Server refused: jump did not come from standard settings',
   'resim-mismatch': 'Server refused: the replay did not re-simulate faithfully',
+  'bad-session': 'That seat no longer exists on the server',
+  'seat-taken': 'Seat taken over by a newer connection of yours',
 };
 
 const CUE_TEXT: Record<HudCue, string> = {
@@ -678,6 +687,11 @@ function Hud({ engine }: { engine: GameEngine }) {
                 <p>
                   Room <code data-testid="hud-mp-room">{s.mp.code}</code>
                 </p>
+                {s.mp.error && (
+                  <p className="dim" data-testid="hud-mp-conn">
+                    {MP_ERROR_TEXT[s.mp.error] ?? s.mp.error}
+                  </p>
+                )}
                 <p
                   className="dim mp-invite"
                   data-testid="hud-mp-invite"
@@ -691,9 +705,18 @@ function Hud({ engine }: { engine: GameEngine }) {
                 </p>
                 <div data-testid="hud-mp-roster">
                   {s.mp.players.map((p) => (
-                    <p key={p.id} className={p.id === s.mp.youId ? 'me-you' : ''}>
+                    <p
+                      key={p.id}
+                      className={
+                        p.connected === false ? 'dim' : p.id === s.mp.youId ? 'me-you' : ''
+                      }
+                    >
                       {p.name}
-                      {p.id === s.mp.youId ? ' (you)' : ''}
+                      {p.connected === false
+                        ? ' (connection lost — board kept)'
+                        : p.id === s.mp.youId
+                          ? ' (you)'
+                          : ''}
                     </p>
                   ))}
                   {s.mp.spectators.map((p) => (

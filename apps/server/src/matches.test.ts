@@ -108,3 +108,80 @@ describe('match book (M30 rounds & submissions)', () => {
     expect(m.view('R5', [P('a'), P('c')])?.phase).toBe('round');
   });
 });
+
+const OFF = (id: string): MpPlayer => ({ id, name: id, connected: false });
+
+describe('disconnect honesty (M32 reconnects)', () => {
+  it('a dropout yields their turn, keeps their board, and rejoins rotation', () => {
+    const m = new MatchBook();
+    m.sync('R', [P('a'), P('b')]);
+    m.ready('R', 'a');
+    m.ready('R', 'b');
+    expect(m.view('R', [P('a'), P('b')])?.turnId).toBe('a');
+    m.sync('R', [OFF('a'), P('b')]); // a drops while it is their turn
+    const v = m.view('R', [OFF('a'), P('b')])!;
+    expect(v.turnId).toBe('b'); // the comp moves past the missing jumper
+    m.submit('R', 'b', cell(100, 50));
+    const v2 = m.view('R', [OFF('a'), P('b')])!;
+    expect(v2.round).toBe(2); // round 1 closed with a skipped (their cell stays empty)
+    const aRow = v2.rows.find((r) => r.playerId === 'a')!;
+    expect(aRow.entries.map((e) => e?.distanceM ?? null)).toEqual([null, null]);
+    expect(aRow.connected).toBe(false);
+    // a reclaims the seat mid-match: back in rotation, standings intact.
+    m.sync('R', [P('a'), P('b')]);
+    expect(m.view('R', [P('a'), P('b')])?.turnId).toBe('b'); // b still owes round 2
+    m.submit('R', 'b', cell(104, 60));
+    expect(m.view('R', [P('a'), P('b')])?.turnId).toBe('a'); // a still flies round 2
+    m.submit('R', 'a', cell(101, 55));
+    // Their late round-2 jump lands in the ROUND 2 column, not squeezed into
+    // column 1 — cells are keyed by round, so the board never lies.
+    const back = m.view('R', [P('a'), P('b')])!;
+    const aBack = back.rows.find((r) => r.playerId === 'a')!;
+    expect(aBack.entries.map((e) => e?.distanceM ?? null)).toEqual([null, 101, null]);
+    expect(aBack.connected).toBeUndefined();
+  });
+
+  it('a pilot who returns before the round closes still gets their turn', () => {
+    const m = new MatchBook();
+    m.sync('R', [P('a'), P('b')]);
+    m.ready('R', 'a');
+    m.ready('R', 'b');
+    m.sync('R', [OFF('a'), P('b')]);
+    expect(m.view('R', [OFF('a'), P('b')])?.turnId).toBe('b');
+    m.sync('R', [P('a'), P('b')]); // back before round 1 closes
+    m.submit('R', 'b', cell(100, 50));
+    expect(m.view('R', [P('a'), P('b')])?.round).toBe(1); // round waits for them
+    expect(m.view('R', [P('a'), P('b')])?.turnId).toBe('a');
+  });
+
+  it('nobody online holds the round open — a dropout never burns rounds', () => {
+    const m = new MatchBook();
+    m.sync('R', [P('a'), P('b')]);
+    m.ready('R', 'a');
+    m.ready('R', 'b');
+    m.submit('R', 'a', cell(100, 50)); // a played r1, b is mid-turn
+    m.sync('R', [P('a'), OFF('b')]); // b drops mid-flight: turn hands back to a
+    const v = m.view('R', [P('a'), OFF('b')])!;
+    expect(v.turnId).toBe('a');
+    m.sync('R', [OFF('a'), OFF('b')]); // and now a drops too
+    const held = m.view('R', [OFF('a'), OFF('b')])!;
+    expect(held.phase).toBe('waiting');
+    expect(held.round).toBe(2); // a's played round 1 counts; round 2 is NOT burned
+    m.sync('R', [P('a'), OFF('b')]); // a returns and readies
+    m.ready('R', 'a');
+    const resume = m.view('R', [P('a'), OFF('b')])!;
+    expect(resume.phase).toBe('round');
+    expect(resume.round).toBe(2); // resumes exactly where the dropout paused it
+    expect(resume.turnId).toBe('a'); // and they still owe that round
+  });
+
+  it('a disconnected seat cannot hold the lobby ready-count hostage', () => {
+    const m = new MatchBook();
+    m.sync('R', [P('a'), P('b'), P('c')]);
+    m.ready('R', 'a');
+    m.sync('R', [P('a'), OFF('b'), P('c')]);
+    m.ready('R', 'c');
+    // b never pressed ready and cannot: the two connected pilots start.
+    expect(m.view('R', [P('a'), OFF('b'), P('c')])?.phase).toBe('round');
+  });
+});

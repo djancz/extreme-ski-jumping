@@ -317,6 +317,9 @@ export class GameEngine {
   private lastScoreClaim: ScoreClaim | null = null;
   /** M30: turn key the auto-restart/submit already consumed (one per turn). */
   private mpConsumedTurn: string | null = null;
+  /** M32: turn whose submission is in flight (sent or queued through a
+   *  dropout). Clears when the board shows the result or the turn moved on. */
+  private mpSubmitTurn: string | null = null;
   // Replay Theater (M24): pure playback over a ReplayFile; while open the
   // live sim is untouched and the scene renders recorded states.
   private theater: ReplayTheater | null = null;
@@ -428,11 +431,25 @@ export class GameEngine {
       const match = snap.match;
       if (match && match.phase === 'waiting') this.mpConsumedTurn = null;
       if (!match || match.phase !== 'round' || match.turnId !== snap.youId) {
+        // The server moved the turn — my submission was recorded or honestly
+        // refused; nothing stays "in flight".
+        if (match) this.mpSubmitTurn = null;
         this.notify();
         return;
       }
       const turnKey = `${match.round}:${match.turnId}`;
-      if (this.curr.phase === 'stopped' && this.mpConsumedTurn !== turnKey) {
+      // M32: the standings row is the truth — if my current-round cell is
+      // empty the room still waits for MY jump, even when a dropout made me
+      // consume this turn before (a submission queued during the drop can be
+      // refused once the turn passed). Restart instead of freezing; but a
+      // submission still in flight is exactly the stale-view window the M30
+      // phantom-jump guard exists for, so only an unclaimed turn restarts.
+      const myCell = match.rows.find((r) => r.playerId === snap.youId)?.entries[match.round - 1];
+      if (myCell) this.mpSubmitTurn = null;
+      if (
+        this.curr.phase === 'stopped' &&
+        (this.mpConsumedTurn !== turnKey || (!myCell && this.mpSubmitTurn !== turnKey))
+      ) {
         this.mpConsumedTurn = turnKey;
         this.restart();
       }
@@ -1246,12 +1263,16 @@ export class GameEngine {
     if (!snap.code || !snap.match || snap.match.phase !== 'round') return;
     if (snap.match.turnId !== snap.youId) return;
     if (!this.lastReplay || !this.lastScoreClaim) return;
-    this.mpConsumedTurn = `${snap.match.round}:${snap.match.turnId}`;
+    const turnKey = `${snap.match.round}:${snap.match.turnId}`;
+    this.mpConsumedTurn = turnKey;
     // M31: declare the assist level so the server can rebuild (and via the
     // config hash, prove) the physics environment this jump came from.
     this.mp.submitJump(encodeReplay(this.lastReplay), this.lastScoreClaim, {
       assist: this.assist,
     });
+    // M32: sent or queued behind a dropout — either way the outcome is pending
+    // from the server, and the turn must not phantom-restart while waiting.
+    this.mpSubmitTurn = turnKey;
   }
 
   /**

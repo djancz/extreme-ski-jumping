@@ -149,4 +149,71 @@ describe('mp protocol v1 (esj-mp-v1)', () => {
       ),
     ).toBeNull();
   });
+
+  it('M32: session tokens and connection flags ride join and room frames', () => {
+    expect(
+      parseClientMessage(
+        JSON.stringify({ t: 'join', code: 'K7MQP', name: 'Aino', session: 'seat-9' }),
+      ),
+    ).toEqual({ t: 'join', code: 'K7MQP', name: 'Aino', session: 'seat-9' });
+    expect(parseClientMessage('{"t":"join","code":"K7MQP","name":"A","session":7}')).toBeNull();
+    expect(
+      parseClientMessage(
+        JSON.stringify({ t: 'join', code: 'K7MQP', name: 'A', session: 'x'.repeat(65) }),
+      ),
+    ).toBeNull();
+    const room = {
+      t: 'room',
+      code: 'K7MQP',
+      youId: 'seat-9',
+      session: 'seat-9',
+      players: [
+        { id: 'seat-9', name: 'Aino', connected: false },
+        { id: 'seat-2', name: 'Bo' },
+      ],
+      spectators: [],
+    };
+    expect(parseServerMessage(JSON.stringify(room))).toEqual(room);
+    expect(parseServerMessage(JSON.stringify({ ...room, session: 7 }))).toBeNull();
+    expect(
+      parseServerMessage(
+        JSON.stringify({ ...room, players: [{ id: 'x', name: 'y', connected: 'yes' }] }),
+      ),
+    ).toBeNull();
+    expect(parseServerMessage('{"t":"error","code":"bad-session"}')).not.toBeNull();
+    expect(parseServerMessage('{"t":"error","code":"seat-taken"}')).not.toBeNull();
+  });
+
+  it('M32: match rows carry the connection flag honestly', () => {
+    const match = {
+      phase: 'round',
+      round: 1,
+      rounds: 2,
+      turnId: 's1',
+      ready: [],
+      rows: [
+        {
+          playerId: 's1',
+          name: 'A',
+          entries: [{ distanceM: 100, points: 55, outcome: 'telemark' }],
+          total: 55,
+        },
+        { playerId: 's2', name: 'B', entries: [null], total: 0, connected: false },
+      ],
+    };
+    expect(parseServerMessage(JSON.stringify({ t: 'match', code: 'K7MQP', match }))).toEqual({
+      t: 'match',
+      code: 'K7MQP',
+      match,
+    });
+    expect(
+      parseServerMessage(
+        JSON.stringify({
+          t: 'match',
+          code: 'K7MQP',
+          match: { ...match, rows: [{ ...match.rows[1], connected: 'nope' }] },
+        }),
+      ),
+    ).toBeNull();
+  });
 });

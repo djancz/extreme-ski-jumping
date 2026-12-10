@@ -1,13 +1,21 @@
 /**
- * Match engine (ADR-0014, M30): the pure round/turn/standings machine that
- * rides on top of the RoomBook rosters. The transport layer calls `sync` on
- * every roster change and mirrors every phase change to the room as one
- * `match` message. No sockets, no time, no randomness — unit-testable.
+ * Match engine (ADR-0014, M30 rounds & submissions, M32 reconnects): the pure
+ * round/turn/standings machine that rides on top of the RoomBook rosters. The
+ * transport layer calls `sync` on every roster change and mirrors every phase
+ * change to the room as one `match` message. No sockets, no time, no
+ * randomness — unit-testable.
  *
  * Fairness: turn order is the match roster order rotated by the round index,
- * so nobody always jumps first. A round completes when every current player
+ * so nobody always jumps first. A round completes when every CONNECTED player
  * has submitted; the match ends after `rounds` rounds. A lone pilot may play
  * a solo match (honest practice, no opponents to beat).
+ *
+ * Disconnect honesty (M32): entries belong to the seat, so a dropped pilot
+ * keeps their standing on the board. Turns skip disconnected seats — a
+ * missing jumper yields their turn instead of stalling the comp (like a real
+ * missed call), and reclaiming the seat mid-match puts them back in rotation.
+ * If nobody is connected the round stays open rather than being silently
+ * burned.
  */
 import type { MatchEntryCell, MatchRow, MatchView, MpPlayer, MpErrorCode } from '@esj/net';
 
@@ -18,10 +26,15 @@ interface MatchState {
   rounds: number;
   /** 0-based completed/current round index. */
   roundIdx: number;
-  /** Player ids in match order; joiners append, leavers vanish. */
+  /** Seat ids in match order; joiners append, leavers vanish. */
   order: string[];
+  /** Seat ids with a live connection — maintained by `sync`. */
+  online: Set<string>;
   ready: Set<string>;
-  entries: Map<string, MatchEntryCell[]>;
+  /** seat id → round index → scored jump. Keyed by round (not submission
+   *  order) because disconnected pilots skip rounds and joiners arrive
+   *  mid-match — every cell must sit in its true round column. */
+  entries: Map<string, Map<number, MatchEntryCell>>;
   turnId: string | null;
 }
 
@@ -43,6 +56,7 @@ export class MatchBook {
         rounds: 3,
         roundIdx: 0,
         order: [],
+        online: new Set(),
         ready: new Set(),
         entries: new Map(),
         turnId: null,
@@ -50,14 +64,13 @@ export class MatchBook {
       this.matches.set(code, m);
     }
     const ids = new Set(players.map((p) => p.id));
+    m.online = new Set(players.filter((p) => p.connected !== false).map((p) => p.id));
     m.order = m.order.filter((id) => ids.has(id));
     for (const p of players) if (!m.order.includes(p.id)) m.order.push(p.id);
     for (const id of m.ready) if (!ids.has(id)) m.ready.delete(id);
-    // A match always reflects the room's configured length while waiting.
-    if (m.phase !== 'waiting' && m.turnId !== null && !ids.has(m.turnId)) {
-      m.turnId = this.nextTurn(m, ids);
-      if (m.turnId === null) this.advance(m, ids);
-    }
+    // A disconnect during someone's turn hands it over; their round is skipped
+    // and their board survives.
+    if (m.phase === 'round' && m.turnId !== null && !m.online.has(m.turnId)) this.advance(m);
   }
 
   setRounds(code: string, rounds: number): void {
@@ -66,15 +79,16 @@ export class MatchBook {
       m.rounds = Math.max(1, Math.min(MAX_ROUNDS, Math.round(rounds)));
   }
 
-  /** Record readiness; when the whole roster is ready, the match starts. */
+  /** Record readiness; when every connected pilot is ready, the match starts.
+   *  A match PAUSED by total dropout resumes on the same round: only `rematch`
+   *  rewinds rounds, so the round counter belongs to the match, not the phase. */
   ready(code: string, playerId: string): void {
     const m = this.matches.get(code);
     if (!m || m.phase !== 'waiting' || !m.order.includes(playerId)) return;
     m.ready.add(playerId);
-    if (m.ready.size >= m.order.length) {
+    if (this.canStart(m)) {
       m.phase = 'round';
-      m.roundIdx = 0;
-      m.turnId = this.nextTurn(m, new Set(m.order));
+      m.turnId = this.nextTurn(m);
     }
   }
 
@@ -93,11 +107,11 @@ export class MatchBook {
     const m = this.matches.get(code);
     if (!m || m.phase !== 'round' || m.turnId === null) return { ok: false, error: 'not-in-match' };
     if (m.turnId !== playerId) return { ok: false, error: 'not-your-turn' };
-    const list = m.entries.get(playerId) ?? [];
-    list.push(cell);
-    m.entries.set(playerId, list);
+    const rounds = m.entries.get(playerId) ?? new Map<number, MatchEntryCell>();
+    rounds.set(m.roundIdx, cell);
+    m.entries.set(playerId, rounds);
     m.turnId = null;
-    this.advance(m, new Set(m.order));
+    this.advance(m);
     return { ok: true };
   }
 
@@ -105,18 +119,22 @@ export class MatchBook {
     const m = this.matches.get(code);
     if (!m) return null;
     const nameOf = new Map(players.map((p) => [p.id, p.name]));
+    const connectedOf = new Map(players.map((p) => [p.id, p.connected !== false]));
     const columns = m.phase === 'final' ? m.rounds : Math.max(1, m.roundIdx + 1);
     const rows: MatchRow[] = m.order
       .filter((id) => nameOf.has(id))
       .map((id) => {
-        const entries = m.entries.get(id) ?? [];
+        const rounds = m.entries.get(id);
         const cells: (MatchEntryCell | null)[] = [];
-        for (let i = 0; i < columns; i++) cells.push(entries[i] ?? null);
+        for (let i = 0; i < columns; i++) cells.push(rounds?.get(i) ?? null);
+        let total = 0;
+        for (const e of rounds?.values() ?? []) total += e.points;
         return {
           playerId: id,
           name: nameOf.get(id) ?? '?',
           entries: cells,
-          total: entries.reduce((s, e) => s + e.points, 0),
+          total,
+          ...(connectedOf.get(id) === false ? { connected: false } : {}),
         };
       });
     // Standings: server-recomputed points, ties keep match order.
@@ -131,31 +149,45 @@ export class MatchBook {
     };
   }
 
-  /** First player (rotation by round) without an entry for the current round. */
-  private nextTurn(m: MatchState, roster: Set<string>): string | null {
+  /** A match starts once at least one pilot is connected and all of those
+   *  connected are ready — a disconnected seat cannot hold the lobby hostage. */
+  private canStart(m: MatchState): boolean {
+    if (m.online.size === 0) return false;
+    for (const id of m.order) if (m.online.has(id) && !m.ready.has(id)) return false;
+    return true;
+  }
+
+  /** First CONNECTED player (rotation by round) without an entry for the round. */
+  private nextTurn(m: MatchState): string | null {
     const n = m.order.length;
     for (let k = 0; k < n; k++) {
       const id = m.order[(k + m.roundIdx) % n]!;
-      if (!roster.has(id)) continue;
-      const played = (m.entries.get(id) ?? []).length;
-      if (played > m.roundIdx) continue;
+      if (!m.online.has(id)) continue;
+      if (m.entries.get(id)?.has(m.roundIdx)) continue;
       return id;
     }
     return null;
   }
 
-  private advance(m: MatchState, roster: Set<string>): void {
-    m.turnId = this.nextTurn(m, roster);
+  private advance(m: MatchState): void {
+    m.turnId = this.nextTurn(m);
     if (m.turnId !== null) return;
-    // Round complete.
+    if (m.online.size === 0) {
+      // Nobody to jump: hold the current round open — a dropout must never
+      // burn rounds off an absent pilot's board.
+      m.phase = 'waiting';
+      m.ready.clear();
+      return;
+    }
+    // Round complete (connected pilots all submitted; absent seats skipped).
     m.roundIdx++;
     if (m.roundIdx >= m.rounds) {
       m.phase = 'final';
       return;
     }
-    m.turnId = this.nextTurn(m, roster);
+    m.turnId = this.nextTurn(m);
     if (m.turnId === null && m.phase !== 'final') {
-      // Empty roster mid-match: wait until someone can jump again.
+      // Everyone dropped mid-round: wait until someone can jump again.
       m.phase = 'waiting';
       m.ready.clear();
     }
