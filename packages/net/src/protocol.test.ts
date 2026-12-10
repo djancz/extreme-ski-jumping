@@ -62,6 +62,18 @@ describe('mp protocol v1 (esj-mp-v1)', () => {
     expect(parseServerMessage('{"t":"error","code":"hack-the-planet"}')).toBeNull();
   });
 
+  it('welcome frames carry an optional process boot id', () => {
+    expect(parseServerMessage('{"t":"welcome","id":"c1","boot":"b7"}')).toEqual({
+      t: 'welcome',
+      id: 'c1',
+      boot: 'b7',
+    });
+    // A server without the field must stay parseable — additive, not breaking.
+    expect(parseServerMessage('{"t":"welcome","id":"c1"}')).toEqual({ t: 'welcome', id: 'c1' });
+    expect(parseServerMessage('{"t":"welcome","id":"c1","boot":7}')).toBeNull();
+    expect(parseServerMessage(`{"t":"welcome","id":"c1","boot":"${'b'.repeat(65)}"}`)).toBeNull();
+  });
+
   it('names are sanitized: control chars stripped, capped, never empty', () => {
     expect(sanitizeName('  Matti\u0000\u001b ')).toBe('Matti');
     expect(sanitizeName('x'.repeat(40))).toHaveLength(24);

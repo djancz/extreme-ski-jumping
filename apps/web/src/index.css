@@ -483,17 +483,32 @@ body {
   opacity: 0.7;
 }
 .mp-row .mp-name {
+  /* min-width:0 is what actually lets a long pilot name ellipsize instead of
+     pushing the numbers out of the panel (flex items floor at min-content). */
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mp-row .mp-dists {
   opacity: 0.85;
+  /* 5-round distance rows must not squeeze the points column away either. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mp-row .mp-pts {
   width: 52px;
   text-align: right;
+  flex: none;
+}
+.mp-invite {
+  /* An invite URL is one long unbreakable token in a 300 px panel: break it
+     anywhere, and make clicking it select the whole URL (LAN sharing). */
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 .training.mp .mp-actions button.ready {
   border-color: rgba(140, 230, 140, 0.6);
@@ -515,6 +530,13 @@ body {
 }
 .meet .me-pos {
   opacity: 0.75;
+}
+.meet .me-name {
+  /* grid 1fr tracks floor at min-content too — same fix as .mp-name */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .meet .me-pts {
   text-align: right;

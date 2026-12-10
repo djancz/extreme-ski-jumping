@@ -14,7 +14,11 @@
  * dies mid-room we retry with backoff and rejoin with the token — the server
  * hands back the same seat, id and standings. An explicit Leave releases the
  * seat and stops all retrying; a `bad-session` answer (server restarted)
- * silently rejoins fresh rather than leaving the player stuck.
+ * silently rejoins fresh rather than leaving the player stuck. Rooms
+ * themselves are process-lifetime: each seat remembers the server boot that
+ * issued it, so an invite link reopened after a restart can tell "typo'd
+ * code" apart from an honest "the server restarted — your room is gone,
+ * hill records survived".
  */
 import {
   parseServerMessage,
@@ -47,7 +51,10 @@ export interface MpSnapshot {
   /** M34: persistent hill records + recent finished matches (server store),
    *  or null before the first answer. Survives rooms and reconnects. */
   records: RecordsView | null;
-  error: MpErrorCode | 'connecting' | 'reconnecting' | null;
+  /** `room-gone-restart` is client-local, never a wire code: an unknown-room
+   *  answer for a code WE hold a seat token for, after the server's boot id
+   *  changed — honest wording for process-lifetime rooms (M34 note). */
+  error: MpErrorCode | 'connecting' | 'reconnecting' | 'room-gone-restart' | null;
 }
 
 const SOLO: MpSnapshot = {
@@ -70,7 +77,15 @@ const MAX_STORED_SEATS = 8;
 
 interface StoredSeat {
   name: string;
-  session: string;
+  /** Absent once the token dies (`dropSeat`): the fact WE sat in this code
+   *  at a known server boot outlives the token — it is the evidence the
+   *  restart diagnosis needs. Only entries with a token can reclaim. */
+  session?: string;
+  /** Boot id of the server that issued this seat (see `welcome.boot`).
+   *  Rooms are process-lifetime, so the seat belongs to exactly that boot:
+   *  if a later server denying our code runs a different one, the room died
+   *  with the old process — the honest "server restarted" story (polish). */
+  boot?: string;
 }
 
 /** localStorage is best-effort: private mode must never break multiplayer. */
@@ -105,13 +120,36 @@ function storeSeat(code: string, seat: StoredSeat): void {
 function dropSeat(code: string): void {
   try {
     const seats = readSeats();
-    if (code in seats) {
-      delete seats[code];
+    const seat = seats[code];
+    if (seat) {
+      if (seat.boot)
+        seats[code] = { name: seat.name, boot: seat.boot }; // token
+      // dies, the sat-there-at-boot memory stays: a boot-Stamped seat denied
+      // later is what tells a forgotten room apart from a typo'd code
+      else delete seats[code];
       localStorage.setItem(SEATS_KEY, JSON.stringify(seats));
     }
   } catch {
     /* nothing stored anyway */
   }
+}
+
+/**
+ * Diagnosis of an `unknown-room` answer — the single place the decision
+ * lives. If this browser remembers a seat for exactly the code the server
+ * now denies, and that seat was issued by a different server boot than the
+ * one answering, the truthful story is not "wrong code" but "the server
+ * restarted and forgot the room" (rooms are process-lifetime; only history
+ * survives — M34). The comparison lives per seat on purpose: a global
+ * "last boot seen" would be erased by any reconnect to the new server
+ * before the dead code is ever retried. Anything else keeps the plain
+ * answer. Client-local diagnosis, never a wire code.
+ */
+export function deadRoomDiagnosis(
+  hadSeatForCode: boolean,
+  seatBootDiffersFromServer: boolean,
+): 'room-gone-restart' | 'unknown-room' {
+  return hadSeatForCode && seatBootDiffersFromServer ? 'room-gone-restart' : 'unknown-room';
 }
 
 const RETRY_BASE_MS = 1_000;
@@ -137,6 +175,9 @@ export class MpClient {
   private retryTimer: number | null = null;
   /** Guards the one-shot automatic retry after a `bad-session` answer. */
   private sessionDeniedOnce = false;
+  /** Boot id of the server we are talking to right now (`welcome.boot`).
+   *  Seats remember the boot that issued them; a mismatch is a restart. */
+  private serverBoot: string | null = null;
 
   /** React `useSyncExternalStore` pair. */
   subscribe = (cb: () => void): (() => void) => {
@@ -180,8 +221,11 @@ export class MpClient {
     ws.onmessage = (ev: MessageEvent): void => {
       const msg = parseServerMessage(String(ev.data));
       if (!msg) return; // unknowable frame: stay honest-silent, never trust it
-      if (msg.t === 'welcome') this.snap = { ...this.snap, youId: msg.id };
-      else if (msg.t === 'room') {
+      if (msg.t === 'welcome') {
+        this.snap = { ...this.snap, youId: msg.id };
+        if (msg.boot) this.serverBoot = msg.boot; // always first frame: set
+        // before any join answer can arrive on this socket
+      } else if (msg.t === 'room') {
         this.snap = {
           ...this.snap,
           code: msg.code,
@@ -191,7 +235,11 @@ export class MpClient {
           error: null,
         };
         if (msg.session) {
-          storeSeat(msg.code, { name: this.myName, session: msg.session });
+          storeSeat(msg.code, {
+            name: this.myName,
+            session: msg.session,
+            ...(this.serverBoot ? { boot: this.serverBoot } : {}),
+          });
           this.retryMs = RETRY_BASE_MS; // a served room = healthy connection
         }
       } else if (msg.t === 'left')
@@ -247,11 +295,33 @@ export class MpClient {
     if (code === 'bad-session' && this.intent?.t === 'join' && !this.sessionDeniedOnce) {
       // The token names no seat (server restarted, seat released while we
       // were away): silently rejoin as a fresh player — the alternative is a
-      // red error nobody can act on.
+      // red error nobody can act on. dropSeat keeps the boot stamp, so if the
+      // token died with an old process the follow-up unknown-room still gets
+      // the honest restart wording instead of blaming the player's typing.
       this.sessionDeniedOnce = true;
       dropSeat(this.intent.code);
       this.sendIntent();
       return;
+    }
+    if (code === 'unknown-room') {
+      // A code this browser holds a seat for, denied by a server running a
+      // different boot than the one that issued that seat, is a room the
+      // restart forgot — not a typo. The player can act on that (get a new
+      // code); "no room with that code" would leave them re-typing the
+      // right one forever.
+      const wanted = this.intent?.t === 'join' ? this.intent.code : this.snap.code;
+      const seat = wanted ? readSeats()[wanted] : undefined;
+      if (
+        seat &&
+        deadRoomDiagnosis(
+          true,
+          Boolean(seat.boot && this.serverBoot && seat.boot !== this.serverBoot),
+        ) === 'room-gone-restart'
+      ) {
+        this.snap = { ...this.snap, error: 'room-gone-restart' };
+        this.notify(); // differs from the wire code: the caller skips its notify
+        return;
+      }
     }
     if (code === 'seat-taken') {
       // Same seat claimed by a newer connection (same browser profile twice).
@@ -275,7 +345,8 @@ export class MpClient {
             t: 'join',
             code: this.intent.code,
             name: this.intent.name,
-            ...(seat ? { session: seat.session } : {}),
+            // memory-only seats (boot stamp, dead token) cannot reclaim
+            ...(seat?.session ? { session: seat.session } : {}),
           } satisfies ClientMsg),
         );
       } else {
@@ -283,7 +354,7 @@ export class MpClient {
         // beats opening a duplicate room).
         const code = this.snap.code;
         const seat = code ? readSeats()[code] : undefined;
-        if (seat && code)
+        if (seat?.session && code)
           ws.send(
             JSON.stringify({
               t: 'join',

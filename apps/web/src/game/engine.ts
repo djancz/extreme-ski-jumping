@@ -187,7 +187,7 @@ export interface HudSnapshot {
   mp: MpSnapshot;
   /** M33: live spectating — following the current jumper's pose stream
    *  (waiting pilots and spectators alike), or null when it is our own view. */
-  mpLive: { name: string; hillId: string | null; stalled: boolean } | null;
+  mpLive: { name: string; hillId: string | null; stalled: boolean; staleMs: number } | null;
   /** Sound on/off (M toggles). */
   muted: boolean;
   fps: number;
@@ -1603,6 +1603,7 @@ export class GameEngine {
               name: this.liveName,
               hillId: this.liveHillId,
               stalled: this.liveFeed.stalled(performance.now()),
+              staleMs: Math.max(0, performance.now() - this.liveFeed.lastAtMs),
             }
           : null,
       fps: this.fps,

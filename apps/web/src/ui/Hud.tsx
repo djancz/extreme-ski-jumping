@@ -42,10 +42,13 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
         </p>
       )}
       {s.mpLive && (
-        <p
-          className={s.mpLive.stalled ? 'drill-fail' : 'drill-pass'}
-          data-testid="hud-mp-live"
-        >{`Watching ${s.mpLive.name} live${s.mpLive.stalled ? ' — feed lost' : ''}`}</p>
+        <p className={s.mpLive.stalled ? 'drill-fail' : 'drill-pass'} data-testid="hud-mp-live">
+          {s.mpLive.stalled
+            ? `Watching ${s.mpLive.name} — feed lost ${Math.round(
+                s.mpLive.staleMs / 1000,
+              )}s ago; holding the last position, standings keep updating`
+            : `Watching ${s.mpLive.name} live`}
+        </p>
       )}
       {m.phase === 'waiting' && (
         <div className="mp-actions">
@@ -72,7 +75,9 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
           className={`mp-row${r.playerId === s.mp.youId ? ' me-you' : ''}${r.connected === false ? ' dim' : ''}`}
         >
           <span className="mp-pos">{i + 1}</span>
-          <span className="mp-name">{r.name}</span>
+          <span className="mp-name" title={r.name}>
+            {r.name}
+          </span>
           <span className="mp-dists">
             {r.entries.map((e) => (e ? e.distanceM.toFixed(1) : '–')).join(' ')}
           </span>
@@ -97,6 +102,16 @@ const MP_ERROR_TEXT: Record<string, string> = {
   'bad-session': 'That seat no longer exists on the server',
   'seat-taken': 'Seat taken over by a newer connection of yours',
 };
+
+/** The restart diagnosis is client-local, so its wording carries the room
+ *  code at hand: the one we tried to join, or the one we sit (sat) in. */
+function mpErrorText(err: string, roomCode: string | null): string {
+  if (err === 'room-gone-restart')
+    return `Server restarted — rooms live only while the server runs, so ${
+      roomCode ? `room ${roomCode}` : 'your room'
+    } is gone. Hill records survived; join a fresh code.`;
+  return MP_ERROR_TEXT[err] ?? err;
+}
 
 const CUE_TEXT: Record<HudCue, string> = {
   'roll-in': 'Hold SPACE to crouch and charge the takeoff',
@@ -680,10 +695,14 @@ function Hud({ engine }: { engine: GameEngine }) {
                 )}
                 {s.mp.error && (
                   <p
-                    className={s.mp.error === 'connecting' ? 'dim' : 'drill-fail'}
+                    className={
+                      s.mp.error === 'connecting' || s.mp.error === 'room-gone-restart'
+                        ? 'dim'
+                        : 'drill-fail'
+                    }
                     data-testid="hud-mp-error"
                   >
-                    {MP_ERROR_TEXT[s.mp.error] ?? s.mp.error}
+                    {mpErrorText(s.mp.error, mpCode.trim().toUpperCase() || null)}
                   </p>
                 )}
                 <p className="dim">
@@ -698,7 +717,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                 </p>
                 {s.mp.error && (
                   <p className="dim" data-testid="hud-mp-conn">
-                    {MP_ERROR_TEXT[s.mp.error] ?? s.mp.error}
+                    {mpErrorText(s.mp.error, s.mp.code)}
                   </p>
                 )}
                 <p
@@ -785,7 +804,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             {s.meet.map((r, i) => (
               <p key={r.name} className={r.isPlayer ? 'me-you' : ''}>
                 <span className="me-pos">{i + 1}</span>
-                <span className="me-name">
+                <span className="me-name" title={`${r.name}${r.country ? ` ${r.country}` : ''}`}>
                   {r.name}
                   {r.country ? ` ${r.country}` : ''}
                 </span>

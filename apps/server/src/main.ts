@@ -55,6 +55,10 @@ function newCode(book: RoomBook): string {
 
 const book = new RoomBook();
 const matches = new MatchBook();
+/** Process-lifetime id (rooms live exactly as long as this process does).
+ *  Sent in every `welcome` so a client can tell "wrong code" apart from
+ *  "the server restarted and forgot the room" — see @esj/net welcome.boot. */
+const BOOT_ID = randomUUID();
 
 const http = createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/healthz') {
@@ -139,7 +143,7 @@ function fail(ws: WebSocket, code: MpErr, message: string): void {
 wss.on('connection', (ws: WebSocket, spectate: boolean) => {
   const id = randomUUID();
   sockets.set(id, ws);
-  send(ws, { t: 'welcome', id });
+  send(ws, { t: 'welcome', id, boot: BOOT_ID });
 
   ws.on('message', (data: Buffer | string) => {
     const msg = parseClientMessage(String(data));
@@ -315,5 +319,5 @@ http.listen(PORT, HOST, () => {
   console.log(
     `[esj-server] esj-mp-v1 on ws://${HOST}:${PORT}/mp · health http://${HOST}:${PORT}/healthz`,
   );
-  console.log(`[esj-server] history store: ${DB_PATH}`);
+  console.log(`[esj-server] history store: ${DB_PATH} · boot ${BOOT_ID}`);
 });

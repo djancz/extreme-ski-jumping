@@ -146,4 +146,78 @@ test.describe('persistent history (M34)', { tag: '@heavy' }, () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('a dead room code after a server restart says the server restarted', async ({ page }) => {
+    test.setTimeout(240_000);
+    const dir = mkdtempSync(`${tmpdir()}/esj-restart-`);
+    const env = { ...process.env, ESJ_PORT: String(PORT), ESJ_DB: `${dir}/hist.db` };
+    const fd = openSync(`${dir}/server.log`, 'a');
+    let child: ChildProcess | null = null;
+    const spawnServer = (): void => {
+      child = spawn('node', ['src/main.ts'], {
+        cwd: 'apps/server',
+        env,
+        stdio: ['ignore', fd, fd],
+      });
+    };
+    const healthyNow = async (): Promise<boolean> => {
+      try {
+        return (await (await fetch(`http://localhost:${PORT}/healthz`)).text()) === 'ok';
+      } catch {
+        return false;
+      }
+    };
+    const waitHealthy = async (): Promise<void> => {
+      await expect.poll(healthyNow, { timeout: 30_000, message: 'mp server healthy' }).toBe(true);
+    };
+    const killChild = (): void => {
+      child?.kill('SIGKILL'); // closure: sees the declared type, not the stale narrowing
+    };
+    try {
+      expect(await healthyNow(), `spare port ${PORT} must be free`).toBe(false);
+      spawnServer();
+      await waitHealthy();
+
+      // One pilot sits in a real room — the seat this browser stores is now
+      // stamped with THIS server's boot id (welcome.boot).
+      await boot(page, `/?${MP}`);
+      await page.getByTestId('hud-mp-open').click();
+      await page.getByTestId('hud-mp-name').fill('Ada');
+      await page.getByTestId('hud-mp-create').click();
+      await expect
+        .poll(async () => (await mp(page))?.code, { timeout: 15_000 })
+        .toMatch(/^[A-Z2-9]{5}$/);
+      const code = (await mp(page))!.code!;
+
+      // A brand-new process: rooms and seats are process-lifetime, so this
+      // code now genuinely does not exist — but memory + boot id changed.
+      killChild();
+      await new Promise<void>((res) => child!.on('exit', () => res()));
+      spawnServer();
+      await waitHealthy();
+
+      // Reopen the invite link in the SAME browser profile. The answer must
+      // diagnose the restart — "no room with that code" would dare the
+      // player to retype the same RIGHT code forever.
+      await boot(page, `/?${MP}&room=${code}`);
+      await expect
+        .poll(async () => (await mp(page))?.error, { timeout: 20_000 })
+        .toBe('room-gone-restart');
+      await expect(page.getByTestId('hud-mp-error')).toContainText('Server restarted');
+      await expect(page.getByTestId('hud-mp-error')).toContainText(`room ${code}`);
+
+      // And the wrong-code path stays honest in the plain sense: a code this
+      // browser never sat in gets the classic answer, same restart or not.
+      await page.goto(`/?${MP}&room=ZZZZZ`);
+      await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj, null, {
+        timeout: 45_000,
+      });
+      await expect
+        .poll(async () => (await mp(page))?.error, { timeout: 20_000 })
+        .toBe('unknown-room');
+    } finally {
+      killChild();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

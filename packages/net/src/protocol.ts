@@ -142,7 +142,15 @@ export type PhaseWireId = (typeof POSE_WIRE_PHASES)[number];
 // ── server → client ─────────────────────────────────────────────────────────
 
 export type ServerMsg =
-  | { t: 'welcome'; id: string }
+  | {
+      t: 'welcome';
+      id: string;
+      /** Process-lifetime boot id. Rooms and seats live only as long as the
+       *  server process (M34 note); a client that remembers this id AND a room
+       *  code notices an honest "the server restarted" instead of a bare
+       *  "no such room" when the code cannot be found after a restart. */
+      boot?: string;
+    }
   | {
       t: 'room';
       code: string;
@@ -364,8 +372,12 @@ export function parseServerMessage(raw: string): ServerMsg | null {
   if (typeof o !== 'object' || o === null) return null;
   const m = o as Record<string, unknown>;
   switch (m['t']) {
-    case 'welcome':
-      return str(m['id']) ? { t: 'welcome', id: m['id'] } : null;
+    case 'welcome': {
+      if (!str(m['id'])) return null;
+      const boot = m['boot'];
+      if (boot !== undefined && !(str(boot) && boot.length <= 64)) return null;
+      return { t: 'welcome', id: m['id'], ...(boot ? { boot } : {}) };
+    }
     case 'room': {
       const roster = (v: unknown): MpPlayer[] | null => {
         if (!Array.isArray(v)) return null;
