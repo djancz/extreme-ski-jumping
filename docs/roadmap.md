@@ -692,7 +692,11 @@ ONE attempt per pilot: engine refuses any player-origin restart while a round is
 system launch at turn start is separate), the settings that restart (or swap the hill
 being flown) freeze until the round ends — hill changes between rounds stay open — and the
 cue reads "Jump stands — one attempt per round". E2E-proven: R after scoring is inert and
-the hill selector disabled mid-round.
+the hill selector disabled mid-round. (4) _Whose turn it is_: the answer lived only in a
+tiny dim panel line — and "Ada jumping" lied while Ada hadn't started. A top-centre chip
+now always says it ("YOU'RE UP — fly when ready" / "Ada is up"), standings mark the
+current jumper with ▸, and Ready states name who is still awaited. E2E-proven on both
+screens at round start.
 
 ## Phase 5 — Tournaments & career `[ ]`
 

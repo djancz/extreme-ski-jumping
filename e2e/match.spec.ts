@@ -90,6 +90,13 @@ test.describe('scored mp round (M30)', { tag: '@heavy' }, () => {
       expect(aState.match?.turnId).toBe(aState.youId);
       expect(aState.match?.rounds).toBe(1);
 
+      // Turn clarity: both screens say plainly whose
+      // turn it is — the jumper sees their own banner, the watcher a name,
+      // and the standings mark who owes the next jump.
+      await expect(a.getByTestId('hud-mp-turn')).toContainText("YOU'RE UP");
+      await expect(b.getByTestId('hud-mp-turn')).toContainText('Ada is up');
+      await expect(b.getByTestId('hud-mp-match')).toContainText('▸ Ada');
+
       // M33 live spectating: the spectator AND the waiting pilot follow Ada's
       // flight live — pose frames relayed through the server, rendered via
       // the same scene path as a local jump.

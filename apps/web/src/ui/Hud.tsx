@@ -20,11 +20,14 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
   const turnName = s.mp.players.find((p) => p.id === m.turnId)?.name ?? '…';
   const meReady = m.ready.includes(s.mp.youId ?? '');
   const online = s.mp.players.filter((p) => p.connected !== false).length;
+  // Waiting clarity: name who the room still waits for, not a fraction.
+  const notReady = s.mp.players.filter((p) => !m.ready.includes(p.id) && p.connected !== false);
   return (
     <div className="mp-match" data-testid="hud-mp-match">
       {m.phase === 'waiting' && (
         <p className="dim" data-testid="hud-mp-phase">
           Ready {m.ready.length}/{online} · {m.rounds} round{m.rounds > 1 ? 's' : ''}
+          {notReady.length > 0 ? ` · waiting for ${notReady.map((p) => p.name).join(', ')}` : ''}
           {s.mp.players.some((p) => p.connected === false)
             ? ' · offline pilots are not waited for'
             : ''}
@@ -33,7 +36,11 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
       {m.phase === 'round' && (
         <p className={m.turnId === s.mp.youId ? 'drill-pass' : 'dim'} data-testid="hud-mp-phase">
           Round {m.round}/{m.rounds} —{' '}
-          {m.turnId === s.mp.youId ? 'YOUR turn — submits on landing' : `${turnName} jumping`}
+          {m.turnId === s.mp.youId
+            ? 'YOUR turn — submits on landing'
+            : m.turnId === null
+              ? 'board updating — jumps are being scored'
+              : `${turnName} is up — waiting for their jump`}
         </p>
       )}
       {m.phase === 'final' && (
@@ -76,7 +83,7 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
         >
           <span className="mp-pos">{i + 1}</span>
           <span className="mp-name" title={r.name}>
-            {r.name}
+            {r.playerId === m.turnId ? `▸ ${r.name}` : r.name}
           </span>
           <span className="mp-dists">
             {r.entries.map((e) => (e ? e.distanceM.toFixed(1) : '–')).join(' ')}
@@ -496,6 +503,22 @@ function Hud({ engine }: { engine: GameEngine }) {
         <span className="big">{s.speedKmh.toFixed(0)}</span>
         <span className="unit">km/h</span>
       </div>
+
+      {/* Whose turn is it? A chip at
+       *  top centre answers it at all times, from both the jumper's and the
+       *  waiting pilot's seat — never guess who owes the next jump. */}
+      {s.mp.match?.phase === 'round' && (
+        <div
+          className={`mp-turn${s.mp.match.turnId === s.mp.youId ? ' mp-turn-me' : ''}`}
+          data-testid="hud-mp-turn"
+        >
+          {s.mp.match.turnId === s.mp.youId
+            ? "YOU'RE UP — fly when ready"
+            : s.mp.match.turnId === null
+              ? 'Board updating — jumps are being scored'
+              : `${s.mp.players.find((p) => p.id === s.mp.match?.turnId)?.name ?? 'A pilot'} is up`}
+        </div>
+      )}
 
       <div
         className={`cue ${

@@ -189,6 +189,24 @@ body {
   padding: 6px 18px;
   white-space: nowrap;
 }
+/* Turn clarity: whose jump the room is waiting for, always
+ * visible at top centre. Pointer-transparent — it reports, never blocks. */
+.mp-turn {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--esj-panel);
+  border-radius: 999px;
+  padding: 7px 20px;
+  white-space: nowrap;
+  font-size: 15px;
+  pointer-events: none;
+}
+.mp-turn-me {
+  color: var(--esj-accent-soft);
+  font-weight: 600;
+}
 .cue-release {
   color: var(--esj-warn);
   font-weight: 600;
