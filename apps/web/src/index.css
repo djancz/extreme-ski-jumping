@@ -53,8 +53,14 @@ body {
   pointer-events: none;
   font-size: 14px;
 }
+/* The layer stays click-transparent, but every control in it must receive
+ * the mouse — buttons and selects alone was not enough (the
+ * typed room-code field was invisible to clicks, so guests could only
+ * reach it by Tab, and the invite URL could not be selected for copying). */
 .hud-layer select,
-.hud-layer button {
+.hud-layer button,
+.hud-layer input,
+.hud-layer .mp-invite {
   pointer-events: auto;
 }
 
@@ -462,6 +468,7 @@ body {
 }
 .training.mp .mp-invite {
   overflow-wrap: anywhere;
+  user-select: all; /* one click grabs the whole URL — copy-paste is its job */
   font-size: 11px;
 }
 .mp-match {
@@ -757,9 +764,6 @@ b.minus {
 .theater-track input[type='range'] {
   width: 100%;
   accent-color: var(--esj-accent-soft);
-}
-.hud-layer input[type='range'] {
-  pointer-events: auto;
 }
 .theater-mark {
   position: absolute;

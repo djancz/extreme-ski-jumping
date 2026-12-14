@@ -97,6 +97,51 @@ test.describe('multiplayer lobby (M29)', { tag: '@heavy' }, () => {
     }
   });
 
+  test('a guest joins by TYPING the code with a real mouse and keyboard', async ({ browser }) => {
+    // Regression: the code field was invisible to clicks and typing
+    // it triggered game keys (codes draw from V R C B L T …). This spec uses
+    // ONLY real input — click hit-testing and keyboard events, no fill().
+    const a = await browser.newPage();
+    const b = await browser.newPage();
+    try {
+      await boot(a);
+      await a.getByTestId('hud-mp-open').click();
+      await a.getByTestId('hud-mp-name').fill('Alice');
+      await a.getByTestId('hud-mp-create').click();
+      await expect
+        .poll(async () => (await mp(a))?.code, { timeout: 15_000 })
+        .toMatch(/^[A-Z2-9]{5}$/);
+      const code = (await mp(a))!.code!;
+      // The host can select the invite URL with the mouse to share it.
+      await a.getByTestId('hud-mp-invite').click({ clickCount: 3 });
+      expect(await a.evaluate(() => String(document.getSelection()))).toContain(`/?room=${code}`);
+
+      await boot(b);
+      await b.getByTestId('hud-mp-open').click();
+      // Clicking a text field must focus it (that click used to hit the canvas).
+      await b.getByTestId('hud-mp-name').click();
+      expect(await b.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(
+        'hud-mp-name',
+      );
+      // Game letters typed into a field are text: 'Pilot' replaced by a
+      // string full of them must survive untouched (it used to keep one 'A').
+      await b.keyboard.press('Control+a');
+      await b.keyboard.type('abv2r');
+      await expect(b.getByTestId('hud-mp-name')).toHaveValue('abv2r');
+      await b.getByTestId('hud-mp-code').click();
+      await b.keyboard.type(code.toLowerCase()); // field upper-cases as typed
+      await expect(b.getByTestId('hud-mp-code')).toHaveValue(code);
+      // Enter completes the form — the join path people actually take.
+      await b.keyboard.press('Enter');
+      await expect.poll(async () => (await mp(b))?.players.length, { timeout: 15_000 }).toBe(2);
+      await expect(b.getByTestId('hud-mp-roster')).toContainText('Alice');
+      await expect(b.getByTestId('hud-mp-roster')).toContainText('abv2r (you)');
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
   test('a dead server degrades to a note — the game itself never notices', async ({ page }) => {
     await boot(page, '/?room=ABC23&mpserver=127.0.0.1:9');
     await expect.poll(async () => (await mp(page))?.error, { timeout: 15_000 }).toBe('offline');

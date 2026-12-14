@@ -56,6 +56,18 @@ const GAME_CODES = new Set([
   'Digit6',
 ]);
 
+/** Keys typed into a field are TEXT, not game input. This guard is load
+ *  bearing, not comfort: room codes are drawn from letters that double as
+ *  game keys (V, R, C, B, L, T…), so without it typing a code swallows its
+ *  own characters (preventDefault) and fires restarts/cameras/panels
+ *  mid-code — joining by typed code corrupts itself. */
+function isTextEntry(t: EventTarget | null): boolean {
+  return (
+    t instanceof HTMLElement &&
+    (t.matches('input[type="text"], input[type="number"], textarea') || t.isContentEditable)
+  );
+}
+
 export class InputController {
   readonly held: InputHeld = { crouchHeld: false, pitchUp: false, pitchDown: false, vOpen: false };
   readonly queued: InputQueued = { takeoff: false, telemark: false };
@@ -85,6 +97,7 @@ export class InputController {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
+    if (isTextEntry(e.target)) return; // the pilot is writing, not jumping
     if (!GAME_CODES.has(e.code)) return;
     // Controls (buttons/selects) must not swallow game keys or double-fire.
     const t = e.target;
@@ -147,6 +160,8 @@ export class InputController {
     }
   }
 
+  // keyup has no typing guard on purpose: a key held while typing must
+  // still release cleanly even if focus lands in a field before the lift.
   private onKeyUp(e: KeyboardEvent): void {
     if (!GAME_CODES.has(e.code)) return;
     e.preventDefault();

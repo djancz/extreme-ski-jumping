@@ -240,6 +240,16 @@ function Hud({ engine }: { engine: GameEngine }) {
     }
     fn(name);
   };
+  /** The join path, shared by the button and Enter in either field — in a
+   *  text field Enter completes the form, it does not fire game keys. */
+  const mpTryJoin = (): void => {
+    if (!mpCode.trim()) {
+      setMpJoinNote('Type the 5-character room code shown on the host screen');
+      return;
+    }
+    setMpJoinNote(null);
+    mpGo((name) => engine.mp.joinRoom(mpCode.trim().toUpperCase(), name));
+  };
 
   const saveReplay = (): void => {
     const json = engine.theaterJson();
@@ -636,6 +646,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                     value={mpName}
                     maxLength={24}
                     onChange={(e) => setMpName(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && mpTryJoin()}
                   />
                 </label>
                 <div className="mp-actions">
@@ -646,18 +657,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                   >
                     Create room
                   </button>
-                  <button
-                    type="button"
-                    data-testid="hud-mp-join"
-                    onClick={() => {
-                      if (!mpCode.trim()) {
-                        setMpJoinNote('Type the 5-character room code shown on the host screen');
-                        return;
-                      }
-                      setMpJoinNote(null);
-                      mpGo((name) => engine.mp.joinRoom(mpCode.trim().toUpperCase(), name));
-                    }}
-                  >
+                  <button type="button" data-testid="hud-mp-join" onClick={mpTryJoin}>
                     Join
                   </button>
                 </div>
@@ -673,6 +673,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                       setMpCode(e.target.value.toUpperCase());
                       setMpJoinNote(null);
                     }}
+                    onKeyDown={(e) => e.key === 'Enter' && mpTryJoin()}
                   />
                 </label>
                 <label>
