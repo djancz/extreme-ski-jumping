@@ -666,6 +666,27 @@ titles show truncated names. Measured: 240 unit tests green; full E2E 27 light (
 reopen invite → restart wording; a fresh wrong code still `unknown-room`). Server refusal
 log over the runs: only the specs' own typo probes.
 
+**Exit-gate blockers + fixes (2026-12-14):** ✅ The gate earned its keep — real humans
+caught what automation could not see. (1) _A guest could not join_: the click-transparent
+HUD layer exempted only buttons/selects/sliders, so clicking the room-code field hit the
+CANVAS (E2E missed it because `fill()` skips hit-testing), and the game keyboard consumed
+typed characters — room codes draw from letters that are game keys (V R C B L T), so
+typing `ABV2R` left "A" while R restarted the game mid-code. Inputs and the invite URL now
+take the mouse (URL selects in one click), keys stop at text fields, and Enter joins. The
+regression spec drives real mouse and keyboard only. (2) _Honest flights were refused_:
+the M31 flight corridor bound claim style samples (30 Hz telemetry cadence) by snapshots
+taken every 60 ticks (4 Hz) — a pilot sawing on the pitch keys swings >5° between
+documentations, and the server refused three genuine jumps ("style samples leave the
+flight corridor"), stalling the match with only a cryptic note. The replay now documents
+EVERY tick during flight (ADR-0006 cadence; honest claims are then provable by
+construction — submissions grow to ~0.3–0.8 MB, inside the protocol's 2.5 M -char and 4
+MB-frame caps), refusal codes carry the server's own reason in the panel, and a refusal
+re-arms the turn so a new jump resubmits instead of freezing. Measured: new `saw`-policy
+regression drives a full-pitch-reversal pilot through the production recorder + resim and
+asserts the claim's alpha range exceeds the old corridor pad — a jump the old
+documentation could not prove; 241 unit tests green, mp E2E
+(lobby/typed-join/scored-round/rematch/reclaim) green with the denser replays.
+
 ## Phase 5 — Tournaments & career `[ ]`
 
 Direction (ADR-0015, 2026-12-10): solo fields are deterministic sim-driven AI jumpers —

@@ -55,6 +55,9 @@ export interface MpSnapshot {
    *  answer for a code WE hold a seat token for, after the server's boot id
    *  changed — honest wording for process-lifetime rooms (M34 note). */
   error: MpErrorCode | 'connecting' | 'reconnecting' | 'room-gone-restart' | null;
+  /** The server's own words on the last error frame (e.g. WHY a jump
+   *  submission was refused) — shown with the code so the player can act. */
+  errorNote: string | null;
 }
 
 const SOLO: MpSnapshot = {
@@ -66,6 +69,7 @@ const SOLO: MpSnapshot = {
   match: null,
   records: null,
   error: null,
+  errorNote: null,
 };
 
 /** What we last asked the server for, so a reconnect can ask again. */
@@ -233,6 +237,7 @@ export class MpClient {
           players: msg.players,
           spectators: msg.spectators,
           error: null,
+          errorNote: null, // a served room answers every past refusal
         };
         if (msg.session) {
           storeSeat(msg.code, {
@@ -263,7 +268,7 @@ export class MpClient {
         for (const l of this.poseListeners) l(msg.from, msg.hillId, msg.phase, msg.s);
         return;
       } else if (msg.t === 'error') {
-        this.handleServerError(msg.code);
+        this.handleServerError(msg.code, msg.message);
         if (this.snap.error !== msg.code) return; // recovered invisibly
       }
       this.notify();
@@ -291,7 +296,7 @@ export class MpClient {
     };
   }
 
-  private handleServerError(code: MpErrorCode): void {
+  private handleServerError(code: MpErrorCode, message: string): void {
     if (code === 'bad-session' && this.intent?.t === 'join' && !this.sessionDeniedOnce) {
       // The token names no seat (server restarted, seat released while we
       // were away): silently rejoin as a fresh player — the alternative is a
@@ -330,7 +335,7 @@ export class MpClient {
       if (this.snap.code) dropSeat(this.snap.code);
       this.snap = { ...SOLO, error: 'seat-taken' };
     }
-    this.snap = { ...this.snap, error: code };
+    this.snap = { ...this.snap, error: code, errorNote: message || null };
   }
 
   /** (Re)send what we want from the server, with our seat token if we have one. */

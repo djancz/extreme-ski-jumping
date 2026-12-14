@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { genuineJump } from './testjump.ts';
-import { runResim, resimValidate, TOL_LANDING_DISTANCE_M } from './resim.ts';
+import {
+  runResim,
+  resimValidate,
+  TOL_FLIGHT_CORRIDOR_PAD,
+  TOL_LANDING_DISTANCE_M,
+} from './resim.ts';
 
 const PHYSICS = { assist: 'off' };
 
@@ -18,6 +23,28 @@ describe('re-sim validation (M31)', () => {
         expect(r.deltas.snapshotAlphaRad).toBeLessThan(1e-4);
       }
     }
+  });
+
+  it('an honest sawing pilot is never refused — flight is fully documented', () => {
+    // Genuine human flights used to be refused: style claims sample at
+    // telemetry rate while the old recorder documented every 60th tick, so
+    // fast human control legitimately left the sparse corridor ("style
+    // samples leave the flight corridor"). A sawing
+    // pilot — full pitch reversals ~4×/s — must pass through production
+    // recorder + validation, because every flight tick is now documented.
+    const j = genuineJump({ policy: 'saw', seed: 3 });
+    const v = resimValidate(j.file, j.claim, PHYSICS);
+    expect(v.ok, JSON.stringify(v)).toBe(true);
+    // The documentation itself: consecutive snapshots across the flight…
+    const flight = j.file.snapshots.filter((s) => s.phase === 'flight');
+    expect(flight.length).toBeGreaterThan(10);
+    for (let i = 1; i < flight.length; i++) expect(flight[i]!.tick - flight[i - 1]!.tick).toBe(1);
+    // …and the sawing is real: the claim's alpha range exceeds the corridor
+    // pad, i.e. this jump genuinely could not have been proven before.
+    const alphas = j.claim.flight.map((f) => f.alphaDeg);
+    expect(Math.max(...alphas) - Math.min(...alphas)).toBeGreaterThan(
+      TOL_FLIGHT_CORRIDOR_PAD.alphaDeg,
+    );
   });
 
   it('a tampered command stream cannot reproduce the recorded trajectory', () => {

@@ -99,17 +99,28 @@ const MP_ERROR_TEXT: Record<string, string> = {
   reconnecting: 'Connection lost — retrying, your seat and board are kept',
   'bad-config': 'Server refused: jump did not come from standard settings',
   'resim-mismatch': 'Server refused: the replay did not re-simulate faithfully',
+  'bad-replay': 'Server refused: the replay could not be read',
   'bad-session': 'That seat no longer exists on the server',
   'seat-taken': 'Seat taken over by a newer connection of yours',
 };
 
 /** The restart diagnosis is client-local, so its wording carries the room
  *  code at hand: the one we tried to join, or the one we sit (sat) in. */
-function mpErrorText(err: string, roomCode: string | null): string {
+function mpErrorText(err: string, roomCode: string | null, serverNote?: string | null): string {
   if (err === 'room-gone-restart')
     return `Server restarted — rooms live only while the server runs, so ${
       roomCode ? `room ${roomCode}` : 'your room'
     } is gone. Hill records survived; join a fresh code.`;
+  if (err === 'resim-mismatch' || err === 'bad-replay' || err === 'bad-config') {
+    // The server names its own reason on the wire; the pilot deserves it,
+    // plus the one action that recovers: the room kept the turn.
+    const note = serverNote ? ` — ${serverNote}` : '';
+    const advice =
+      err === 'bad-config'
+        ? ' Standard settings only — reset sandbox tweaks, then jump again.'
+        : ' Jump again — your turn stands.';
+    return `${MP_ERROR_TEXT[err]}${note}${advice}`;
+  }
   return MP_ERROR_TEXT[err] ?? err;
 }
 
@@ -718,7 +729,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                 </p>
                 {s.mp.error && (
                   <p className="dim" data-testid="hud-mp-conn">
-                    {mpErrorText(s.mp.error, s.mp.code)}
+                    {mpErrorText(s.mp.error, s.mp.code, s.mp.errorNote)}
                   </p>
                 )}
                 <p

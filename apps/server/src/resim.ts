@@ -72,9 +72,10 @@ export const TOL_SNAPSHOT_POS_M = 0.001;
 export const TOL_SNAPSHOT_SPEED_MS = 0.001;
 export const TOL_SNAPSHOT_ALPHA_RAD = 0.001;
 export const TOL_SNAPSHOT_STYLE = 0.001;
-/** Style CLAIM samples come from render-rate frames between snapshots, so
- *  they legitimately exceed the snapshot corridor slightly (measured with
- *  margin in the browser harness). Inflating beyond this is refused. */
+/** Style CLAIM samples ride tick-rate frames; since flight is documented
+ *  every tick (ADR-0006, gate fix) they coincide with snapshots, so this pad
+ *  only absorbs wire quantization (1e-6) and display rounding. Inflating
+ *  beyond it — or a forged sample stream — remains refused. */
 export const TOL_FLIGHT_CORRIDOR_PAD = { alphaDeg: 5, wobble: 0.05, vOpen: 0.05 };
 
 type LandingEvent = Extract<SimEvent, { kind: 'landing' }>;

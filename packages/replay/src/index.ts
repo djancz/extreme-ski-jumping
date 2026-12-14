@@ -53,7 +53,9 @@ export interface ReplayFile {
   header: ReplayHeader;
   /** RLE command stream; run N covers [startTick, startTick(N+1)) — last is open. */
   commands: CommandRun[];
-  /** Full snapshots at snapshotEveryTicks cadence; last tick always present. */
+  /** Snapshots: the configured cadence outside flight, every tick during
+   *  flight (style claims must be provable against the document); last
+   *  tick always present. */
   snapshots: SimState[];
   /** Sim events in tick order — timeline marks + result fidelity. */
   events: SimEvent[];
@@ -187,7 +189,13 @@ export class ReplayRecorder {
 
   tick(state: SimState): void {
     this.lastState = state;
-    if (state.tick % this.snapshotEveryTicks === 0) this.snapshots.push(state);
+    // Flight is the honesty-critical phase: EVERY tick is documented, so a
+    // submission's frame-rate style claims (sampled between the configured
+    // snapshot points) are provable against the document. A sparse corridor
+    // cannot bound fast human control — measured: honest flights were
+    // refused because alpha swung >5° between snapshots.
+    if (state.phase === 'flight' || state.tick % this.snapshotEveryTicks === 0)
+      this.snapshots.push(state);
   }
 
   event(e: SimEvent): void {

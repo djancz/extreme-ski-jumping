@@ -128,9 +128,16 @@ describe('@esj/replay esj-replay-v1 (ADR-0006)', () => {
     expect(file.events.map((e) => e.kind)).toContain('takeoff');
     expect(file.events.map((e) => e.kind)).toContain('landing');
     expect(file.snapshots[file.snapshots.length - 1]!.tick).toBe(file.totalTicks);
-    // uniform 60-tick cadence up to the (possibly ragged) tail snapshot
-    for (let i = 0; i < file.snapshots.length - 2; i++) {
-      expect(file.snapshots[i + 1]!.tick - file.snapshots[i]!.tick).toBe(60);
+    // Cadence: flight is documented EVERY tick, so
+    // frame-rate style claims stay provable; outside flight the configured
+    // 60-tick cadence rules, plus the ragged tail snapshot.
+    expect(file.snapshots.some((s) => s.phase === 'flight')).toBe(true);
+    let prev: (typeof file.snapshots)[number] | undefined;
+    for (const s of file.snapshots) {
+      if (prev && prev.phase === 'flight' && s.phase === 'flight')
+        expect(s.tick - prev.tick).toBe(1);
+      if (prev && s.phase !== 'flight' && s.tick !== file.totalTicks) expect(s.tick % 60).toBe(0);
+      prev = s;
     }
     // RLE runs stay well under one per tick. NOTE: dedupe alone does NOT
     // collapse same-phase input ramps — the pilot's sine pitch genuinely

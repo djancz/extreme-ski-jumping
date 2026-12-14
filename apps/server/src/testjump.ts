@@ -32,8 +32,10 @@ export function genuineJump(
     profileId?: ProfileId;
     assist?: 'off' | 'standard' | 'beginner';
     seed?: number;
-    /** 'sine' flies actively (safe margins); 'hold' lands borderline. */
-    policy?: 'sine' | 'hold';
+    /** 'sine' flies actively (safe margins); 'hold' lands borderline;
+     *  'saw' is a determined human keyboard: full pitch reversals ~4×/s
+     *  with pulsing V — the flight the Phase-4 gate refusal was about. */
+    policy?: 'sine' | 'hold' | 'saw';
   } = {},
 ): GenuineJump {
   const hillId = opts.hillId ?? 'proto-100';
@@ -74,8 +76,15 @@ export function genuineJump(
       launched = true;
     }
     if (pre.phase === 'flight') {
-      cmd.pitch = policy === 'sine' ? Math.sin(tick / 40) * 0.5 : 0;
-      cmd.vOpen = policy === 'sine' ? 1 : 0.4;
+      cmd.pitch =
+        policy === 'sine'
+          ? Math.sin(tick / 40) * 0.5
+          : policy === 'saw'
+            ? tick % 96 < 48
+              ? 1
+              : -1
+            : 0;
+      cmd.vOpen = policy === 'sine' ? 1 : policy === 'saw' ? (tick % 48 < 24 ? 1 : 0) : 0.4;
       cmd.telemark = pre.heightAboveSurfaceM < 3;
       if (tick % 4 === 0)
         flight.push({ alphaDeg: pre.alphaRad * RAD_TO_DEG, wobble: pre.wobble, vOpen: pre.vOpen });

@@ -461,6 +461,16 @@ export class GameEngine {
       // waiting phase (rematch/new match) re-arms the marker.
       const snap = this.mp.getSnapshot();
       const match = snap.match;
+      // M31 refusal honesty: a refused submission is
+      // dead for this attempt — the server records nothing refused and keeps
+      // my turn — so drop the in-flight mark. The same turn re-arms, the
+      // attempt restarts, and a fresh jump resubmits instead of freezing.
+      if (
+        snap.error === 'resim-mismatch' ||
+        snap.error === 'bad-replay' ||
+        snap.error === 'bad-config'
+      )
+        this.mpSubmitTurn = null;
       if (match && match.phase === 'waiting') this.mpConsumedTurn = null;
       if (!match || match.phase !== 'round' || match.turnId !== snap.youId) {
         // The server moved the turn — my submission was recorded or honestly
