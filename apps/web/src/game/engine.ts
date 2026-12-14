@@ -493,7 +493,7 @@ export class GameEngine {
         (this.mpConsumedTurn !== turnKey || (!myCell && this.mpSubmitTurn !== turnKey))
       ) {
         this.mpConsumedTurn = turnKey;
-        this.restart();
+        this.restartNow(); // system launch at turn start — not a player restart
       }
       this.notify();
     });
@@ -663,7 +663,21 @@ export class GameEngine {
     delete window.__esj;
   }
 
+  /** Fairness rule: a room match grants ONE attempt per turn.
+   *  While a round is live, nothing player-side may restart the run — R, or
+   *  any settings swap (setters restart the attempt). A discarded attempt
+   *  would be a free do-over: crashes would never have to count, and every
+   *  jump could be re-flown until the number pleases. Settings still
+   *  change — they take effect when the round launches. The system launch
+   *  path calls `restartNow` directly; it only fires from a stopped pilot
+   *  at turn start, never mid-attempt. */
   restart(): void {
+    const match = this.mp.getSnapshot().match;
+    if (match && match.phase === 'round') return;
+    this.restartNow();
+  }
+
+  restartNow(): void {
     this.closeTheater(); // a new attempt always takes the scene back from replay
     this.endLiveFollow(); // and from a remote stream: our own view owns the scene
     const roundDone = this.score !== null;

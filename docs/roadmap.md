@@ -685,7 +685,14 @@ re-arms the turn so a new jump resubmits instead of freezing. Measured: new `saw
 regression drives a full-pitch-reversal pilot through the production recorder + resim and
 asserts the claim's alpha range exceeds the old corridor pad — a jump the old
 documentation could not prove; 241 unit tests green, mp E2E
-(lobby/typed-join/scored-round/rematch/reclaim) green with the denser replays.
+(lobby/typed-join/scored-round/rematch/reclaim) green with the denser replays. (3) _Free
+do-overs_: R restarted a live MP attempt, so a pilot could discard bad jumps — even
+crashes — at no cost, since the round waits for the jump regardless. A round now grants
+ONE attempt per pilot: engine refuses any player-origin restart while a round is live (the
+system launch at turn start is separate), the settings that restart (or swap the hill
+being flown) freeze until the round ends — hill changes between rounds stay open — and the
+cue reads "Jump stands — one attempt per round". E2E-proven: R after scoring is inert and
+the hill selector disabled mid-round.
 
 ## Phase 5 — Tournaments & career `[ ]`
 

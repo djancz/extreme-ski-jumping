@@ -126,6 +126,22 @@ test.describe('scored mp round (M30)', { tag: '@heavy' }, () => {
       const aYou = (await mp(a))!.youId;
       const scored = (await mp(a))!.match!.rows.find((r) => r.playerId === aYou)!.entries[0]!;
       expect(scored.distanceM).toBe(Math.round(jump * 2) / 2);
+
+      // One attempt per round: while the round is live,
+      // restarts are refused — Ada cannot re-fly her scored jump for a
+      // better number while Bo still owes his jump. R must be a no-op.
+      await expect
+        .poll(() => a.evaluate(() => (window as unknown as EsjWindow).__esj?.probe().phase ?? ''), {
+          timeout: 15_000,
+        })
+        .toBe('stopped');
+      await a.keyboard.press('KeyR');
+      await a.waitForTimeout(1_500); // a permitted restart would be inrun by now
+      expect(
+        await a.evaluate(() => (window as unknown as EsjWindow).__esj?.probe().phase ?? 'gone'),
+      ).toBe('stopped');
+      // And the settings that would restart mid-round are frozen too.
+      await expect(a.getByTestId('hud-hill-select')).toBeDisabled();
       expect(Number.isFinite(scored.points)).toBe(true);
 
       // Turn passes to Bo; their engine auto-restarts and submits on landing.

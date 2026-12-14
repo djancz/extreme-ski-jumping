@@ -262,6 +262,13 @@ function Hud({ engine }: { engine: GameEngine }) {
     mpGo((name) => engine.mp.joinRoom(mpCode.trim().toUpperCase(), name));
   };
 
+  /** Fairness rule: while a room match round is live, the attempt is one
+   *  shot — restarts are refused engine-side, and the settings that would
+   *  silently restart (or swap the very hill being flown) are frozen here so
+   *  the HUD never offers an action that does nothing. They re-arm between
+   *  rounds, so the hill can still change then. */
+  const mpRoundLive = s.mp.match?.phase === 'round';
+
   const saveReplay = (): void => {
     const json = engine.theaterJson();
     if (!json || !s.theater) return;
@@ -283,6 +290,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           Hill
           <select
             data-testid="hud-hill-select"
+            disabled={mpRoundLive}
             value={s.hillId}
             onChange={(e) => engine.setHill(e.target.value)}
           >
@@ -297,6 +305,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           Physics
           <select
             data-testid="hud-profile-select"
+            disabled={mpRoundLive}
             value={s.profileId}
             onChange={(e) => engine.setProfile(e.target.value as ProfileId)}
           >
@@ -309,6 +318,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           Graphics
           <select
             data-testid="hud-quality-select"
+            disabled={mpRoundLive}
             value={s.quality}
             onChange={(e) => engine.setQuality(e.target.value as QualityTier)}
           >
@@ -321,6 +331,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           Weather
           <select
             data-testid="hud-weather-select"
+            disabled={mpRoundLive}
             value={s.weather}
             onChange={(e) => engine.setWeather(e.target.value)}
           >
@@ -336,6 +347,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           Mode
           <select
             data-testid="hud-mode-select"
+            disabled={mpRoundLive}
             value={s.mode}
             onChange={(e) => {
               const v = e.target.value;
@@ -355,6 +367,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             Field
             <select
               data-testid="hud-difficulty-select"
+              disabled={mpRoundLive}
               value={s.difficulty}
               onChange={(e) => engine.setDifficulty(e.target.value as DifficultyTier)}
             >
@@ -370,6 +383,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           Fly
           <select
             data-testid="hud-control-select"
+            disabled={mpRoundLive}
             value={s.flightControl}
             onChange={(e) => engine.setFlightControl(e.target.value as FlightControlMode)}
           >
@@ -395,6 +409,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           Assist
           <select
             data-testid="hud-assist-select"
+            disabled={mpRoundLive}
             value={s.assist}
             onChange={(e) => engine.setAssist(e.target.value as AssistLevel)}
           >
@@ -490,7 +505,9 @@ function Hud({ engine }: { engine: GameEngine }) {
       >
         {s.cue === 'flight' && s.flightControl !== 'keyboard'
           ? 'Steady the skis: ride inside the ribbon · V opens the style'
-          : CUE_TEXT[s.cue]}
+          : mpRoundLive && (s.cue === 'crash' || s.cue === 'finished')
+            ? 'Jump stands — one attempt per round'
+            : CUE_TEXT[s.cue]}
       </div>
 
       {s.takeoff && fresh(s.takeoff.timeS) && (
