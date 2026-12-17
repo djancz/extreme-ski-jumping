@@ -60,6 +60,7 @@ body {
 .hud-layer select,
 .hud-layer button,
 .hud-layer input,
+.hud-layer summary,
 .hud-layer .mp-invite {
   pointer-events: auto;
 }
@@ -119,6 +120,25 @@ body {
 .label-deviation {
   color: var(--esj-warn);
   font-size: 12px;
+}
+
+/* M41: advanced graphics — collapsible granular overrides under the tier. */
+.gfx-adv {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.gfx-adv summary {
+  cursor: pointer;
+  opacity: 0.85;
+}
+.gfx-adv summary:hover {
+  opacity: 1;
+}
+.gfx-custom {
+  display: block;
+  margin-top: 2px;
+  color: var(--esj-warn);
+  font-style: italic;
 }
 
 /* Record book (M21) */

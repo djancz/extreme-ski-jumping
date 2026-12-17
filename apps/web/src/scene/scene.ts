@@ -10,6 +10,7 @@ import { planEnvironment, type EnvironmentPlan } from './environment.ts';
 import { buildEnvironmentGroup } from './environment-mesh.ts';
 import { createRng, hashString } from '@esj/shared';
 import { WEATHERS, type WeatherSpec } from '../game/weather.ts';
+import { tierSettings, type GraphicsSettings } from '../game/graphics.ts';
 
 /** Replay Theater polyline capacity (M24): one point per snapshot + head. */
 const REPLAY_TRAIL_MAX = 4096;
@@ -105,7 +106,8 @@ export class GameScene {
   private juiceDur = 1;
   private juiceAmp = 0;
   private fovKick = 0;
-  private quality: QualityTier = 'medium';
+  // M41: resolved presentation settings actually applied to the renderer.
+  private gfx: GraphicsSettings = tierSettings('medium');
   private onResize = (): void => this.resize();
 
   constructor(mount: HTMLElement) {
@@ -158,27 +160,64 @@ export class GameScene {
     window.addEventListener('resize', this.onResize);
   }
 
-  setQuality(tier: QualityTier): void {
-    this.quality = tier;
-    const dpr = window.devicePixelRatio || 1;
-    const ratio = tier === 'high' ? Math.min(dpr, 2) : tier === 'medium' ? Math.min(dpr, 1.5) : 1;
-    this.renderer.setPixelRatio(ratio);
-    const wantShadow = tier !== 'low';
-    if (this.renderer.shadowMap.enabled !== wantShadow) {
-      this.renderer.shadowMap.enabled = wantShadow;
+  /**
+   * M41: apply fully-resolved graphics settings (tier preset + granular
+   * tweaks, computed by `game/graphics.ts`). Changes are applied
+   * incrementally: materials only recompile when the shadow flag flips,
+   * dressing and snow only rebuild when their budgets actually move.
+   */
+  setGraphics(g: GraphicsSettings): void {
+    const prev = this.gfx;
+    this.gfx = g;
+    this.applyPixelRatio();
+    if (prev.shadows !== g.shadows) {
+      this.renderer.shadowMap.enabled = g.shadows;
       this.scene.traverse((o) => {
         if (o instanceof THREE.Mesh && o.material instanceof THREE.Material)
           o.material.needsUpdate = true;
       });
     }
-    this.sun.shadow.mapSize.set(tier === 'high' ? 2048 : 1024, tier === 'high' ? 2048 : 1024);
-    this.sun.shadow.map?.dispose();
-    this.sun.shadow.map = null;
-    this.rebuildEnvironment(); // density follows the tier; layout does not
-    this.rebuildSnow(); // flake budget follows the tier too
+    if (prev.shadows !== g.shadows || prev.shadowMapSize !== g.shadowMapSize) {
+      this.sun.shadow.mapSize.set(g.shadowMapSize, g.shadowMapSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    if (prev.envTier !== g.envTier || prev.dressingScale !== g.dressingScale) {
+      this.rebuildEnvironment(); // density follows the tier; layout does not
+    }
+    if (prev.envTier !== g.envTier || prev.snow !== g.snow) {
+      this.rebuildSnow(); // flake budget follows the tier too
+    }
   }
 
-  /** World dressing for the current hill + tier; layout is seeded per hill. */
+  private applyPixelRatio(): void {
+    const dpr = window.devicePixelRatio || 1;
+    this.renderer.setPixelRatio(Math.min(dpr, this.gfx.pixelRatioCap));
+  }
+
+  /**
+   * Measured workload readout (E2E probe): what the renderer is actually
+   * doing, not what the settings claim — plus the visible triangle budget,
+   * which toggles change immediately and phase-independently.
+   */
+  gfxStats(): { pixelRatio: number; shadows: boolean; triangles: number } {
+    let triangles = 0;
+    this.scene.traverseVisible((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const pos = o.geometry.getAttribute('position');
+      if (!pos) return;
+      const idx = o.geometry.getIndex();
+      const tris = (idx ? idx.count : pos.count) / 3;
+      triangles += tris * (o instanceof THREE.InstancedMesh ? o.count : 1);
+    });
+    return {
+      pixelRatio: this.renderer.getPixelRatio(),
+      shadows: this.renderer.shadowMap.enabled,
+      triangles: Math.round(triangles),
+    };
+  }
+
+  /** World dressing for the current hill + settings; layout is seeded per hill. */
   private rebuildEnvironment(): void {
     if (this.envGroup) {
       this.scene.remove(this.envGroup);
@@ -186,8 +225,8 @@ export class GameScene {
       this.envGroup = null;
       this.envPlan = null;
     }
-    if (!this.built) return;
-    this.envPlan = planEnvironment(this.built, this.quality);
+    if (!this.built || this.gfx.dressingScale <= 0) return; // dressing off
+    this.envPlan = planEnvironment(this.built, this.gfx.envTier, this.gfx.dressingScale);
     this.envGroup = buildEnvironmentGroup(this.envPlan);
     this.scene.add(this.envGroup);
   }
@@ -224,10 +263,6 @@ export class GameScene {
       meanDist,
       inview,
     };
-  }
-
-  get qualityTier(): QualityTier {
-    return this.quality;
   }
 
   setHill(built: BuiltHill): void {
@@ -410,10 +445,10 @@ export class GameScene {
    * what crowd, banners and trees already render through.
    */
   private rebuildSnow(): void {
-    const wanted = Math.round(
-      (this.quality === 'high' ? 1600 : this.quality === 'medium' ? 900 : 350) *
-        this.weather.snowfall,
-    );
+    const tier = this.gfx.envTier;
+    const wanted = this.gfx.snow
+      ? Math.round((tier === 'high' ? 1600 : tier === 'medium' ? 900 : 350) * this.weather.snowfall)
+      : 0;
     if (wanted === 0 || !this.built) {
       if (this.snow) this.snow.visible = false;
       return;
@@ -770,6 +805,7 @@ export class GameScene {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.applyPixelRatio(); // DPR can move with zoom or monitor changes (M41)
   }
 
   dispose(): void {

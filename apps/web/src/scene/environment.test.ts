@@ -139,3 +139,38 @@ describe('visual identity environment plan (M19)', () => {
     expect(fy).toBeLessThan(built.bounds.minY);
   });
 });
+
+describe('dressing scale (M41 advanced graphics)', () => {
+  const built = buildHill(proto100);
+
+  it('zero removes every instanced feature', () => {
+    const plan = planEnvironment(built, 'medium', 0);
+    expect(plan.trees).toHaveLength(0);
+    expect(plan.crowd).toHaveLength(0);
+    expect(plan.flags).toHaveLength(0);
+  });
+
+  it('sparse thins budgets while trees keep the full plan as their prefix', () => {
+    // Trees draw from one seeded stream in order, so a thinner forest is
+    // exactly the same forest cut short — the hill stays recognizably itself.
+    const full = planEnvironment(built, 'high');
+    const sparse = planEnvironment(built, 'high', 0.4);
+    expect(sparse.trees.length).toBeGreaterThan(0);
+    expect(sparse.trees.length).toBeLessThan(full.trees.length);
+    expect(sparse.trees).toEqual(full.trees.slice(0, sparse.trees.length));
+    expect(sparse.crowd.length).toBeLessThan(full.crowd.length);
+    expect(sparse.flags.length).toBeLessThan(full.flags.length);
+  });
+
+  it('scale 1 reproduces the tier preset exactly', () => {
+    expect(JSON.stringify(planEnvironment(built, 'medium', 1))).toBe(
+      JSON.stringify(planEnvironment(built, 'medium')),
+    );
+  });
+
+  it('negative scales clamp to nothing, not to nonsense', () => {
+    const plan = planEnvironment(built, 'medium', -1);
+    expect(plan.trees).toHaveLength(0);
+    expect(plan.flags).toHaveLength(0);
+  });
+});

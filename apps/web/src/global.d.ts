@@ -44,6 +44,10 @@ export interface EsjDebug {
   setAssist(level: string): void;
   /** M26: 'auto' or a weather id; restages light/sky/fog/snow instantly. */
   setWeather(v: string): void;
+  /** M41: quality tier ('low' | 'medium' | 'high'), validated like the HUD select. */
+  setQuality(tier: string): void;
+  /** M41: one granular graphics override; invalid key/value is refused. */
+  setGraphicsTweak(key: string, value: string): void;
   /** M27: switch game mode ('quick'|'meet'|'comp'|'tournament'|'training'|'extreme'|'sandbox'). */
   setMode(v: string): void;
   /** M27: patch sandbox knobs (clamped, persisted; applies on the next run). */

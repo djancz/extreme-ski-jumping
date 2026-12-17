@@ -919,6 +919,34 @@ label in the DOM, signed delta after landing, tournament mode structurally drops
 ghost) and the drop → theater →fly-against pipeline through the production decode path —
 plus replay/modes spec regression.
 
+**M41 (2026-12-17):** ✅ Advanced graphics options. The three tiers stay as
+presets; `apps/web/src/game/graphics.ts` (pure) layers granular overrides on
+top: shadows (auto/on/off), render scale (0.5–2× pixel-ratio cap), world
+dressing (sparse = 0.4× instance budgets, off) and snowfall suppression.
+`resolveGraphics` returns the settings the scene applies plus _deviations_ —
+overrides that actually differ from the tier preset, so an override that
+coincides with the preset is never advertised as "custom". The scene applies
+changes incrementally (materials recompile only on a shadow flip, dressing
+and snow rebuild only when their budgets move), and `planEnvironment`'s third
+scale parameter keeps the seeded layout: sparse is literally the same forest
+cut short (prefix-stability proven in tests). Honesty in the UI: the tier
+select keeps saying the tier, and the "Advanced graphics" disclosure grows a
+chip listing exactly the active deviations until they return to auto. Workload
+claims stay MEASURED, not asserted: `scene.gfxStats()` reports the renderer's
+real pixel ratio, shadow flag and visible-triangle budget (the E2E asserts a
+
+> 10 % triangle drop when dressing goes off); no fps numbers are quoted from
+> software rendering. Production-path finding: the HUD layer's pointer-events
+> whitelist lacked `<summary>`, so no human could have opened the panel either —
+> fixed in CSS, proven by a real click in the browser, not `force: true`.
+> Verified: 16 new unit tests (preset parity with the historical tiers, override
+> precedence, invisible-override honesty, stable-order codec, junk in storage
+> → presets, scale guards + environment prefix stability); two browser E2Es —
+> toggles driven through the HUD selects changing measured renderer facts, chip
+> appearing/vanishing honestly, and persistence across reloads including a
+> corrupt-storage degradation run — plus weather/tournament/ghosts/jump E2E
+> regression.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

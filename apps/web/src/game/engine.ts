@@ -134,6 +134,15 @@ import {
   GameScene,
   type QualityTier,
 } from '../scene/scene.ts';
+import {
+  DEFAULT_TWEAKS,
+  decodeTweaks,
+  encodeTweaks,
+  isTweakKey,
+  isTweakValue,
+  resolveGraphics,
+  type GraphicsTweaks,
+} from './graphics.ts';
 
 const TICK_HZ = 240;
 const SIM_DT = 1 / TICK_HZ;
@@ -357,6 +366,10 @@ export interface HudSnapshot {
   cameraLabel: string;
   overlayOn: boolean;
   quality: QualityTier;
+  /** M41: granular overrides; 'auto' follows the tier preset. */
+  graphics: GraphicsTweaks;
+  /** Overrides actually deviating from the tier — the honest "custom" chip. */
+  graphicsCustom: string[];
   /** Difficulty axis (M20): rival field strength for meet/competition modes. */
   difficulty: DifficultyTier;
   /** Player assist level (M20); anything but 'off' tags records (ADR-0007). */
@@ -411,6 +424,18 @@ export interface E2eProbe {
   snowPoints: number;
   /** Flakes projected inside the frustum right now (M26 staging proof). */
   snowInView: number;
+  /** M41: quality tier actually in force (the preset behind the tweaks). */
+  quality: QualityTier;
+  /** M41: graphics state as the renderer actually applies it — measured
+   *  pixel ratio + shadow flag, visible triangle budget, tier deviations. */
+  gfx: {
+    pixelRatio: number;
+    shadows: boolean;
+    triangles: number;
+    dressingScale: number;
+    snowOn: boolean;
+    deviations: string[];
+  };
   /** Difficulty axes (M20), for live E2E assertion. */
   difficulty: DifficultyTier;
   assist: AssistLevel;
@@ -582,6 +607,9 @@ export class GameEngine {
   private assist: AssistLevel = 'off';
   // Weather & time-of-day (M26): cosmetic staging, 'auto' = per-hill identity.
   private weatherPref: 'auto' | WeatherId = 'auto';
+  // Graphics (M41): tier preset + granular overrides, all presentation-only.
+  private quality: QualityTier = 'medium';
+  private tweaks: GraphicsTweaks = { ...DEFAULT_TWEAKS };
   // Record book overlay (M21).
   private statsOpen = false;
   private pointerNy = 0.5;
@@ -593,7 +621,9 @@ export class GameEngine {
   constructor(mount: HTMLElement, hillId = 'proto-100') {
     this.hillId = hillId;
     this.scene = new GameScene(mount);
-    this.scene.setQuality(this.readQuality());
+    this.quality = this.readQuality();
+    this.tweaks = this.readGraphics();
+    this.applyGraphics();
     this.scene.setHill(this.built());
     this.scene.setTakeoffGate(this.profile().takeoff.idealLeadM);
     this.gateLeadM = this.profile().takeoff.idealLeadM;
@@ -822,6 +852,11 @@ export class GameEngine {
             this.setAssist(level);
         },
         setWeather: (v: string) => this.setWeather(v),
+        // M41 graphics: tier + granular tweaks through the production path.
+        setQuality: (tier: string) => {
+          if (tier === 'low' || tier === 'medium' || tier === 'high') this.setQuality(tier);
+        },
+        setGraphicsTweak: (key: string, value: string) => this.setGraphicsTweak(key, value),
         // M27 modes: live mode switch + sandbox knob patches (E2E wiring).
         setMode: (v: string) => {
           if (isGameMode(v)) this.setMode(v);
@@ -1437,13 +1472,43 @@ export class GameEngine {
   }
 
   setQuality(tier: QualityTier): void {
-    this.scene.setQuality(tier);
+    this.quality = tier;
+    this.applyGraphics();
+    this.persistGraphics();
+    this.notify();
+  }
+
+  /** M41: one granular override ('auto' returns it to the tier preset).
+   *  Invalid keys or values are refused silently by design: the production
+   *  callers are selects whose options are the valid set; E2E asserts the
+   *  applied effect through the probe, not the argument plumbing. */
+  setGraphicsTweak(key: string, value: string): void {
+    if (!isTweakKey(key) || !isTweakValue(key, value)) return;
+    this.tweaks = { ...this.tweaks, [key]: value } as GraphicsTweaks;
+    this.applyGraphics();
+    this.persistGraphics();
+    this.notify();
+  }
+
+  private applyGraphics(): void {
+    this.scene.setGraphics(resolveGraphics(this.quality, this.tweaks).settings);
+  }
+
+  private persistGraphics(): void {
     try {
-      localStorage.setItem('esj-quality', tier);
+      localStorage.setItem('esj-quality', this.quality);
+      localStorage.setItem('esj-graphics', encodeTweaks(this.tweaks));
     } catch {
       /* private mode etc. — not critical */
     }
-    this.notify();
+  }
+
+  private readGraphics(): GraphicsTweaks {
+    try {
+      return decodeTweaks(localStorage.getItem('esj-graphics'));
+    } catch {
+      return { ...DEFAULT_TWEAKS };
+    }
   }
 
   /** Flight steering device (M17): keyboard keys, pointer-follow, pointer-drag. */
@@ -2278,7 +2343,9 @@ export class GameEngine {
       cameraMode: this.cameraMode,
       cameraLabel: CAMERA_LABELS[this.cameraMode],
       overlayOn: this.overlayOn,
-      quality: this.scene.qualityTier,
+      quality: this.quality,
+      graphics: { ...this.tweaks },
+      graphicsCustom: resolveGraphics(this.quality, this.tweaks).deviations,
       difficulty: this.difficulty,
       assist: this.assist,
       weather: this.weatherPref,
@@ -2311,6 +2378,7 @@ export class GameEngine {
 
   probe(): E2eProbe {
     const s = this.curr;
+    const gfx = resolveGraphics(this.quality, this.tweaks);
     return {
       phase: s.phase,
       trackS: s.trackS,
@@ -2333,6 +2401,13 @@ export class GameEngine {
       envCrowd: this.scene.envStats().crowd,
       snowPoints: this.scene.snowStats().points,
       snowInView: this.scene.snowStats().inview,
+      quality: this.quality,
+      gfx: {
+        ...this.scene.gfxStats(),
+        dressingScale: gfx.settings.dressingScale,
+        snowOn: gfx.settings.snow,
+        deviations: gfx.deviations,
+      },
       difficulty: this.difficulty,
       assist: this.assist,
       windFactor: this.score?.windFactor ?? null,

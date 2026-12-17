@@ -195,6 +195,7 @@ function planTowers(built: BuiltHill, stands: StandPlacement[]): TowerPlacement[
  */
 function planFlags(built: BuiltHill, budget: number): FlagPlacement[] {
   const poly = built.poly;
+  if (budget <= 0) return [];
   const from = poly.marks.tableEdgeS + 12;
   const to = poly.marks.outrunStartS - 4;
   if (to <= from) return [];
@@ -244,19 +245,28 @@ function planTrees(built: BuiltHill, budget: number): TreePlacement[] {
   return trees;
 }
 
-/** Full world dressing for one hill at one quality tier — pure and seeded. */
-export function planEnvironment(built: BuiltHill, tier: QualityTier): EnvironmentPlan {
+/** Full world dressing for one hill at one quality tier — pure and seeded.
+ *  M41's `dressingScale` thins instance budgets (0.4 = sparse, 0 = none);
+ *  layout and seeding stay identical so sparse/full agree tree for tree. */
+export function planEnvironment(
+  built: BuiltHill,
+  tier: QualityTier,
+  dressingScale = 1,
+): EnvironmentPlan {
   const d = DENSITY[tier];
+  const scale = Math.max(0, dressingScale);
   // Wide valleys need more trees than a proto clearing to read as forest;
   // sqrt keeps big hills from exploding the instance count.
   const span = built.bounds.maxX - built.bounds.minX + 900;
-  const treeBudget = Math.round(d.trees * Math.min(1.8, Math.max(1, Math.sqrt(span / 1000))));
+  const treeBudget = Math.round(
+    d.trees * scale * Math.min(1.8, Math.max(1, Math.sqrt(span / 1000))),
+  );
   const stands = planStands(built);
   return {
     trees: planTrees(built, treeBudget),
     stands,
-    crowd: planCrowd(built, stands, d.crowd, d.crowdSpacing),
+    crowd: planCrowd(built, stands, Math.round(d.crowd * scale), d.crowdSpacing),
     towers: planTowers(built, stands),
-    flags: planFlags(built, d.flags),
+    flags: planFlags(built, Math.round(d.flags * scale)),
   };
 }

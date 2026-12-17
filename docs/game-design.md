@@ -193,6 +193,13 @@ aero-efficiency loss moments — "why did this jump work?" is a first-class UI f
   the codec's snapshots (never a re-simulation): scrub timeline with event marks,
   slow-mo ladder, frame-step, trajectory polyline, and `.esjreplay` save/load that
   runs the same strict decoder validation as CI.
+  Implemented (M41): **advanced graphics options** — the three quality tiers stay
+  presets, and the "Advanced graphics" disclosure overrides single features:
+  shadows on/off, render scale (0.5–2× pixel-ratio cap), world dressing density
+  (sparse/off) and snowfall suppression. Overrides persist, follow the tier when
+  set to auto, and whenever any of them deviates the panel says so with a visible
+  "custom" chip — the tier label never poses as the whole truth. Presentation
+  only: nothing here reaches physics, scoring or records.
 
 Implemented (M19): the venue itself carries the identity — every hill is dressed
 deterministically (seeded per hill id) with a conifer forest, grandstands with crowds,

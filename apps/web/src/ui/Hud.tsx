@@ -10,6 +10,7 @@ import { DIFFICULTY_LABELS, DIFFICULTY_TIERS, type DifficultyTier } from '../gam
 import { recordTags } from '../game/stats.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
+import { RENDER_SCALES } from '../game/graphics.ts';
 import { THEATER_SPEEDS } from '../game/theater.ts';
 import { WEATHER_IDS, WEATHERS, type WeatherId } from '../game/weather.ts';
 
@@ -546,6 +547,73 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="high">high</option>
           </select>
         </label>
+        <details className="gfx-adv" data-testid="hud-graphics">
+          <summary>
+            Advanced graphics
+            {s.graphicsCustom.length > 0 && (
+              <span className="gfx-custom" data-testid="hud-graphics-custom">
+                custom — {s.graphicsCustom.join(' · ')}
+              </span>
+            )}
+          </summary>
+          <label>
+            Shadows
+            <select
+              data-testid="hud-gfx-shadows"
+              disabled={mpRoundLive}
+              value={s.graphics.shadows}
+              onChange={(e) => engine.setGraphicsTweak('shadows', e.target.value)}
+            >
+              <option value="auto">auto — {s.quality === 'low' ? 'off' : 'on'}</option>
+              <option value="on">on</option>
+              <option value="off">off</option>
+            </select>
+          </label>
+          <label>
+            Render scale
+            <select
+              data-testid="hud-gfx-scale"
+              disabled={mpRoundLive}
+              value={s.graphics.renderScale}
+              onChange={(e) => engine.setGraphicsTweak('renderScale', e.target.value)}
+            >
+              <option value="auto">
+                auto — ≤{s.quality === 'high' ? '2' : s.quality === 'medium' ? '1.5' : '1'}× dpr
+              </option>
+              {RENDER_SCALES.filter((v) => v !== 'auto').map((v) => (
+                <option key={v} value={v}>
+                  {v}×
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            World dressing
+            <select
+              data-testid="hud-gfx-dressing"
+              disabled={mpRoundLive}
+              value={s.graphics.dressing}
+              onChange={(e) => engine.setGraphicsTweak('dressing', e.target.value)}
+            >
+              <option value="auto">auto — full</option>
+              <option value="sparse">sparse</option>
+              <option value="off">off</option>
+            </select>
+          </label>
+          <label>
+            Snowfall
+            <select
+              data-testid="hud-gfx-snow"
+              disabled={mpRoundLive}
+              value={s.graphics.snow}
+              onChange={(e) => engine.setGraphicsTweak('snow', e.target.value)}
+            >
+              <option value="auto">auto — follow weather</option>
+              <option value="off">off</option>
+            </select>
+          </label>
+          <p className="dim">Presentation only — physics, scoring and records ignore all of it.</p>
+        </details>
         <label>
           Weather
           <select
