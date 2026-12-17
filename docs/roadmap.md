@@ -706,7 +706,7 @@ worked, and a server restart brought the records back off the same disk. The big
 missing piece is tournaments and a persistent career — the Phase-5 scope (ADR-0015,
 M36–M38).
 
-## Phase 5 — Tournaments & career `[~]` (M36 done — M37 next)
+## Phase 5 — Tournaments & career `[~]` (M37 done — M38 next)
 
 Direction (ADR-0015, 2026-12-10): solo fields are deterministic sim-driven AI jumpers —
 the `@esj/headless` `KEYBOARD_HUMAN` model, skill-tiered by release σ, the same honest
@@ -754,6 +754,39 @@ plus two @heavy browser E2Es — elimination honesty (passive hop vs a legend
 field → "Did not qualify" → R starts a fresh event on a new seed) and the
 full five-jump arc (cup hill list pinned, displayed FINAL totals recomputed
 from the raw `__esj.tourState()` cells); 252 unit tests green.
+
+**M37 (2026-12-17):** ✅ Career v1 — a season you earn your way through
+(ADR-0015). `apps/web/src/game/career.ts` is a pure, seeded career state:
+seasons of three weekends, each weekend one full M36 Four Hills event, and
+divisions mapped 1:1 onto the difficulty tiers (Club → Continental Cup →
+World Cup → Legend) — the division IS the field, the selector is gone in
+career mode. Unlocks honor genuine results only, reusing ADR-0007's
+competitive-profile quarantine: a weekend counts toward promotion only when
+flown clean (realistic profile, assist off, no mid-weekend swap — swaps are
+captured as "mixed" and tag the weekend); tagged weekends stay in the
+history as honest history with their REAL cup points, never as unlocks.
+A weekend books the INSTANT its event decides (final or did-not-qualify) —
+a true finish cannot be dodged by switching modes afterwards, and both
+outcomes carry their honest rank; abandoning an undecided weekend replays
+the same seeded event (solo retry convention, nothing booked). Promotion
+needs a best CLEAN cup finish inside the division's top-N (15/10/8; Legend
+is the top division); the season points list is game-defined and labelled
+as such. Persistence: strict-versioned JSON in `localStorage`, corrupt or
+tampered payloads (re-ordered season history, promotions without the
+results backing them) decode to null → fresh profile; when storage is
+unavailable the panel says "NOT SAVED" instead of lying. The initial seed
+draws the wall clock once at profile creation (persistence layer, the
+records.ts tsMs precedent) — every event seed thereafter derives from the
+stored seed, so a career replays. Verified: 17 unit tests (determinism,
+stale/double-booking guards, both promotion directions at the exact
+threshold, tagged-P1-does-not-promote, full ladder walk to Legend, payload
+round-trip + tamper rejection) and two browser E2Es — the season framing
+(division locked, weekend counter, promotion line, reload persistence,
+explicit reset) and the heavy arc where the follow-device pilot flies
+weekend 1 for real and the BOOKED weekend's rank and cup points are
+recomputed from the raw `__esj.tourState()` cell matrix, move the season to
+"Weekend 2 of 3" on a new event seed, and survive a full page reload from
+localStorage; 269 unit tests green.
 
 ## Phase 6 — Advanced & polish `[ ]`
 

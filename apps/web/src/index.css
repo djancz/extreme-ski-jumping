@@ -588,6 +588,60 @@ body {
   padding: 10px 14px;
   font-variant-numeric: tabular-nums;
 }
+/* M37 career panel — same furniture as the tour board. */
+.career {
+  width: 264px;
+  max-height: 46vh;
+  overflow-y: auto;
+  background: var(--esj-panel);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.career h3 {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.8;
+  margin-bottom: 2px;
+}
+.career p {
+  font-size: 13px;
+  padding: 1px 0;
+}
+.career .cr-week {
+  color: var(--esj-warn);
+  font-weight: 700;
+}
+.career .cr-promote {
+  opacity: 0.75;
+  font-size: 12px;
+}
+.career .cr-best {
+  opacity: 0.85;
+}
+.career .cr-msg {
+  color: var(--esj-good);
+  font-weight: 700;
+  font-size: 12px;
+}
+.career .cr-hist {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  margin-top: 4px;
+  padding-top: 3px;
+}
+.career .cr-hist-line {
+  font-size: 11px;
+  opacity: 0.75;
+}
+.career .cr-foot {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.career button {
+  margin-top: 4px;
+  font-size: 11px;
+}
 .tour h3 {
   font-size: 13px;
   letter-spacing: 0.08em;

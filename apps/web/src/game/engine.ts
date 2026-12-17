@@ -70,6 +70,26 @@ import {
   waitingCount,
   type TourState,
 } from './tournament.ts';
+import {
+  CAREER_STORAGE_KEY,
+  DIVISIONS,
+  WEEKENDS_PER_SEASON,
+  bestRankedFinish,
+  bookWeekend,
+  careerPoints,
+  currentEvent,
+  currentSeason,
+  decodeCareer,
+  divisionOf,
+  encodeCareer,
+  seasonPoints,
+  startCareer,
+  weekendIdxOf,
+  weekendResult,
+  weekendText,
+  type CareerEventRef,
+  type CareerState,
+} from './career.ts';
 import { DEFAULT_DIFFICULTY, isDifficultyTier, type DifficultyTier } from './difficulty.ts';
 import { InputController } from './input.ts';
 import { drillById, evaluateDrill, kBandM, type DrillId, type DrillVerdict } from './drills.ts';
@@ -109,18 +129,37 @@ export type HudCue =
 
 /** All game modes. Extreme/Sandbox jumps are quarantined (records.ts). */
 export type GameMode =
-  'quick' | 'meet' | 'comp' | 'tournament' | 'training' | 'extreme' | 'sandbox';
+  'quick' | 'meet' | 'comp' | 'tournament' | 'career' | 'training' | 'extreme' | 'sandbox';
 export const GAME_MODES: readonly GameMode[] = [
   'quick',
   'meet',
   'comp',
   'tournament',
+  'career',
   'training',
   'extreme',
   'sandbox',
 ];
 export function isGameMode(v: string): v is GameMode {
   return (GAME_MODES as readonly string[]).includes(v);
+}
+
+/**
+ * Load the career profile; `fresh` starts a new one instead. The wall clock
+ * enters ONCE, at profile creation (persistence layer only — the records.ts
+ * tsMs precedent), so different installs draw different seasons; every event
+ * seed thereafter derives from the stored seed and the career replays.
+ */
+function readCareerStore(fresh = false): CareerState {
+  if (!fresh) {
+    try {
+      const c = decodeCareer(localStorage.getItem(CAREER_STORAGE_KEY));
+      if (c) return c;
+    } catch {
+      /* private mode */
+    }
+  }
+  return startCareer((5150000 + (Date.now() % 10_000_000) * 7919) >>> 0);
 }
 
 /** One tournament board row, shaped for the HUD (M36). */
@@ -136,6 +175,26 @@ export interface TourRowView {
   /** Cup-round point sum so far (qualification excluded). */
   total: number;
   revealed: boolean;
+}
+
+/** M37 career framing for the HUD (null outside career mode). */
+export interface CareerView {
+  divisionName: string;
+  seasonNum: number;
+  /** 1-based weekend the player is on (after booking: the next one). */
+  weekend: number;
+  weekends: number;
+  promoteLine: string;
+  seasonPts: number;
+  careerPts: number;
+  /** Best CLEAN cup finish this season — the promotion candidate. */
+  bestFinish: number | null;
+  /** Recent booked weekends, newest first (game-honest one-liners). */
+  history: string[];
+  /** Booking / season summary (persists across reloads). */
+  message: string | null;
+  /** Did the profile actually reach localStorage? The panel says so honestly. */
+  saved: boolean;
 }
 
 /** Live tournament framing for the HUD: stage story, board, cut state. */
@@ -226,6 +285,8 @@ export interface HudSnapshot {
   rank: number | null;
   /** M36 tournament board (Four Hills event); null outside tournament mode. */
   tour: TourView | null;
+  /** M37 career panel: the season arc; null outside career mode. */
+  career: CareerView | null;
   /** What pressing R does right now, in the athlete's words. */
   retryHint: string;
   /** Training mode: active drill and last verdict (null outside training). */
@@ -428,6 +489,14 @@ export class GameEngine {
   private comp: MeetState | null = null;
   /** M36: live Four Hills tournament state (null outside tournament mode). */
   private tour: TourState | null = null;
+  /** M37 career profile (ADR-0015): persists across modes, played in career. */
+  private career: CareerState = readCareerStore();
+  /** Coordinates of the career weekend the live event belongs to (null = none). */
+  private careerEvent: CareerEventRef | null = null;
+  /** Profile/assist changed mid-weekend → the weekend can no longer count. */
+  private careerEventClean = true;
+  /** Did the last save actually reach localStorage? The panel admits when not. */
+  private careerSaved = true;
   private flightWindSum = 0;
   private flightWindTicks = 0;
   private takeoffExitV = 25;
@@ -480,6 +549,7 @@ export class GameEngine {
     this.difficulty = this.readDifficulty();
     this.assist = this.readAssist();
     this.weatherPref = this.readWeatherPref();
+    this.saveCareer(); // M37: persist the profile on boot (fresh or loaded)
     this.scene.applyWeather(WEATHERS[this.weatherId()]);
     this.sim = this.createSim();
     this.newRecorder();
@@ -613,6 +683,10 @@ export class GameEngine {
         setProfile: (id: ProfileId) => this.setProfile(id),
         setHill: (id: string) => this.setHill(id),
         tourState: () => this.tourMatrix(),
+        // M37: the raw stored profile — panel numbers must recompute from it.
+        careerState: () => decodeCareer(encodeCareer(this.career)),
+        careerSaved: () => this.careerSaved,
+        resetCareer: () => this.resetCareer(),
         telemetryStream: () => this.telemetryStream(),
         // E2E determinism aid: queue the takeoff press when the live sim state
         // predicts crossing `targetTrackS`, through the production command
@@ -821,6 +895,7 @@ export class GameEngine {
 
   setProfile(id: ProfileId): void {
     this.profileId = id;
+    this.careerEventClean = false; // M37: a mid-weekend tuning swap tags the weekend
     this.refreshChallenge();
     this.restart();
   }
@@ -830,6 +905,9 @@ export class GameEngine {
     this.drillVerdict = null;
     this.drillStreak = 0;
     this.extremeVerdict = null;
+    this.tour = null; // a mode switch starts fresh framing (M36/M37)
+    this.careerEvent = null; // an undecided career weekend is abandoned, not booked
+    this.careerEventClean = true;
     // Extreme mode flies the ladder — jump onto it if the current hill isn't one.
     if (mode === 'extreme' && !isExtremeLadderHill(this.hillDef())) {
       const first = extremeLadder(Object.values(HILL_CATALOG))[0];
@@ -867,25 +945,29 @@ export class GameEngine {
   }
 
   /**
-   * M36 tournament round machine. Your turn is a bib slot in the field: the
-   * rivals ahead of you have already jumped when your turn starts, the ones
-   * behind are revealed when your jump lands. R after a scored stage moves
-   * the event on (and swaps the hill before the next sim is built); after
-   * elimination or the FINAL it starts a fresh event. Mid-attempt R keeps
-   * the solo convention: it retries the current stage.
+   * M36 tournament round machine, M37 career weekend machine. Your turn is a
+   * bib slot in the field: the rivals ahead of you have already jumped when
+   * your turn starts, the ones behind are revealed when your jump lands. R
+   * after a scored stage moves the event on (and swaps the hill before the
+   * next sim is built); after elimination or the FINAL it starts a fresh
+   * event — in career mode the NEXT WEEKEND of the season (booked results
+   * decide which). Mid-attempt R keeps the solo convention: it retries.
    */
   private updateTour(roundDone: boolean): void {
-    if (this.mode !== 'tournament') {
+    if (this.mode !== 'tournament' && this.mode !== 'career') {
       this.tour = null;
+      this.careerEvent = null;
+      this.careerEventClean = true;
       return;
     }
+    const next = () => (this.mode === 'career' ? this.newCareerTour() : this.newTour());
     const t = this.tour;
     if (!t) {
-      this.tour = this.newTour();
+      this.tour = next();
       return;
     }
     if (t.phase !== 'playing') {
-      if (roundDone) this.tour = this.newTour(); // R on the decided board
+      if (roundDone) this.tour = next(); // R on the decided board
       return; // before that R, the FINAL/elimination board stands
     }
     if (!roundDone || !t.cells[t.stageIdx]?.[humanIdx(t)]) return; // retry same stage
@@ -907,6 +989,82 @@ export class GameEngine {
     this.scene.setHill(this.built());
     this.scene.applyWeather(WEATHERS[this.weatherId()]);
     this.refreshChallenge();
+  }
+
+  // ── M37 career ────────────────────────────────────────────────────────────
+
+  /** Persist the profile; failure keeps the season in memory, honestly flagged. */
+  private saveCareer(): void {
+    try {
+      localStorage.setItem(CAREER_STORAGE_KEY, encodeCareer(this.career));
+      this.careerSaved = true;
+    } catch {
+      this.careerSaved = false;
+    }
+  }
+
+  /** Start a brand-new profile. Career data is private, mutable, disposable
+   *  (ADR-0015) — but the wipe is an explicit button, never automatic. */
+  resetCareer(): void {
+    this.career = readCareerStore(true);
+    this.careerEvent = null;
+    this.careerEventClean = true;
+    if (this.mode === 'career') this.tour = null;
+    this.saveCareer();
+    this.restart();
+  }
+
+  /** A career weekend event: seed AND field come from the profile — the
+   *  division IS the difficulty; the selector cannot touch it. */
+  private newCareerTour(): TourState {
+    const ev = currentEvent(this.career);
+    this.careerEvent = ev;
+    this.careerEventClean = true;
+    const t = startTournament(ev.seed, DIVISIONS[ev.divisionIdx]!.tier, this.profileId);
+    this.flyHill(stageHillId(t));
+    return t;
+  }
+
+  /** Book the weekend the MOMENT its event decides (final or DNQ): a true
+   *  finish cannot be escaped by switching modes afterwards. The decided
+   *  board keeps showing until R moves the season on. */
+  private bookCareerWeekend(): void {
+    if (this.mode !== 'career' || !this.careerEvent || !this.tour) return;
+    if (this.tour.phase === 'playing') return;
+    const w = weekendResult(this.careerEvent, this.tour, {
+      profileId: this.profileId,
+      assist: this.assist,
+      mixed: !this.careerEventClean,
+    });
+    if (bookWeekend(this.career, w)) {
+      this.careerEvent = null; // this event is history now — one booking per weekend
+      this.saveCareer();
+    }
+  }
+
+  private careerView(): CareerView | null {
+    if (this.mode !== 'career') return null;
+    const c = this.career;
+    const d = divisionOf(c);
+    const next = DIVISIONS[Math.min(currentSeason(c).divisionIdx + 1, DIVISIONS.length - 1)]!;
+    const promoteLine =
+      d.promoteTop === null
+        ? 'Top division — nothing higher to earn'
+        : `Clean top-${d.promoteTop} cup finish (realistic profile, no assist) promotes to ${next.name}`;
+    const all = c.seasons.flatMap((s) => s.weekends);
+    return {
+      divisionName: d.name,
+      seasonNum: currentSeason(c).seasonNum,
+      weekend: weekendIdxOf(c) + 1,
+      weekends: WEEKENDS_PER_SEASON,
+      promoteLine,
+      seasonPts: seasonPoints(c),
+      careerPts: careerPoints(c),
+      bestFinish: bestRankedFinish(c),
+      history: all.slice(-6).map(weekendText).reverse(),
+      message: c.note,
+      saved: this.careerSaved,
+    };
   }
 
   /** Pure board snapshot for the HUD, recomputed from state on each notify. */
@@ -1013,6 +1171,19 @@ export class GameEngine {
         return `Cup round ${t.stageIdx} done — R starts round ${t.stageIdx + 1}`;
       return 'R starts a new tournament';
     }
+    if (this.mode === 'career' && t) {
+      const c = this.career;
+      if (t.phase !== 'playing') {
+        return weekendIdxOf(c) === 0
+          ? `R starts Season ${currentSeason(c).seasonNum}`
+          : `R starts weekend ${weekendIdxOf(c) + 1}/${WEEKENDS_PER_SEASON}`;
+      }
+      if (this.score === null) return 'Press R to jump again';
+      if (t.stageIdx === 0) return 'Cut is in — R starts cup round 1';
+      if (t.stageIdx < FOUR_HILLS.stageHills.length - 1)
+        return `Cup round ${t.stageIdx} done — R starts round ${t.stageIdx + 1}`;
+      return 'R moves the season on';
+    }
     const c = this.comp;
     if (!c || this.score === null) return 'Press R to jump again';
     if (c.rounds > 1 && c.roundIdx === c.rounds - 1) return 'R starts a new competition';
@@ -1088,6 +1259,8 @@ export class GameEngine {
     }
     this.comp = null;
     this.tour = null; // M36: the field IS the tournament — a new field, a new event
+    this.careerEvent = null; // M37: same convention — abandon the undecided weekend
+    this.careerEventClean = true;
     this.restart();
   }
 
@@ -1108,6 +1281,7 @@ export class GameEngine {
 
   setAssist(level: AssistLevel): void {
     this.assist = level;
+    this.careerEventClean = false; // M37: a mid-weekend assist swap tags the weekend
     try {
       localStorage.setItem('esj-assist', level);
     } catch {
@@ -1615,6 +1789,9 @@ export class GameEngine {
         points: this.score.totalPoints,
         outcome: e.outcome,
       });
+      // M37: a career weekend books the INSTANT it decides — no dodging a
+      // true finish by switching modes or settings after the fact.
+      this.bookCareerWeekend();
     }
   }
 
@@ -1781,6 +1958,7 @@ export class GameEngine {
         : [],
       rank: this.comp && this.score !== null ? compPlayerRank(meetEntries(this.comp)) : null,
       tour: this.tourView(),
+      career: this.careerView(),
       retryHint: this.retryHint(),
       training:
         this.mode === 'training'

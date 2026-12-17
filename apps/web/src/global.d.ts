@@ -1,5 +1,6 @@
 import type { E2eProbe } from './game/engine.ts';
 import type { MpSnapshot } from './game/net.ts';
+import type { CareerState } from './game/career.ts';
 import type { ProfileId } from '@esj/sim';
 import type { TelemetryStream } from '@esj/headless';
 
@@ -26,6 +27,13 @@ export interface EsjDebug {
     revealed: boolean[][];
     bibs: number[][];
   } | null;
+  /** M37: the raw stored career profile — panel numbers must recompute from
+   *  exactly this (weekends booked by real event results, tagged honestly). */
+  careerState(): CareerState | null;
+  /** Did the last career save actually reach localStorage? */
+  careerSaved(): boolean;
+  /** Wipe the profile and start a fresh career (private + disposable). */
+  resetCareer(): void;
   telemetryStream(): TelemetryStream;
   queueTakeoffAt(targetTrackS: number): void;
   /** M17: switch flight steering ('keyboard' | 'follow' | 'drag'). */

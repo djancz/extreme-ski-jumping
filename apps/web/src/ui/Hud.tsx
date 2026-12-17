@@ -285,6 +285,51 @@ function TourBoard({ tour }: { tour: NonNullable<HudSnapshot['tour']> }) {
   );
 }
 
+/** M37: the career arc — season, division, booked weekends, promotion line. */
+function CareerPanel({
+  career,
+  engine,
+}: {
+  career: NonNullable<HudSnapshot['career']>;
+  engine: GameEngine;
+}) {
+  return (
+    <div className="career" data-testid="hud-career">
+      <h3>{`Career — Season ${career.seasonNum} · ${career.divisionName}`}</h3>
+      <p className="cr-week" data-testid="hud-career-weekend">
+        {`Weekend ${career.weekend} of ${career.weekends} — ${career.divisionName} field (locked)`}
+      </p>
+      <p className="cr-promote">{career.promoteLine}</p>
+      {career.bestFinish !== null && (
+        <p className="cr-best">{`Best clean finish this season: P${career.bestFinish}`}</p>
+      )}
+      {career.message && (
+        <p className="cr-msg" data-testid="hud-career-msg">
+          {career.message}
+        </p>
+      )}
+      {career.history.length > 0 && (
+        <div className="cr-hist" data-testid="hud-career-history">
+          {career.history.map((h, i) => (
+            <p className="cr-hist-line" key={`${h}-${i}`}>
+              {h}
+            </p>
+          ))}
+        </div>
+      )}
+      <p className="cr-foot">{`Season pts ${career.seasonPts} · career pts ${career.careerPts}`}</p>
+      <p className="cr-foot">
+        {career.saved
+          ? 'Saved in this browser only'
+          : 'NOT SAVED — storage unavailable, this season lives only in this tab'}
+      </p>
+      <button type="button" data-testid="hud-career-reset" onClick={() => engine.resetCareer()}>
+        Start a new career
+      </button>
+    </div>
+  );
+}
+
 function Hud({ engine }: { engine: GameEngine }) {
   const s = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const fresh = (tS: number): boolean => s.timeS - tS < 4;
@@ -362,8 +407,12 @@ function Hud({ engine }: { engine: GameEngine }) {
           Hill
           <select
             data-testid="hud-hill-select"
-            disabled={mpRoundLive || s.mode === 'tournament'}
-            title={s.mode === 'tournament' ? 'The tournament flies its own hill list' : undefined}
+            disabled={mpRoundLive || s.mode === 'tournament' || s.mode === 'career'}
+            title={
+              s.mode === 'tournament' || s.mode === 'career'
+                ? 'The tournament flies its own hill list'
+                : undefined
+            }
             value={s.hillId}
             onChange={(e) => engine.setHill(e.target.value)}
           >
@@ -432,11 +481,12 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="meet">5-Bot Meet</option>
             <option value="comp">2-Round Competition</option>
             <option value="tournament">Four Hills Tournament</option>
+            <option value="career">Career Season</option>
             <option value="extreme">Extreme Challenge</option>
             <option value="sandbox">Sandbox</option>
           </select>
         </label>
-        {(s.meeting || s.tour) && (
+        {(s.meeting || (s.tour && !s.career)) && (
           <label>
             Field
             <select
@@ -933,6 +983,8 @@ function Hud({ engine }: { engine: GameEngine }) {
             ))}
           </div>
         )}
+
+        {s.career && <CareerPanel career={s.career} engine={engine} />}
 
         {s.tour && <TourBoard tour={s.tour} />}
 
