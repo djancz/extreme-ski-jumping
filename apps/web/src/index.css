@@ -577,6 +577,87 @@ body {
 .meet.me-2r p {
   grid-template-columns: 18px 1fr auto 116px;
 }
+
+/* M36 tournament board — same family as .meet, tall field scrolls. */
+.tour {
+  width: 264px;
+  max-height: 46vh;
+  overflow-y: auto;
+  background: var(--esj-panel);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.tour h3 {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.8;
+  margin-bottom: 2px;
+}
+.tour p {
+  display: grid;
+  grid-template-columns: 18px 1fr auto 52px;
+  gap: 6px;
+  font-size: 13px;
+  padding: 1px 0;
+}
+.tour.to-wide p {
+  grid-template-columns: 18px 1fr auto 52px 52px;
+}
+.tour .to-hill,
+.tour .to-turn,
+.tour .to-msg,
+.tour .to-foot,
+.tour .to-cut {
+  display: block;
+}
+.tour .to-hill {
+  opacity: 0.7;
+  font-size: 12px;
+}
+.tour .to-turn {
+  color: var(--esj-warn);
+  font-weight: 700;
+  font-size: 13px;
+}
+.tour .to-msg {
+  color: var(--esj-warn);
+  font-weight: 600;
+  font-size: 13px;
+}
+.tour .to-ai {
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  opacity: 0.65;
+  border: 1px solid currentColor;
+}
+.tour .to-wait {
+  opacity: 0.5;
+}
+.tour .to-cut {
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  border-top: 1px solid rgba(255, 255, 255, 0.25);
+  padding-top: 3px;
+  margin-top: 3px;
+}
+.tour .to-total {
+  text-align: right;
+  opacity: 0.85;
+}
+.tour .to-foot {
+  opacity: 0.5;
+  font-size: 11px;
+  margin-top: 4px;
+}
 .rank {
   margin-top: 6px;
   font-size: 22px;

@@ -13,6 +13,19 @@ export interface EsjDebug {
   restart(): void;
   setProfile(id: ProfileId): void;
   setHill(id: string): void;
+  /** M36: raw tournament cell matrix — standings must recompute from this
+   *  (null outside tournament mode / before the event exists). */
+  tourState(): {
+    seed: number;
+    phase: string;
+    stageIdx: number;
+    cutTo: number;
+    athletes: { name: string; isPlayer: boolean }[];
+    qualifiedNames: string[] | null;
+    cells: ({ distanceM: number; points: number; outcome: string } | null)[][];
+    revealed: boolean[][];
+    bibs: number[][];
+  } | null;
   telemetryStream(): TelemetryStream;
   queueTakeoffAt(targetTrackS: number): void;
   /** M17: switch flight steering ('keyboard' | 'follow' | 'drag'). */
@@ -23,7 +36,7 @@ export interface EsjDebug {
   setAssist(level: string): void;
   /** M26: 'auto' or a weather id; restages light/sky/fog/snow instantly. */
   setWeather(v: string): void;
-  /** M27: switch game mode ('quick'|'meet'|'comp'|'training'|'extreme'|'sandbox'). */
+  /** M27: switch game mode ('quick'|'meet'|'comp'|'tournament'|'training'|'extreme'|'sandbox'). */
   setMode(v: string): void;
   /** M27: patch sandbox knobs (clamped, persisted; applies on the next run). */
   setSandbox(patch: {

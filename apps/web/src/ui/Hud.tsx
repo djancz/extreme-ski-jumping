@@ -1,7 +1,7 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import type { AssistLevel, ProfileId } from '@esj/sim';
 import { DRILLS, type DrillId } from '../game/drills.ts';
-import type { GameEngine, HudCue, HudSnapshot } from '../game/engine.ts';
+import type { GameEngine, HudCue, HudSnapshot, TourRowView } from '../game/engine.ts';
 import { isGameMode } from '../game/engine.ts';
 import type { SandboxKey } from '../game/sandbox.ts';
 import { SANDBOX_LIMITS, SANDBOX_PRESETS } from '../game/sandbox.ts';
@@ -220,6 +220,71 @@ function rowPts(r: { pts: (number | null)[]; total: number }, multi: boolean): s
   return `${ptsText(r.pts)} = ${r.total.toFixed(1)}`;
 }
 
+/** M36: index where the qualification cut separator goes on the tour board. */
+function tourCutIdx(tour: NonNullable<HudSnapshot['tour']>): number {
+  if (tour.cutTo === null) return tour.rows.length;
+  const cut = tour.cutTo;
+  const i = tour.rows.findIndex((r) => !r.revealed || (r.rank ?? 0) > cut);
+  return i === -1 ? tour.rows.length : i;
+}
+
+function TourRowLine({ r, showTotal }: { r: TourRowView; showTotal: boolean }) {
+  return (
+    <p className={`${r.isPlayer ? 'me-you' : ''}${r.revealed ? '' : ' to-wait'}`}>
+      <span className="me-pos">{r.rank !== null ? r.rank : r.bib}</span>
+      <span className="me-name" title={r.isPlayer ? r.name : `${r.name} ${r.country} — AI`}>
+        {r.name}
+        {r.country ? ` ${r.country}` : ''}
+        {!r.isPlayer && (
+          <span
+            className="to-ai"
+            title="Simulated AI athlete — deterministic keyboard-human skill model"
+          >
+            AI
+          </span>
+        )}
+      </span>
+      <span className="me-dist">
+        {r.revealed && r.dist !== null ? `${r.dist.toFixed(1)} m` : '·'}
+      </span>
+      <span className="me-pts">{r.revealed && r.pts !== null ? r.pts.toFixed(1) : '·'}</span>
+      {showTotal && <span className="to-total">{r.total.toFixed(1)}</span>}
+    </p>
+  );
+}
+
+function TourBoard({ tour }: { tour: NonNullable<HudSnapshot['tour']> }) {
+  const wide = tour.showOverall || tour.stageLabel.startsWith('Cup');
+  const me = tour.rows.find((r) => r.isPlayer) ?? null;
+  const cut = tourCutIdx(tour);
+  const line = (list: TourRowView[]) =>
+    list.map((r) => <TourRowLine key={r.name} r={r} showTotal={wide} />);
+  return (
+    <div className={`tour ${wide ? 'to-wide' : ''}`} data-testid="hud-tour">
+      <h3>
+        {tour.phase === 'final' ? `${tour.format} — FINAL` : `${tour.format} — ${tour.stageLabel}`}
+      </h3>
+      <p className="to-hill">{`${tour.hillName} · ${tour.fieldCount} starters`}</p>
+      {tour.phase === 'playing' && (
+        <p className="to-turn" data-testid="hud-tour-turn">
+          {me && me.pts !== null
+            ? `Your jump is in — P${me.rank ?? '?'} of ${tour.fieldCount}`
+            : `You're up — bib ${tour.bib} of ${tour.fieldCount}`}
+        </p>
+      )}
+      {tour.message && (
+        <p className="to-msg" data-testid="hud-tour-msg">
+          {tour.message}
+        </p>
+      )}
+      {line(tour.rows.slice(0, cut))}
+      {tour.cutTo !== null && <p className="to-cut">— top {tour.cutTo} advance —</p>}
+      {line(tour.rows.slice(cut))}
+      <p className="to-foot">AI field — simulated athletes, deterministic per event</p>
+    </div>
+  );
+}
+
 function Hud({ engine }: { engine: GameEngine }) {
   const s = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const fresh = (tS: number): boolean => s.timeS - tS < 4;
@@ -297,7 +362,8 @@ function Hud({ engine }: { engine: GameEngine }) {
           Hill
           <select
             data-testid="hud-hill-select"
-            disabled={mpRoundLive}
+            disabled={mpRoundLive || s.mode === 'tournament'}
+            title={s.mode === 'tournament' ? 'The tournament flies its own hill list' : undefined}
             value={s.hillId}
             onChange={(e) => engine.setHill(e.target.value)}
           >
@@ -365,11 +431,12 @@ function Hud({ engine }: { engine: GameEngine }) {
             <option value="training">Training</option>
             <option value="meet">5-Bot Meet</option>
             <option value="comp">2-Round Competition</option>
+            <option value="tournament">Four Hills Tournament</option>
             <option value="extreme">Extreme Challenge</option>
             <option value="sandbox">Sandbox</option>
           </select>
         </label>
-        {s.meeting && (
+        {(s.meeting || s.tour) && (
           <label>
             Field
             <select
@@ -866,6 +933,8 @@ function Hud({ engine }: { engine: GameEngine }) {
             ))}
           </div>
         )}
+
+        {s.tour && <TourBoard tour={s.tour} />}
 
         {s.phase === 'stopped' && s.attribution && (
           <div className="attrib" data-testid="hud-attrib">

@@ -54,6 +54,22 @@ import {
   newMeetState,
   type MeetState,
 } from './meet.ts';
+import {
+  FOUR_HILLS,
+  advanceStage,
+  fieldCount,
+  humanIdx,
+  overallBoard,
+  playerBib,
+  recordHumanJump,
+  stageBoard,
+  stageHillId,
+  stageLabel,
+  stageRank,
+  startTournament,
+  waitingCount,
+  type TourState,
+} from './tournament.ts';
 import { DEFAULT_DIFFICULTY, isDifficultyTier, type DifficultyTier } from './difficulty.ts';
 import { InputController } from './input.ts';
 import { drillById, evaluateDrill, kBandM, type DrillId, type DrillVerdict } from './drills.ts';
@@ -92,17 +108,52 @@ export type HudCue =
   'roll-in' | 'crouch' | 'release' | 'flight' | 'telemark' | 'outrun' | 'crash' | 'finished';
 
 /** All game modes. Extreme/Sandbox jumps are quarantined (records.ts). */
-export type GameMode = 'quick' | 'meet' | 'comp' | 'training' | 'extreme' | 'sandbox';
+export type GameMode =
+  'quick' | 'meet' | 'comp' | 'tournament' | 'training' | 'extreme' | 'sandbox';
 export const GAME_MODES: readonly GameMode[] = [
   'quick',
   'meet',
   'comp',
+  'tournament',
   'training',
   'extreme',
   'sandbox',
 ];
 export function isGameMode(v: string): v is GameMode {
   return (GAME_MODES as readonly string[]).includes(v);
+}
+
+/** One tournament board row, shaped for the HUD (M36). */
+export interface TourRowView {
+  /** null while rivals behind your bib still owe their jump. */
+  rank: number | null;
+  bib: number;
+  name: string;
+  country: string;
+  isPlayer: boolean;
+  dist: number | null;
+  pts: number | null;
+  /** Cup-round point sum so far (qualification excluded). */
+  total: number;
+  revealed: boolean;
+}
+
+/** Live tournament framing for the HUD: stage story, board, cut state. */
+export interface TourView {
+  format: string;
+  stageLabel: string;
+  hillId: string;
+  hillName: string;
+  phase: 'playing' | 'eliminated' | 'final';
+  bib: number;
+  fieldCount: number;
+  waiting: number;
+  /** Rank cut shown on the qualification board; null later in the event. */
+  cutTo: number | null;
+  rows: TourRowView[];
+  message: string | null;
+  /** True on the FINAL aggregate board (rows are cup totals). */
+  showOverall: boolean;
 }
 
 /** Last scored entry as the UI/E2E needs it (M27 mode/quarantine visibility). */
@@ -173,6 +224,8 @@ export interface HudSnapshot {
   }[];
   /** Player rank among the field once scored (1-based); null while jumping. */
   rank: number | null;
+  /** M36 tournament board (Four Hills event); null outside tournament mode. */
+  tour: TourView | null;
   /** What pressing R does right now, in the athlete's words. */
   retryHint: string;
   /** Training mode: active drill and last verdict (null outside training). */
@@ -373,6 +426,8 @@ export class GameEngine {
   private drillVerdict: DrillVerdict | null = null;
   private drillStreak = 0;
   private comp: MeetState | null = null;
+  /** M36: live Four Hills tournament state (null outside tournament mode). */
+  private tour: TourState | null = null;
   private flightWindSum = 0;
   private flightWindTicks = 0;
   private takeoffExitV = 25;
@@ -557,6 +612,7 @@ export class GameEngine {
         restart: () => this.restart(),
         setProfile: (id: ProfileId) => this.setProfile(id),
         setHill: (id: string) => this.setHill(id),
+        tourState: () => this.tourMatrix(),
         telemetryStream: () => this.telemetryStream(),
         // E2E determinism aid: queue the takeoff press when the live sim state
         // predicts crossing `targetTrackS`, through the production command
@@ -682,6 +738,9 @@ export class GameEngine {
     this.endLiveFollow(); // and from a remote stream: our own view owns the scene
     const roundDone = this.score !== null;
     this.jumpIndex++;
+    // M36: stage advance (with its hill swap) must run BEFORE the sim is
+    // built, so the new attempt starts on the next tournament hill.
+    this.updateTour(roundDone);
     this.sim = this.createSim();
     this.newRecorder();
     this.joinInrun();
@@ -808,6 +867,107 @@ export class GameEngine {
   }
 
   /**
+   * M36 tournament round machine. Your turn is a bib slot in the field: the
+   * rivals ahead of you have already jumped when your turn starts, the ones
+   * behind are revealed when your jump lands. R after a scored stage moves
+   * the event on (and swaps the hill before the next sim is built); after
+   * elimination or the FINAL it starts a fresh event. Mid-attempt R keeps
+   * the solo convention: it retries the current stage.
+   */
+  private updateTour(roundDone: boolean): void {
+    if (this.mode !== 'tournament') {
+      this.tour = null;
+      return;
+    }
+    const t = this.tour;
+    if (!t) {
+      this.tour = this.newTour();
+      return;
+    }
+    if (t.phase !== 'playing') {
+      if (roundDone) this.tour = this.newTour(); // R on the decided board
+      return; // before that R, the FINAL/elimination board stands
+    }
+    if (!roundDone || !t.cells[t.stageIdx]?.[humanIdx(t)]) return; // retry same stage
+    advanceStage(t);
+    this.flyHill(stageHillId(t));
+  }
+
+  /** Fresh event on a new seed — every tournament draws its own field order. */
+  private newTour(): TourState {
+    const t = startTournament(90000 + this.jumpIndex * 7919, this.difficulty, this.profileId);
+    this.flyHill(stageHillId(t));
+    return t;
+  }
+
+  /** Swap the flown hill in place (called inside restart paths — no restart). */
+  private flyHill(id: string): void {
+    if (this.hillId === id) return;
+    this.hillId = id;
+    this.scene.setHill(this.built());
+    this.scene.applyWeather(WEATHERS[this.weatherId()]);
+    this.refreshChallenge();
+  }
+
+  /** Pure board snapshot for the HUD, recomputed from state on each notify. */
+  private tourView(): TourView | null {
+    const t = this.tour;
+    if (!t) return null;
+    const final = t.phase === 'final';
+    const rows = final ? overallBoard(t) : stageBoard(t);
+    const viewRows: TourRowView[] = rows.map((r, i) => ({
+      rank: r.revealed ? (final ? i + 1 : stageRank(t, t.stageIdx, r.idx)) : null,
+      bib: r.bib,
+      name: r.name,
+      country: r.country,
+      isPlayer: r.isPlayer,
+      dist: r.cell?.distanceM ?? null,
+      pts: r.cell?.points ?? null,
+      total: r.total,
+      revealed: r.revealed,
+    }));
+    const myRank = stageRank(t, t.stageIdx, humanIdx(t));
+    let message: string | null = null;
+    if (t.phase === 'eliminated') {
+      message = `Did not qualify — P${myRank ?? '?'} of ${fieldCount(t)}; top ${FOUR_HILLS.cutTo} advance.`;
+    } else if (final && rows[0]) {
+      const top = rows[0];
+      message = `${top.isPlayer ? 'You win the' : `${top.name} wins the`} ${FOUR_HILLS.name}`;
+    }
+    return {
+      format: FOUR_HILLS.name,
+      stageLabel: stageLabel(t),
+      hillId: stageHillId(t),
+      hillName: this.hillDef().name,
+      phase: t.phase,
+      bib: playerBib(t),
+      fieldCount: fieldCount(t),
+      waiting: waitingCount(t),
+      cutTo: t.stageIdx === 0 ? FOUR_HILLS.cutTo : null,
+      rows: viewRows,
+      message,
+      showOverall: final,
+    };
+  }
+
+  /** JSON-safe raw cell matrix for E2E honesty checks (see global.d.ts). */
+  private tourMatrix() {
+    const t = this.tour;
+    if (!t) return null;
+    return {
+      seed: t.seed,
+      phase: t.phase,
+      stageIdx: t.stageIdx,
+      cutTo: FOUR_HILLS.cutTo,
+      athletes: t.athletes.map((a) => ({ name: a.name, isPlayer: a.isPlayer })),
+      qualifiedNames: t.qualified?.map((i) => t.athletes[i]!.name) ?? null,
+      cells: t.cells.map((stage) => stage.map((c) => (c ? { ...c } : null))),
+      revealed: t.revealed.map((stage) => [...stage]),
+      bibs: t.bibs.map((stage) => [...stage]),
+    };
+  }
+
+  /**
    * Meet/competition round machine. Rivals jump before the player (their
    * results freeze); pressing R after a finished round advances the round —
    * pressing R mid-round retries it against the same rivals. A decided final
@@ -844,6 +1004,15 @@ export class GameEngine {
   /** What pressing R does right now. */
   private retryHint(): string {
     if (this.mode === 'training') return 'R — next attempt';
+    const t = this.tour;
+    if (this.mode === 'tournament' && t) {
+      if (t.phase !== 'playing') return 'R starts a new tournament';
+      if (this.score === null) return 'Press R to jump again';
+      if (t.stageIdx === 0) return 'Cut is in — R starts cup round 1';
+      if (t.stageIdx < FOUR_HILLS.stageHills.length - 1)
+        return `Cup round ${t.stageIdx} done — R starts round ${t.stageIdx + 1}`;
+      return 'R starts a new tournament';
+    }
     const c = this.comp;
     if (!c || this.score === null) return 'Press R to jump again';
     if (c.rounds > 1 && c.roundIdx === c.rounds - 1) return 'R starts a new competition';
@@ -918,6 +1087,7 @@ export class GameEngine {
       /* not critical */
     }
     this.comp = null;
+    this.tour = null; // M36: the field IS the tournament — a new field, a new event
     this.restart();
   }
 
@@ -1437,6 +1607,15 @@ export class GameEngine {
       this.comp.playerPts[r] = this.score.totalPoints;
       this.comp.playerDist[r] = e.distanceM;
     }
+    // M36: your landing lands the tournament cell (guarded one-per-stage
+    // inside the engine), resolves the cut / final, reveals the back field.
+    if (this.tour) {
+      recordHumanJump(this.tour, {
+        distanceM: e.distanceM,
+        points: this.score.totalPoints,
+        outcome: e.outcome,
+      });
+    }
   }
 
   /**
@@ -1601,6 +1780,7 @@ export class GameEngine {
           }))
         : [],
       rank: this.comp && this.score !== null ? compPlayerRank(meetEntries(this.comp)) : null,
+      tour: this.tourView(),
       retryHint: this.retryHint(),
       training:
         this.mode === 'training'

@@ -706,7 +706,7 @@ worked, and a server restart brought the records back off the same disk. The big
 missing piece is tournaments and a persistent career — the Phase-5 scope (ADR-0015,
 M36–M38).
 
-## Phase 5 — Tournaments & career `[ ]`
+## Phase 5 — Tournaments & career `[~]` (M36 done — M37 next)
 
 Direction (ADR-0015, 2026-12-10): solo fields are deterministic sim-driven AI jumpers —
 the `@esj/headless` `KEYBOARD_HUMAN` model, skill-tiered by release σ, the same honest
@@ -724,6 +724,36 @@ labelled as AI, and unlocks honor genuine (competitive-profile) results only.
   assembled from the M34 ledger.
 
 Exit: playable multi-weekend career arc; tournament standings verified by E2E.
+
+**M36 (2026-12-17):** ✅ Tournament engine v1 — Four Hills event playable solo
+(ADR-0015). `apps/web/src/game/tournament.ts` is a pure, seeded engine: a
+41-starter qualification on Oberstdorf (40 AI + you), cut to the top 30 —
+elimination is honest and the cut line is drawn — then cup rounds on
+Oberstdorf, Garmisch, Innsbruck and Bischofshofen; aggregate standings are
+the CUP point sums, qualification only decides who lines up (the real rule).
+Every AI jump is a real @esj/sim run scored by @esj/scoring (~1 ms each),
+fully deterministic per event seed. The field is the measured keyboard-human
+σ ladder widened for depth (timing σ 0.7→6.5 m — approximated AI skill,
+labelled AI in the UI everywhere; roster: the five fictional M9 bots at
+ladder slots plus 36 fictional fillers, a recurring circuit M38 rivalries
+can inherit). Seeded bib draws interleave your turn in the field: rivals
+ahead of you stand on the board at stage start, the field behind is revealed
+only by your landing — no pre-read answer sheets. One attempt per stage once
+scored (R moves the event on and swaps the hill before the next sim is
+built); a mid-attempt R keeps the solo retry convention. Format
+compressions — one qualification, fixed 41 field, seed-only bibs (real FIS
+qualifies per hill with rolling start lists) — are stated in the module
+header, not hidden. E2E learning: the M5 keyboard pilot diverges on HS137 at
+software-render fps (α → 55°, FALL — and the first failed run was the engine
+eliminating it truthfully, score arithmetic verified); the tournament E2E
+pilot therefore flies the game's own M17 follow device with the elite α ramp
+measured headless (band−1 early → band+7 late), and a missed cut is retried
+as a player would, never faked. Verified: 11 unit tests (determinism, bib
+reveal, both cut directions, one-attempt, cup-only totals, full-event sums)
+plus two @heavy browser E2Es — elimination honesty (passive hop vs a legend
+field → "Did not qualify" → R starts a fresh event on a new seed) and the
+full five-jump arc (cup hill list pinned, displayed FINAL totals recomputed
+from the raw `__esj.tourState()` cells); 252 unit tests green.
 
 ## Phase 6 — Advanced & polish `[ ]`
 
