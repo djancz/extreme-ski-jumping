@@ -63,6 +63,9 @@ export class GameScene {
   private readonly sun = new THREE.DirectionalLight(0xfff2df, 2.6);
   private readonly mount: HTMLElement;
   private readonly jumper = new JumperRig();
+  /** M40: translucent phantom rig driven by a recorded flight (visual only). */
+  private readonly ghostRig = new JumperRig(true);
+  private ghostView: SimState | null = null;
   private hillGroup: THREE.Group | null = null;
   private windsock: Windsock | null = null;
   private targetMarker: THREE.LineSegments | null = null;
@@ -80,6 +83,7 @@ export class GameScene {
   private envPlan: EnvironmentPlan | null = null;
   private skyDome: THREE.Mesh | null = null;
   private replayTrail: THREE.Line | null = null;
+  private ghostTrail: THREE.Line | null = null;
   // Weather & time-of-day (M26, cosmetic-only): light staging + seeded snow.
   private weather: WeatherSpec = WEATHERS.clear;
   private readonly hemi = new THREE.HemisphereLight(0xcfe6ff, 0x9fb4c8, 1.1);
@@ -149,6 +153,8 @@ export class GameScene {
     this.scene.add(this.sun, this.sun.target);
 
     this.scene.add(this.jumper.group, this.overlay.group);
+    this.ghostRig.group.visible = false; // parked until a ghost arms (M40)
+    this.scene.add(this.ghostRig.group);
     window.addEventListener('resize', this.onResize);
   }
 
@@ -249,6 +255,9 @@ export class GameScene {
 
     this.jumper.reset();
     this.overlay.clearTrail();
+    // A hill swap invalidates any ghost (recorded coordinates are hill data) —
+    // the engine drops ghosts on hill change; here we just clear the stage.
+    this.clearGhost();
 
     // Fit the sun's ortho shadow volume and fog around the hill.
     const b = built.bounds;
@@ -282,6 +291,7 @@ export class GameScene {
     this.overlay.clearTrail();
     this.clearCorridorRibbon();
     this.clearReplayTrail();
+    this.clearGhost();
     this.windsock?.reset();
   }
 
@@ -291,31 +301,62 @@ export class GameScene {
    * Passing null (or < 2 points) hides it; the geometry persists and refills.
    */
   setReplayTrail(points: readonly { x: number; y: number }[] | null): void {
+    this.paintTrail('replay', points);
+  }
+
+  clearReplayTrail(): void {
+    if (this.replayTrail) this.replayTrail.visible = false;
+  }
+
+  /** M40: drive the phantom rig from a recorded flight view (null = off).
+   *  Presentation only — the live simulation cannot see any of this. */
+  setGhostView(view: SimState | null): void {
+    this.ghostView = view;
+    if (!view) this.ghostRig.group.visible = false;
+  }
+
+  /** Ghost flight path, drawn opposite the replay trail so both read apart. */
+  setGhostTrail(points: readonly { x: number; y: number }[] | null): void {
+    this.paintTrail('ghost', points);
+  }
+
+  private clearGhost(): void {
+    this.ghostView = null;
+    this.ghostRig.group.visible = false;
+    this.ghostRig.reset();
+    if (this.ghostTrail) this.ghostTrail.visible = false;
+  }
+
+  private paintTrail(
+    which: 'replay' | 'ghost',
+    points: readonly { x: number; y: number }[] | null,
+  ): void {
+    const color = which === 'replay' ? 0xb07cff : 0x5fd4ff;
+    const z = which === 'replay' ? -0.35 : 0.35;
+    let trail = which === 'replay' ? this.replayTrail : this.ghostTrail;
     if (!points || points.length < 2) {
-      this.clearReplayTrail();
+      if (trail) trail.visible = false;
       return;
     }
-    if (!this.replayTrail) {
+    if (!trail) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute(
         'position',
         new THREE.BufferAttribute(new Float32Array(REPLAY_TRAIL_MAX * 3), 3),
       );
       geo.setDrawRange(0, 0);
-      this.replayTrail = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xb07cff }));
-      this.replayTrail.name = 'replay-trail';
-      this.scene.add(this.replayTrail);
+      trail = new THREE.Line(geo, new THREE.LineBasicMaterial({ color }));
+      trail.name = `${which}-trail`;
+      this.scene.add(trail);
+      if (which === 'replay') this.replayTrail = trail;
+      else this.ghostTrail = trail;
     }
-    const attr = this.replayTrail.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const attr = trail.geometry.getAttribute('position') as THREE.BufferAttribute;
     const n = Math.min(points.length, REPLAY_TRAIL_MAX);
-    for (let i = 0; i < n; i++) attr.setXYZ(i, points[i]!.x, points[i]!.y + 0.9, -0.35);
+    for (let i = 0; i < n; i++) attr.setXYZ(i, points[i]!.x, points[i]!.y + 0.9, z);
     attr.needsUpdate = true;
-    this.replayTrail.geometry.setDrawRange(0, n);
-    this.replayTrail.visible = true;
-  }
-
-  clearReplayTrail(): void {
-    if (this.replayTrail) this.replayTrail.visible = false;
+    trail.geometry.setDrawRange(0, n);
+    trail.visible = true;
   }
 
   /**
@@ -660,6 +701,13 @@ export class GameScene {
     const surf = poly.atX(clampedX);
 
     this.jumper.update(view, surf.angleRad, dt);
+    // Ghost phantom (M40): posed from the recorded view, on the same hill
+    // geometry, beside the live jumper. Camera keeps following YOU.
+    if (this.ghostView) {
+      const gx = THREE.MathUtils.clamp(this.ghostView.x, poly.xs[0]!, xMax);
+      this.ghostRig.group.visible = true;
+      this.ghostRig.update(this.ghostView, poly.atX(gx).angleRad, dt);
+    }
     this.updateGatePulse(view, dt);
     const rig = cameraRig(cameraMode, view, this.built);
     this.jumper.setFirstPerson(rig.firstPerson);

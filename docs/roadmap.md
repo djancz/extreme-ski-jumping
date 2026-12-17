@@ -895,6 +895,30 @@ Remaining from the catalog's "editor" word: the calibration pass is a library
 
 - CLI, not yet an interactive editor UI — scoped later in this phase.
 
+**M40 (2026-12-17):** ✅ Replay sharing + ghost opponents (ADR-0016). A ghost is pure
+presentation: `apps/web/src/game/ghost.ts` replays a recorded `esj-replay-v1` flight
+through the same `stateAtTick` interpolation the theater already trusts — it cannot touch
+the simulation — while the scene grew a translucent cyan `JumperRig` and its own
+flight-path line beside the live jumper (camera keeps following YOU). Sync is structural,
+not cosmetic: the ghost arms at the live takeoff tick and plays from ITS takeoff
+one-for-one on the shared 240 Hz clock — the only comparison that means something — and
+holds its final pose at the recording's tail instead of extrapolating physics nobody
+simulates. Landing shows a signed delta against the ghost's recorded distance. Gates are
+structural: ghosts fly in Quick/Training/Extreme/Sandbox only; ranking modes and live mp
+rooms refuse them, and switching into those modes drops any armed ghost; same-hill +
+same-tick-rate are hard preconditions (recorded coordinates ARE hill geometry) with honest
+refusal messages; scoring, records and PB eligibility never see a ghost — the HUD label
+reads "ghost … — visual pacing only, physics untouched". Sharing stays file-based (server
+replay hosting would need infrastructure): window-wide drag & drop stages a .esjreplay on
+the theater, which gained "fly against" — drop →watch → race in two clicks; generated
+(M39) hills' replays ride along and inherit the sandbox gate. Verified: 6 unit tests (info
+extraction, honest refusals, 1:1 tick mapping incl. fractional interpolation identical to
+`stateAtTick`, pre-takeoff invisibility, tail clamp, re-arming); two browser E2Es — race
+your last jump in Chromium (phantom captured mid-flight beside the live jumper, honesty
+label in the DOM, signed delta after landing, tournament mode structurally drops the
+ghost) and the drop → theater →fly-against pipeline through the production decode path —
+plus replay/modes spec regression.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

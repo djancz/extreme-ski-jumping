@@ -7,6 +7,7 @@ import {
   type HillDefinition,
 } from '@esj/hills';
 import { clampSeedInput, nextSeedRoll, parseProcSeed, resolveProcHill } from './prochills.ts';
+import { ghostInfo, ghostRejectReason, GhostRunner } from './ghost.ts';
 import {
   createSimulation,
   PROFILES,
@@ -158,6 +159,10 @@ export const GAME_MODES: readonly GameMode[] = [
 export function isGameMode(v: string): v is GameMode {
   return (GAME_MODES as readonly string[]).includes(v);
 }
+/** M40 (ADR-0016): ghost pacing is a training/challenge aid — the ranking
+ *  modes (meet/comp/tournament/career) and live multiplayer structurally
+ *  never see a ghost, exactly like the record-quarantine doctrine. */
+export const GHOST_MODES: readonly GameMode[] = ['quick', 'training', 'extreme', 'sandbox'];
 
 /**
  * Load the career profile; `fresh` starts a new one instead. The wall clock
@@ -332,6 +337,14 @@ export interface HudSnapshot {
    *  of the CURRENT hill when it is generated (null on catalog hills). */
   procSeed: number;
   proceduralSeed: number | null;
+  /** M40: ghost opponent (visual pacing only; null = off). */
+  ghost: { player: string; distanceM: number | null; deltaM: number | null } | null;
+  /** Honest reason the last ghost attempt was refused (cleared on success). */
+  ghostError: string | null;
+  /** Ghosts usable right now (mode + network allow it). */
+  ghostAllowed: boolean;
+  /** What "ghost: last jump" would fly, for honest button labeling. */
+  ghostLast: { player: string; distanceM: number | null; sameHill: boolean } | null;
   /** M29 multiplayer lobby presence (`esj-mp-v1`). */
   mp: MpSnapshot;
   /** M33: live spectating — following the current jumper's pose stream
@@ -414,6 +427,8 @@ export interface E2eProbe {
   proceduralSeed: number | null;
   /** Hill actually in force — may be a generated `proc:<seed>` id (M39). */
   hillId: string;
+  /** M40: armed ghost opponent (null = off); delta only after a live landing. */
+  ghost: { player: string; distanceM: number | null; deltaM: number | null; armed: boolean } | null;
   challenge: { rivalName: string; targetM: number; passed: boolean | null } | null;
   lastEntry: LastEntryView | null;
 }
@@ -517,6 +532,11 @@ export class GameEngine {
       return 42; // private mode
     }
   })();
+  /** M40: armed ghost opponent + its honest readouts (see ghost.ts). */
+  private ghost: GhostRunner | null = null;
+  private ghostError: string | null = null;
+  /** Signed metres: my last landed jump minus the ghost's recorded one. */
+  private ghostDeltaM: number | null = null;
   private lastEntry: LastEntryView | null = null;
   private drill: DrillId = 'takeoff-k';
   private readonly audio: GameAudio;
@@ -786,6 +806,11 @@ export class GameEngine {
         // JSON the theater renders this tick — canonical key order, 1e-6
         // quantized, comparable byte-for-byte against Node's codec output.
         theaterFrameJson: () => (this.theater ? JSON.stringify(this.theater.state()) : null),
+        // M40 ghosts: arm/clear through the production paths (E2E).
+        ghostFromLast: () => this.ghostFromLast(),
+        ghostLoadJson: (json: string) => this.ghostLoadJson(json),
+        ghostFromTheater: () => this.ghostFromTheater(),
+        ghostClear: () => this.clearGhost(),
         setFlightControl: (mode: string) => {
           if (isFlightControlMode(mode)) this.setFlightControl(mode);
         },
@@ -859,6 +884,11 @@ export class GameEngine {
   restartNow(): void {
     this.closeTheater(); // a new attempt always takes the scene back from replay
     this.endLiveFollow(); // and from a remote stream: our own view owns the scene
+    // M40: the ghost re-arms at this attempt's takeoff; its old readout dies.
+    this.ghost?.reset();
+    this.ghostDeltaM = null;
+    this.scene.setGhostView(null);
+    this.scene.setGhostTrail(null);
     const roundDone = this.score !== null;
     this.jumpIndex++;
     // M36: stage advance (with its hill swap) must run BEFORE the sim is
@@ -937,6 +967,12 @@ export class GameEngine {
     // career and multiplayer stay on curated catalog hills (the mp server
     // structurally refuses unknown ids on resim, so nothing else could rank them).
     if (parseProcSeed(id) !== null && this.mode !== 'sandbox') return;
+    if (this.ghost && id !== this.hillId) {
+      // A hill swap invalidates a ghost (its coordinates ARE hill geometry):
+      // quietly off, the panel honestly shows "no ghost armed" afterwards.
+      this.ghost = null;
+      this.ghostDeltaM = null;
+    }
     this.hillId = id;
     this.scene.setHill(this.built());
     // 'auto' weather is per-hill identity — restage after the swap.
@@ -973,6 +1009,85 @@ export class GameEngine {
     }
   }
 
+  // ── M40 ghost opponents ──────────────────────────────────────────────────
+
+  /** Why ghosts are unavailable right now (null = allowed). */
+  private ghostBlockReason(): string | null {
+    if (!GHOST_MODES.includes(this.mode))
+      return 'Ghosts fly in Quick, Training, Extreme or Sandbox — competition modes stay clean.';
+    if (this.mp.getSnapshot().code)
+      return 'A live multiplayer room flies clean — leave the room to race ghosts.';
+    return null;
+  }
+
+  /** Arm a recorded flight as this run's ghost, or refuse it honestly. */
+  setGhost(file: ReplayFile): void {
+    const block =
+      this.ghostBlockReason() ??
+      (this.theater ? 'Close the theater first — or use "fly against" on its controls.' : null);
+    if (block) {
+      this.ghostError = block;
+      this.notify();
+      return;
+    }
+    const reason = ghostRejectReason(file, this.hillId, TICK_HZ);
+    if (reason) {
+      this.ghostError = reason;
+      this.notify();
+      return;
+    }
+    this.ghost = new GhostRunner(file, ghostInfo(file)!);
+    this.ghostError = null;
+    this.ghostDeltaM = null;
+    this.notify();
+  }
+
+  ghostFromLast(): void {
+    if (!this.lastReplay) {
+      this.ghostError = 'No recorded jump yet — land a jump first, then race it.';
+      this.notify();
+      return;
+    }
+    this.setGhost(this.lastReplay);
+  }
+
+  /** Theater's "fly against": stage the replay as a ghost, back to a live run. */
+  ghostFromTheater(): void {
+    const file = this.theater?.file;
+    if (!file) return;
+    const reason = this.ghostBlockReason() ?? ghostRejectReason(file, this.hillId, TICK_HZ);
+    if (reason) {
+      this.ghostError = reason;
+      this.notify();
+      return;
+    }
+    this.ghost = new GhostRunner(file, ghostInfo(file)!);
+    this.ghostError = null;
+    this.ghostDeltaM = null;
+    this.closeTheater();
+    this.restartNow();
+  }
+
+  /** Ghost from raw .esjreplay text (UI file open / drop; E2E through the
+   *  production decode path). Decode failures say so honestly. */
+  ghostLoadJson(json: string): void {
+    try {
+      this.setGhost(decodeReplay(json));
+    } catch (e) {
+      this.ghostError = e instanceof Error ? e.message : String(e);
+      this.notify();
+    }
+  }
+
+  clearGhost(): void {
+    this.ghost = null;
+    this.ghostError = null;
+    this.ghostDeltaM = null;
+    this.scene.setGhostView(null);
+    this.scene.setGhostTrail(null);
+    this.notify();
+  }
+
   setProfile(id: ProfileId): void {
     this.profileId = id;
     this.careerEventClean = false; // M37: a mid-weekend tuning swap tags the weekend
@@ -1003,6 +1118,13 @@ export class GameEngine {
       this.hillId = 'rookie-valley';
       this.scene.setHill(this.built());
       this.scene.applyWeather(WEATHERS[this.weatherId()]);
+    }
+    // M40: ranking modes never fly a ghost — it drops off with the mode.
+    if (!GHOST_MODES.includes(mode)) {
+      this.ghost = null;
+      this.ghostDeltaM = null;
+      this.scene.setGhostView(null);
+      this.scene.setGhostTrail(null);
     }
     this.refreshChallenge();
     this.restart();
@@ -1639,6 +1761,7 @@ export class GameEngine {
       return;
     }
     if (file.header.hillId !== this.hillId) this.setHill(file.header.hillId);
+    this.ghost?.reset(); // the ghost waits for a live takeoff, not a playback
     this.theater = new ReplayTheater(file);
     this.replayError = null;
     window.addEventListener('keydown', this.onTheaterKey);
@@ -1814,6 +1937,12 @@ export class GameEngine {
           timeS: e.timeS,
         };
         this.computeAttribution(e);
+        // M40: honest side-by-side readout — signed metres vs the ghost's own
+        // recorded final distance (null when there is nothing to compare).
+        this.ghostDeltaM =
+          this.ghost?.armed && this.ghost.info.distanceM !== null
+            ? e.distanceM - this.ghost.info.distanceM
+            : null;
         if (this.mode === 'training') this.computeDrillVerdict(e);
         else this.computeScore(e);
         if (this.mode === 'extreme' && this.extremeChallenge)
@@ -2049,6 +2178,10 @@ export class GameEngine {
         ...(parseProcSeed(def.id) !== null
           ? ['seed-generated hill — fiction; K-point band approximate (M39)']
           : []),
+        // M40 honesty: the ghost never touches physics — the score is yours.
+        ...(this.ghost
+          ? [`ghost ${this.ghost.info.player} — visual pacing only, physics untouched`]
+          : []),
       ],
       phase: s.phase,
       speedKmh: s.phase === 'stopped' ? 0 : s.speed * 3.6,
@@ -2115,6 +2248,21 @@ export class GameEngine {
       sandbox: this.mode === 'sandbox' ? { ...this.sandboxParams } : null,
       procSeed: this.procSeed,
       proceduralSeed: parseProcSeed(def.id),
+      ghost: this.ghost
+        ? {
+            player: this.ghost.info.player,
+            distanceM: this.ghost.info.distanceM,
+            deltaM: this.ghostDeltaM,
+          }
+        : null,
+      ghostError: this.ghostError,
+      ghostAllowed: GHOST_MODES.includes(this.mode) && !this.mp.getSnapshot().code,
+      ghostLast: (() => {
+        const gi = this.lastReplay ? ghostInfo(this.lastReplay) : null;
+        return gi
+          ? { player: gi.player, distanceM: gi.distanceM, sameHill: gi.hillId === def.id }
+          : null;
+      })(),
       mp: this.mp.getSnapshot(),
       mpLive:
         this.liveFeed && this.liveKey
@@ -2195,6 +2343,14 @@ export class GameEngine {
       sandbox: { ...this.sandboxParams },
       procSeed: this.procSeed,
       proceduralSeed: parseProcSeed(this.hillId),
+      ghost: this.ghost
+        ? {
+            player: this.ghost.info.player,
+            distanceM: this.ghost.info.distanceM,
+            deltaM: this.ghostDeltaM,
+            armed: this.ghost.armed,
+          }
+        : null,
       challenge: this.extremeChallenge
         ? {
             rivalName: this.extremeChallenge.rivalName,
@@ -2257,6 +2413,11 @@ export class GameEngine {
       this.sim.step(1);
       this.curr = this.sim.getState();
       this.rec?.tick(this.curr);
+      // M40: the ghost arms at the exact live takeoff — its takeoff tick maps
+      // onto ours, so both jumpers leave the table together.
+      if (this.ghost && !this.ghost.armed && this.curr.phase === 'flight') {
+        this.ghost.arm(this.curr.tick);
+      }
       if (this.curr.phase === 'flight') {
         this.flightWindSum += this.sim.sampleWind().alongMs;
         this.flightWindTicks++;
@@ -2304,6 +2465,17 @@ export class GameEngine {
     }
 
     const view = interpSimState(this.prev, this.curr, this.acc / SIM_DT);
+    // M40: ghost playback feeds through on the same fractional clock the live
+    // view uses — the phantom leaves the table exactly when you do.
+    if (this.ghost?.armed) {
+      const liveTickF = this.prev.tick + (this.curr.tick - this.prev.tick) * (this.acc / SIM_DT);
+      const gt = this.ghost.tickFor(liveTickF);
+      this.scene.setGhostView(this.ghost.viewFor(liveTickF));
+      this.scene.setGhostTrail(gt === null ? null : theaterTrailPoints(this.ghost.file, gt));
+    } else {
+      this.scene.setGhostView(null);
+      this.scene.setGhostTrail(null);
+    }
     // In-band ribbon pulse (M18): readable in the world, not on a gauge.
     this.scene.setRibbonActive(
       this.curr.phase === 'flight' &&

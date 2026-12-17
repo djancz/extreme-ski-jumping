@@ -113,6 +113,14 @@ export interface EsjDebug {
   theaterLoad(json: string): void;
   /** Cross-engine equivalence: the state JSON the theater renders right now. */
   theaterFrameJson(): string | null;
+  /** M40: arm the last finished jump as this session's ghost opponent. */
+  ghostFromLast(): void;
+  /** M40: arm a ghost from raw esj-replay-v1 JSON (production decode path). */
+  ghostLoadJson(json: string): void;
+  /** M40: arm the theater's staged replay as a ghost and return to a live run. */
+  ghostFromTheater(): void;
+  /** M40: dismiss the ghost opponent. */
+  ghostClear(): void;
 }
 
 declare global {

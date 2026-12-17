@@ -23,15 +23,24 @@ export class JumperRig {
   private crashRoll = 0;
   private poseT = 0; // seconds since construction — used for wobble sway
 
-  constructor() {
-    const suit = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.7 });
-    const skiMat = new THREE.MeshStandardMaterial({ color: 0xe8f1ff, roughness: 0.4 });
-    const helmet = new THREE.MeshStandardMaterial({ color: 0x1f6fff, roughness: 0.35 });
+  /** `ghost` builds the M40 phantom variant: unlit translucent cyan, no
+   *  shadows — it reads as a pacing phantom, never as a real second jumper. */
+  constructor(ghost = false) {
+    const phantom = { transparent: true, opacity: 0.4, depthWrite: false } as const;
+    const suit = ghost
+      ? new THREE.MeshBasicMaterial({ color: 0x6fe3ff, ...phantom })
+      : new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.7 });
+    const skiMat = ghost
+      ? new THREE.MeshBasicMaterial({ color: 0xd8f6ff, ...phantom })
+      : new THREE.MeshStandardMaterial({ color: 0xe8f1ff, roughness: 0.4 });
+    const helmet = ghost
+      ? new THREE.MeshBasicMaterial({ color: 0x2aa8d8, ...phantom })
+      : new THREE.MeshStandardMaterial({ color: 0x1f6fff, roughness: 0.35 });
 
     const makeSki = (holder: THREE.Group, zSide: number): void => {
       const ski = new THREE.Mesh(new THREE.BoxGeometry(SKI_LEN, 0.06, 0.12), skiMat);
       ski.position.set(0.25, 0.03, 0); // binding near the front third
-      ski.castShadow = true;
+      ski.castShadow = !ghost;
       holder.add(ski);
       const tip = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.12), skiMat);
       tip.position.set(0.25 + SKI_LEN / 2 - 0.1, 0.12, 0);
@@ -46,7 +55,7 @@ export class JumperRig {
     // Torso pivots at the hips (~0.9 m above the skis when standing).
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.3), suit);
     body.position.set(-0.12, 0.06, 0);
-    body.castShadow = true;
+    body.castShadow = !ghost;
     this.torso.add(body);
     const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.16), suit);
     thigh.position.set(0.16, -0.16, 0);
@@ -54,7 +63,7 @@ export class JumperRig {
 
     this.head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), helmet);
     this.head.position.set(0.24, 0.2, 0);
-    this.head.castShadow = true;
+    this.head.castShadow = !ghost;
     this.torso.add(this.head);
 
     const armGeo = new THREE.BoxGeometry(0.55, 0.1, 0.1);

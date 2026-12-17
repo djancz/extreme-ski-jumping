@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AssistLevel, ProfileId } from '@esj/sim';
 import { DRILLS, type DrillId } from '../game/drills.ts';
 import type { GameEngine, HudCue, HudSnapshot, TourRowView } from '../game/engine.ts';
@@ -399,6 +399,35 @@ function Hud({ engine }: { engine: GameEngine }) {
   const hills = engine.listHills(s.mode);
   const landingFresh = s.landing !== null && fresh(s.landing.timeS);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const ghostFileRef = useRef<HTMLInputElement | null>(null);
+  const [dropping, setDropping] = useState(false);
+  // M40 sharing: drop an .esjreplay anywhere and it goes on the theater
+  // stage — from there it can be watched, or flown against as a ghost.
+  useEffect(() => {
+    const over = (e: DragEvent): void => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      setDropping(true);
+    };
+    const leave = (e: DragEvent): void => {
+      if (e.relatedTarget === null) setDropping(false);
+    };
+    const drop = (e: DragEvent): void => {
+      const f = e.dataTransfer?.files[0];
+      setDropping(false);
+      if (!f) return;
+      e.preventDefault();
+      void f.text().then((t) => engine.theaterLoad(t));
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+    };
+  }, [engine]);
   const th = s.theater; // const: keeps non-null narrowing inside JSX callbacks
   const ch = s.challenge; // M27 extreme challenge
   const sb = s.sandbox; // M27 sandbox knobs
@@ -837,6 +866,73 @@ function Hud({ engine }: { engine: GameEngine }) {
               </p>
             )}
             <p className="dim">Extreme jumps stay out of the record book</p>
+          </div>
+        )}
+
+        {s.ghostAllowed && !s.theater && (
+          <div className="training" data-testid="hud-ghost">
+            <h3>Ghost opponent</h3>
+            {s.ghost ? (
+              <p data-testid="hud-ghost-active">
+                Racing {s.ghost.player}
+                {s.ghost.distanceM !== null ? ` — ${s.ghost.distanceM.toFixed(1)} m` : ''}
+              </p>
+            ) : (
+              <p className="dim">Ghost off — fly a recorded jump alongside your own</p>
+            )}
+            {s.ghost?.deltaM != null && (
+              <p
+                className={s.ghost.deltaM >= 0 ? 'drill-pass' : 'drill-fail'}
+                data-testid="hud-ghost-delta"
+              >
+                {s.ghost.deltaM >= 0 ? '+' : '−'}
+                {Math.abs(s.ghost.deltaM).toFixed(1)} m vs ghost
+              </p>
+            )}
+            <div className="sandbox-presets">
+              <button
+                type="button"
+                data-testid="hud-ghost-last"
+                onClick={() => engine.ghostFromLast()}
+              >
+                {s.ghostLast?.sameHill && s.ghostLast.distanceM !== null
+                  ? `Race last jump (${s.ghostLast.distanceM.toFixed(1)} m)`
+                  : 'Ghost: last jump'}
+              </button>
+              <button
+                type="button"
+                data-testid="hud-ghost-open"
+                onClick={() => ghostFileRef.current?.click()}
+              >
+                ⤒ .esjreplay…
+              </button>
+              {s.ghost && (
+                <button
+                  type="button"
+                  data-testid="hud-ghost-off"
+                  onClick={() => engine.clearGhost()}
+                >
+                  Ghost off
+                </button>
+              )}
+              <input
+                ref={ghostFileRef}
+                type="file"
+                accept=".esjreplay,application/json"
+                className="hidden-file"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void f.text().then((t) => engine.ghostLoadJson(t));
+                  e.target.value = '';
+                }}
+              />
+            </div>
+            {s.ghostError && (
+              <p className="theater-error" data-testid="hud-ghost-error">
+                {s.ghostError}
+              </p>
+            )}
+            <p className="dim">Visual pacing only — physics and records untouched</p>
           </div>
         )}
 
@@ -1298,6 +1394,17 @@ function Hud({ engine }: { engine: GameEngine }) {
             >
               trajectory
             </button>
+            {s.ghostAllowed && (
+              <button
+                type="button"
+                className="theater-btn"
+                data-testid="theater-fly"
+                title="Arm this replay as a ghost opponent and return to a live run"
+                onClick={() => engine.ghostFromTheater()}
+              >
+                fly against
+              </button>
+            )}
             <button type="button" className="theater-btn" onClick={() => saveReplay()}>
               ⤓ save .esjreplay
             </button>
@@ -1343,6 +1450,12 @@ function Hud({ engine }: { engine: GameEngine }) {
         <br />
         cameras 1–{CAMERA_MODES.length}: side · chase · cockpit · TV · fan POV · overview
       </div>
+
+      {dropping && (
+        <div className="drop-overlay" data-testid="hud-drop">
+          Drop a .esjreplay to watch it — then fly against it
+        </div>
+      )}
     </>
   );
 }
