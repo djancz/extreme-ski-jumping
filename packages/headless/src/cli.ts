@@ -5,11 +5,13 @@
  *   node packages/headless/src/cli.ts profiles     # tuning data + deviation labels
  *   node packages/headless/src/cli.ts check        # calibration gates
  *   node packages/headless/src/cli.ts fuzz --count 10000
+ *   node packages/headless/src/cli.ts gen --count 100   # procedural-hill sweep (M39)
  */
 import { writeFileSync } from 'node:fs';
-import { HILL_CATALOG, getHill } from '@esj/hills';
+import { generateHill, HILL_CATALOG, getHill } from '@esj/hills';
 import { createRng } from '@esj/shared';
 import { cloneProfile, PROFILES, tuningLabels, type TuningProfile } from '@esj/sim';
+import { calibrateGeneratedHill } from './generate.ts';
 import { runJump, runJumpOnHill, telemetryToCsv, type JumpResult } from './runner.ts';
 
 function arg(name: string, fallback?: string): string | undefined {
@@ -192,6 +194,100 @@ function cmdProfiles(): void {
   }
 }
 
+function cmdGen(): void {
+  // Procedural-hill playability sweep (M39): σ1.2 keyboard humans, realistic
+  // profile, fixed per-seed protocol — the same model the tuning gates use.
+  const count = Number(arg('count', '20'));
+  const base = Number(arg('seed', '11'));
+  const stride = Number(arg('stride', '7919'));
+  let jumps = 0,
+    crashed = 0,
+    noFinish = 0,
+    minExit = 99,
+    maxExit = 0;
+  const hillDev: number[] = [];
+  const jumpDev: number[] = [];
+  const devPcts: number[] = [];
+  let tunedMax = 0,
+    converged = 0,
+    totalPasses = 0,
+    tunedMinExit = 99,
+    tunedMaxExit = 0;
+  for (let i = 0; i < count; i++) {
+    const seed = base + i * stride;
+    const raw = generateHill(seed);
+    const dists: number[] = [];
+    for (let j = 0; j < 9; j++) {
+      const r = runJumpOnHill(raw, {
+        hillId: raw.id,
+        profileId: 'realistic',
+        seed: seed * 1000 + j,
+        windSeed: seed * 7 + j,
+        skill: { timingSigmaM: 1.2, alphaSigmaDeg: 1.2 },
+        humanKeyboard: {},
+      });
+      jumps++;
+      if (r.outcome === 'no-finish') noFinish++;
+      if (r.crashed) crashed++;
+      const st = r.state;
+      if (!Number.isFinite(st.x) || !Number.isFinite(st.y)) {
+        console.log(`!! NaN state on ${raw.id}`);
+        process.exitCode = 1;
+      }
+      if (r.exitSpeedMs) {
+        minExit = Math.min(minExit, r.exitSpeedMs);
+        maxExit = Math.max(maxExit, r.exitSpeedMs);
+        const dv = ((r.distanceM - raw.kM) / raw.kM) * 100;
+        jumpDev.push(Math.abs(dv));
+        dists.push(r.distanceM);
+      }
+    }
+    dists.sort((a, b) => a - b);
+    hillDev.push(Math.abs(((dists[Math.floor(dists.length / 2)] ?? NaN) - raw.kM) / raw.kM) * 100);
+    const tuned = calibrateGeneratedHill(seed);
+    tunedMax = Math.max(tunedMax, Math.abs(tuned.medianDevPct));
+    devPcts.push(Math.abs(tuned.medianDevPct));
+    if (tuned.converged) converged++;
+    totalPasses += tuned.passes;
+    for (let j = 0; j < 3; j++) {
+      const r = runJumpOnHill(tuned.hill, {
+        hillId: tuned.hill.id,
+        profileId: 'realistic',
+        seed: seed * 31 + j,
+        windSeed: seed * 17 + j,
+        skill: { timingSigmaM: 1.2, alphaSigmaDeg: 1.2 },
+        humanKeyboard: {},
+      });
+      if (r.exitSpeedMs) {
+        tunedMinExit = Math.min(tunedMinExit, r.exitSpeedMs);
+        tunedMaxExit = Math.max(tunedMaxExit, r.exitSpeedMs);
+      }
+    }
+  }
+  const q = (arr: number[], p: number): number => {
+    const s = [...arr].sort((a, b) => a - b);
+    return s[Math.min(s.length - 1, Math.floor(s.length * p))] ?? 0;
+  };
+  console.log(
+    `procedural sweep (M39): ${count} hills × 9 σ1.2 keyboard-human jumps = ${jumps} jumps`,
+  );
+  console.log(
+    `safety: ${crashed} crashes, ${noFinish} no-finish, exit ${minExit.toFixed(1)}–${maxExit.toFixed(1)} m/s`,
+  );
+  console.log(
+    `placement UNTUNED: hill |median dev| max ${Math.max(...hillDev).toFixed(1)} % (p90 ${q(hillDev, 0.9).toFixed(1)}), per-jump p90 ${q(jumpDev, 0.9).toFixed(1)} %`,
+  );
+  console.log(
+    `placement TUNED: max |median dev| ${tunedMax.toFixed(1)} %, converged ${converged}/${count}, avg passes ${(totalPasses / count).toFixed(2)}`,
+  );
+  console.log(
+    `placement TUNED exit speeds: ${tunedMinExit.toFixed(1)}–${tunedMaxExit.toFixed(1)} m/s`,
+  );
+  console.log(
+    `tuned |median dev| percentiles: p50 ${q(devPcts, 0.5).toFixed(1)} %, p90 ${q(devPcts, 0.9).toFixed(1)} %`,
+  );
+}
+
 const command = process.argv[2] ?? 'help';
 switch (command) {
   case 'jump':
@@ -209,9 +305,12 @@ switch (command) {
   case 'fuzz':
     cmdFuzz();
     break;
+  case 'gen':
+    cmdGen();
+    break;
   default:
     console.log(
-      'commands: jump | sweep | profiles | check | fuzz\n' +
-        '  (--hill, --profile, --csv, --gravity, --count, --seed, --lifts, --drags, --alphas)',
+      'commands: jump | sweep | profiles | check | fuzz | gen\n' +
+        '  (--hill, --profile, --csv, --gravity, --count, --seed, --stride, --lifts, --drags, --alphas)',
     );
 }

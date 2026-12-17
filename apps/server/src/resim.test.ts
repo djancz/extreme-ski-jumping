@@ -47,6 +47,20 @@ describe('re-sim validation (M31)', () => {
     );
   });
 
+  it('generated-hill ids are refused — procedural hills cannot compete (M39)', () => {
+    // `proc:<seed>` resolves on any client (the seed IS the hill), so the
+    // server must structurally reject it: only curated catalog hills exist
+    // server-side, and unknown ids die before scoring — never re-simmed as
+    // something else.
+    const j = genuineJump();
+    const forged = { ...j.file, header: { ...j.file.header, hillId: 'proc:42' } };
+    const r = runResim(forged, PHYSICS);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe('unknown-hill');
+    const v = resimValidate(forged, j.claim, PHYSICS);
+    expect(v.ok).toBe(false);
+  });
+
   it('a tampered command stream cannot reproduce the recorded trajectory', () => {
     const j = genuineJump();
     // Delay the launch by 20 ticks — a physically different jump wearing

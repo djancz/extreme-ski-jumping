@@ -9,3 +9,4 @@
 export const HEADLESS_PACKAGE_VERSION = '0.0.1';
 export * from './runner.ts';
 export * from './telemetry.ts';
+export * from './generate.ts';

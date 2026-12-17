@@ -95,6 +95,51 @@ with documented rules — all **[~]**, each stored in the hill definition with p
 - Venue wind regimes (base headwind, crosswind, gustiness) are typical-value seeds [~];
   per-jump conditions are randomized from them, and the ruleset compensates per sheet.
 
+## Procedural generation (M39, 2026-12-17)
+
+The construction rules above are executable: `@esj/hills` `generateHill(seed)`
+is a pure, deterministic factory for **fictional** hills (`proc:<seed>`,
+provenance `seed`, never a `scoring.windFactorHeadMs` claim). K is sampled
+95–200 — strictly INSIDE the documented rule anchors, never extrapolated —
+and every jitter envelope is measured from the hand-authored catalog
+(the generator's header comment cites each source). The seed travels inside
+the hill id, so a replay or a shared seed rebuilds the exact same hill.
+
+**Measured behavior** (M39 research; reproducible with
+`node packages/headless/src/cli.ts gen --count 60`): a σ1.2 keyboard-human
+sweep over 60 generated hills (540 jumps) shows **0 crashes, 0
+no-finishes**, exit speeds 25.5–28.5 m/s (inside the catalog's large/flying
+bands) and per-hill landing-median scatter ≤ 9.3 % of K (p90 7.3). Two
+findings shaped the design:
+
+1. The catalog's K-point angles do NOT follow the linear rule line in between
+   its anchors — measured deviations: +0.0° at K90 (proto-100) and K200
+   (kulm/planica/vikersund), +2.0…+3.1° at K116–K130 (the M11-validated
+   generation). Generated hills follow that catalog **center hump ±0.75°**;
+   sampling around the straight line instead scattered medians by ±17 %.
+2. Inrun LENGTH is not a distance knob in this sim (+4 m left exit speed
+   unchanged and shortened the jump — honest negative result). Inrun ANGLE is
+   (≈ +4.5 % distance and +0.55 m/s exit per +1°).
+
+Generated hills are **sandbox-only**: record boards, tournaments, career and
+multiplayer stay on curated catalog hills, and the mp server structurally
+refuses `proc:` ids (`unknown-hill` refusal, pinned by a resim test).
+
+### Calibration pass (research deliverable, not yet in-game)
+
+Pure data cannot guarantee K placement: the centering offset also co-varies
+with the wind/air regime (the catalog's per-hill wind tuning is why its
+hand-authored angles differ). `@esj/headless` `calibrateGeneratedHill(seed)`
+therefore applies the documented fit methodology by machine — σ1.2 protocol
+median, K-point angle first (±2° cap), inrun angle as the second knob when
+the knoll breakover bounds the search, profile invariants pinned throughout.
+Measured: 49/60 hills converge inside ±2 % of K (p50 1.1 %, p90 2.9 %,
+worst 6.6 % — outliers need angle combinations the catalog-derived invariants
+deliberately forbid); tuned exit speeds stay 25.5–28.5 m/s. Calibrated
+definitions are deterministic per platform but the TUNED DEFINITION — not the
+bare seed — is what a calibration run should share. Wiring this into an
+interactive hill editor is the remaining Phase-6 slice.
+
 ## Implementation status
 
 Implemented: proto-100, Rookie Valley, Vikersund HS240, the ten verified World Cup hills

@@ -484,6 +484,11 @@ function Hud({ engine }: { engine: GameEngine }) {
                 {h.name} (HS{h.hsM})
               </option>
             ))}
+            {s.proceduralSeed !== null && (
+              <option value={s.hillId}>
+                {s.hillName} (HS{s.hsM}) · generated
+              </option>
+            )}
           </select>
         </label>
         <label>
@@ -860,6 +865,45 @@ function Hud({ engine }: { engine: GameEngine }) {
                   {p.label}
                 </button>
               ))}
+            </div>
+            <div className="sandbox-proc" data-testid="hud-sandbox-proc">
+              <p className="dim">
+                Procedural hills: seed-generated fiction (provenance 'seed'), realistic physics,
+                K-point band approximate
+              </p>
+              <label className="sandbox-row">
+                seed
+                <input
+                  type="number"
+                  data-testid="hud-sandbox-seed"
+                  min={0}
+                  max={4294967295}
+                  step={1}
+                  value={s.procSeed}
+                  onChange={(e) => engine.setProcSeed(Number(e.target.value))}
+                />
+              </label>
+              <div className="sandbox-presets">
+                <button
+                  type="button"
+                  data-testid="hud-sandbox-fly"
+                  onClick={() => engine.flyProcedural()}
+                >
+                  Fly seed {s.procSeed}
+                </button>
+                <button
+                  type="button"
+                  data-testid="hud-sandbox-roll"
+                  onClick={() => engine.rollProcSeed()}
+                >
+                  Roll dice
+                </button>
+              </div>
+              {s.proceduralSeed !== null && (
+                <p data-testid="hud-sandbox-proc-active">
+                  Flying {s.hillName} — seed {s.proceduralSeed}, HS {s.hsM} / K {s.kM}
+                </p>
+              )}
             </div>
           </div>
         )}

@@ -1,4 +1,12 @@
-import { buildHill, getHill, HILL_CATALOG, type BuiltHill, type HillDefinition } from '@esj/hills';
+import {
+  buildHill,
+  getHill,
+  HILL_CATALOG,
+  PROC_ID_PREFIX,
+  type BuiltHill,
+  type HillDefinition,
+} from '@esj/hills';
+import { clampSeedInput, nextSeedRoll, parseProcSeed, resolveProcHill } from './prochills.ts';
 import {
   createSimulation,
   PROFILES,
@@ -242,6 +250,8 @@ export interface LastEntryView {
   tags: string[];
   ranked: boolean;
   distanceM: number;
+  /** M39: WHICH hill scored it — an E2E must never mistake an old hop's entry. */
+  hillId: string;
 }
 
 export interface HudSnapshot {
@@ -318,6 +328,10 @@ export interface HudSnapshot {
   challenge: { label: string; verdict: ExtremeVerdict | null } | null;
   /** Sandbox knobs while in sandbox mode (null elsewhere; persisted). */
   sandbox: SandboxParams | null;
+  /** M39: seed input for the procedural-hill field (persisted), and the seed
+   *  of the CURRENT hill when it is generated (null on catalog hills). */
+  procSeed: number;
+  proceduralSeed: number | null;
   /** M29 multiplayer lobby presence (`esj-mp-v1`). */
   mp: MpSnapshot;
   /** M33: live spectating — following the current jumper's pose stream
@@ -395,6 +409,11 @@ export interface E2eProbe {
   /** M27: live mode, sandbox knobs, extreme challenge and quarantine proof. */
   mode: GameMode;
   sandbox: SandboxParams;
+  /** M39: procedural seed input + current generated hill (null = catalog). */
+  procSeed: number;
+  proceduralSeed: number | null;
+  /** Hill actually in force — may be a generated `proc:<seed>` id (M39). */
+  hillId: string;
   challenge: { rivalName: string; targetM: number; passed: boolean | null } | null;
   lastEntry: LastEntryView | null;
 }
@@ -489,6 +508,15 @@ export class GameEngine {
   private extremeVerdict: ExtremeVerdict | null = null;
   // M27 Sandbox Mode: clamped physics knobs, persisted, applied per new sim.
   private sandboxParams: SandboxParams = loadSandboxParams();
+  /** M39 sandbox seed input (persisted like the other knobs). */
+  private procSeed: number = (() => {
+    try {
+      const v = Number(localStorage.getItem('esj-proc-seed'));
+      return v >= 0 && v <= 0xffffffff && Number.isFinite(v) ? Math.round(v) : 42;
+    } catch {
+      return 42; // private mode
+    }
+  })();
   private lastEntry: LastEntryView | null = null;
   private drill: DrillId = 'takeoff-k';
   private readonly audio: GameAudio;
@@ -905,13 +933,44 @@ export class GameEngine {
   }
 
   setHill(id: string): void {
+    // M39: generated hills fly the sandbox only — record boards, tournaments,
+    // career and multiplayer stay on curated catalog hills (the mp server
+    // structurally refuses unknown ids on resim, so nothing else could rank them).
+    if (parseProcSeed(id) !== null && this.mode !== 'sandbox') return;
     this.hillId = id;
     this.scene.setHill(this.built());
     // 'auto' weather is per-hill identity — restage after the swap.
     this.scene.applyWeather(WEATHERS[this.weatherId()]);
     this.refreshChallenge();
     this.restart();
-    this.mp.fetchRecords(id); // M34: records are per hill (no-op while offline)
+    if (parseProcSeed(id) === null) this.mp.fetchRecords(id); // M34 (no-op while offline)
+  }
+
+  // ── M39 procedural hills (sandbox seed panel) ─────────────────────────────
+
+  setProcSeed(raw: number): void {
+    this.procSeed = clampSeedInput(raw);
+    this.saveProcSeed();
+    this.notify();
+  }
+
+  /** Deterministic seed wheel — no Math.random, reproducible UI. */
+  rollProcSeed(): void {
+    this.procSeed = nextSeedRoll(this.procSeed);
+    this.saveProcSeed();
+    this.notify();
+  }
+
+  flyProcedural(): void {
+    this.setHill(`${PROC_ID_PREFIX}${this.procSeed}`);
+  }
+
+  private saveProcSeed(): void {
+    try {
+      localStorage.setItem('esj-proc-seed', String(this.procSeed));
+    } catch {
+      /* private mode — session-only */
+    }
   }
 
   setProfile(id: ProfileId): void {
@@ -937,6 +996,13 @@ export class GameEngine {
         this.scene.setHill(this.built());
         this.scene.applyWeather(WEATHERS[this.weatherId()]);
       }
+    }
+    // M39: generated hills belong to sandbox — leaving sandbox parks you on
+    // the safest catalog hill instead of carrying fiction into ranked play.
+    if (mode !== 'sandbox' && parseProcSeed(this.hillId) !== null) {
+      this.hillId = 'rookie-valley';
+      this.scene.setHill(this.built());
+      this.scene.applyWeather(WEATHERS[this.weatherId()]);
     }
     this.refreshChallenge();
     this.restart();
@@ -1434,7 +1500,7 @@ export class GameEngine {
   // ── internals ─────────────────────────────────────────────────────────────
 
   private hillDef(): HillDefinition {
-    return getHill(this.hillId);
+    return resolveProcHill(this.hillId) ?? getHill(this.hillId);
   }
 
   private profile(): TuningProfile {
@@ -1450,7 +1516,7 @@ export class GameEngine {
   private builtFor(id: string): BuiltHill {
     let b = this.builtCache.get(id);
     if (!b) {
-      b = buildHill(getHill(id));
+      b = buildHill(resolveProcHill(id) ?? getHill(id));
       this.builtCache.set(id, b);
     }
     return b;
@@ -1560,8 +1626,15 @@ export class GameEngine {
   /** Play any decoded replay (the last jump, or a loaded .esjreplay file). */
   openTheater(file: ReplayFile): void {
     this.closeTheater();
-    if (!HILL_CATALOG[file.header.hillId]) {
+    const procSeed = parseProcSeed(file.header.hillId);
+    if (!HILL_CATALOG[file.header.hillId] && procSeed === null) {
       this.replayError = `Replay is from unknown hill '${file.header.hillId}' — cannot stage it.`;
+      this.notify();
+      return;
+    }
+    if (procSeed !== null && this.mode !== 'sandbox') {
+      // M39: generated hills fly sandbox only — same rule as live flying.
+      this.replayError = `Replay is from generated hill '${file.header.hillId}' — switch to Sandbox mode to watch it.`;
       this.notify();
       return;
     }
@@ -1830,6 +1903,7 @@ export class GameEngine {
       tags: recordTags(entry),
       ranked: this.newRecord,
       distanceM: entry.distanceM,
+      hillId: def.id,
     };
     this.records.add(entry);
     this.pbEntry = bestFor(this.records.load(), def.id, this.profileId);
@@ -1971,6 +2045,10 @@ export class GameEngine {
         // M27 honesty: quarantined modes say so on the scoreboard itself.
         ...(this.mode === 'extreme' ? ['extreme challenge — records quarantined'] : []),
         ...(this.mode === 'sandbox' ? ['sandbox physics — records quarantined'] : []),
+        // M39 honesty: a generated hill says what it is.
+        ...(parseProcSeed(def.id) !== null
+          ? ['seed-generated hill — fiction; K-point band approximate (M39)']
+          : []),
       ],
       phase: s.phase,
       speedKmh: s.phase === 'stopped' ? 0 : s.speed * 3.6,
@@ -2035,6 +2113,8 @@ export class GameEngine {
           ? { label: this.extremeChallenge.label, verdict: this.extremeVerdict }
           : null,
       sandbox: this.mode === 'sandbox' ? { ...this.sandboxParams } : null,
+      procSeed: this.procSeed,
+      proceduralSeed: parseProcSeed(def.id),
       mp: this.mp.getSnapshot(),
       mpLive:
         this.liveFeed && this.liveKey
@@ -2111,7 +2191,10 @@ export class GameEngine {
       weather: this.weatherPref,
       weatherActive: this.weatherId(),
       mode: this.mode,
+      hillId: this.hillId,
       sandbox: { ...this.sandboxParams },
+      procSeed: this.procSeed,
+      proceduralSeed: parseProcSeed(this.hillId),
       challenge: this.extremeChallenge
         ? {
             rivalName: this.extremeChallenge.rivalName,

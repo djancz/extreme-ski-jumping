@@ -434,6 +434,20 @@ body {
 .sandbox .sandbox-presets button:hover {
   background: rgba(255, 255, 255, 0.18);
 }
+/* M39 procedural-hill seed field inside the sandbox panel. */
+.sandbox .sandbox-proc {
+  margin-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 8px;
+}
+.sandbox .sandbox-proc .sandbox-row input[type='number'] {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.3);
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
 /* M29 multiplayer lobby panel (right column, below training/sandbox panels). */
 .panel-tl .mp-open {
   margin-top: 8px;

@@ -838,11 +838,62 @@ jumps, so cup-hill ghosts read "none yet" until someone plays MP on a cup hill; 
 weekends store no board and say "not simulated"; career v1 has no relegation; guests never
 take cup slots.
 
-## Phase 6 — Advanced & polish `[ ]`
+## Phase 6 — Advanced & polish `[~]`
 
-Hill editor/procedural generation research, replay sharing + ghost opponents, advanced
-graphics options, accessibility pass (remapping, colorblind, screen-reader menus),
-mobile/tablet evaluation, performance deep-pass (WebGPU experiment gated by ADR-0003).
+Decomposed into the roadmap's own items, in order (each closes with the repo's standard
+evidence — unit tests
+
+- real-browser proof + honest limits):
+
+* **M39 — procedural hill generation research:** seeded generator as data,
+  headless playability validation, sandbox integration.
+* **M40 — replay sharing + ghost opponents:** replay files as shareable
+  artifacts and flying ghost counterparts (reusing theater/spectate render
+  paths).
+* **M41 — advanced graphics options:** granular quality toggles beyond the
+  three tiers.
+* **M42 — accessibility pass:** input remapping, colorblind-safe UI,
+  screen-reader-usable menus (design §12).
+* **M43 — mobile/tablet evaluation:** touch/pointer audit, written as a
+  gate-style record.
+* **M44 — performance deep-pass:** profiling, WebGPU experiment **gated by ADR-0003**
+  (experiment only — adoption needs its own decision).
+
+**M39 (2026-12-17):** ✅ Procedural hill generation. `@esj/hills`
+`generateHill(seed)` is a pure, deterministic hill factory for fictional
+`proc:<seed>` hills — provenance `seed`, no wind-factor claims (M22 gate),
+K sampled 95–200 strictly inside the documented rule anchors, every jitter
+envelope MEASURED from the hand-authored catalog (generator header cites each
+source). The seed is the hill's identity, so replays and shared seeds rebuild
+it exactly — custom-hill portability without touching the replay format. The
+research ran as a σ1.2 keyboard-human sweep (`cli.ts gen`, 60 hills / 540
+jumps): **0 crashes, 0 no-finishes**, exit 25.5–28.5 m/s (inside the
+catalog's bands), per-hill landing-median scatter ≤ 9.3 % of K. Two findings
+rewrote the first draft: (1) the catalog's K-point angles follow a CENTER
+HUMP around the documented rule line (+0° at K90/K200 anchors, +2.0…+3.1° at
+K116–130 — measured from the catalog itself), not the straight interpolation —
+sampling around the line scattered medians by ±17 %; (2) inrun LENGTH is not
+a distance knob in this sim (+4 m left exit speed unchanged and shortened the
+jump — honest negative result recorded in hill-catalog.md; inrun ANGLE is:
+≈ +4.5 %/°). `@esj/headless` `calibrateGeneratedHill(seed)` applies the
+catalog's documented fit methodology by machine (angle first, inrun angle as
+second knob, invariants pinned): 49/60 hills inside ±2 % of K, p50 1.1 %,
+worst 6.6 %, exit speeds still in band. Game integration is deliberately
+sandbox-only: the engine refuses `proc:` ids outside sandbox (and parks you
+back onto catalog data when leaving), the honesty label reads "seed-generated
+hill — fiction; K-point band approximate (M39)", and the mp server
+structurally refuses generated ids on resim (new regression test) — record
+boards, tournaments, career and multiplayer stay curated. Verified: 13 unit
+tests (determinism, 500-seed build/validate/x-monotonic sweep, catalog-rule
+anchor checks, drop-ratio ≤ 0.07 from the catalog line, pinned playability +
+calibration gates at measured thresholds, id-parse/clamp strictness, server
+refusal) take the suite to 291; two browser E2Es fly generated geometry in
+Chromium — a passive hop lands a scored QUARANTINED jump on seed 20261217
+("Ironwall 206"), honesty labels verified in the DOM, refusal paths asserted
+through production UI — and the modes/replay/jump specs regression-checked.
+Remaining from the catalog's "editor" word: the calibration pass is a library
+
+- CLI, not yet an interactive editor UI — scoped later in this phase.
 
 ## Continuous re-evaluation
 
