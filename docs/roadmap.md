@@ -424,7 +424,7 @@ sees it. 27 E2E (24 Chromium + 3 Firefox), 181 unit tests. **Phase 3 exit gate m
 (replay byte-stable cross-engine since M25, audio present + wired, both modes playable
 since M27); weather and extreme/sandbox await a hardware playtest before Phase 4 starts.
 
-## Phase 4 — Competitive multiplayer `[~]` (M35 in progress)
+## Phase 4 — Competitive multiplayer `[x]` — exit gate PASSED 2026-12-17
 
 Authoritative Node server (rooms, lobbies, invite links), server re-sim validation with
 documented tolerances, spectator streaming of snapshot feeds, leaderboards, Docker Compose
@@ -697,6 +697,14 @@ tiny dim panel line — and "Ada jumping" lied while Ada hadn't started. A top-c
 now always says it ("YOU'RE UP — fly when ready" / "Ada is up"), standings mark the
 current jumper with ▸, and Ready states name who is still awaited. E2E-proven on both
 screens at round start.
+
+**Exit gate (2026-12-17): PASS.** ✅ The retry after the fixes completed a validated
+3-round competition between two players with **zero refusals** across the whole session.
+The turn chip, live spectating and the scored board read clearly; a hill change between
+rounds, a spectator browser, dropout + seat reclaim and the records after FINAL all
+worked, and a server restart brought the records back off the same disk. The biggest
+missing piece is tournaments and a persistent career — the Phase-5 scope (ADR-0015,
+M36–M38).
 
 ## Phase 5 — Tournaments & career `[ ]`
 
