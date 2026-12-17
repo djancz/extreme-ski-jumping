@@ -108,6 +108,15 @@ const NAMED_SLOTS: ReadonlyMap<number, (typeof BOTS)[number]> = new Map([
   [25, BOTS[4]!], // J. Duval
 ]);
 
+/** M38: the recurring named circuit — every event field contains these five
+ *  fictional pros at their ladder slots, so head-to-head records against
+ *  them are real per-event results (career.ts rivalry views read the stored
+ *  weekend boards and match these names). */
+export const RECURRING_RIVALS: readonly { name: string; country: string }[] = BOTS.map((b) => ({
+  name: b.name,
+  country: b.country,
+}));
+
 /** Fictional fillers, stable across tournaments (a recurring AI circuit —
  *  the rivalry seeds M38 hangs off). None are real athletes. */
 const FILLER: readonly { name: string; country: string }[] = [

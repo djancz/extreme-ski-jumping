@@ -22,7 +22,7 @@ interface TourState {
 }
 
 interface CareerState {
-  v: 1;
+  v: number;
   seed: number;
   seasons: {
     seasonNum: number;
@@ -36,6 +36,8 @@ interface CareerState {
       ranked: boolean;
       assist: string;
       profileId: string;
+      board: { name: string; cupPoints: number }[] | null;
+      beatGhost: boolean | null;
     }[];
   }[];
   note: string | null;
@@ -60,6 +62,7 @@ type EsjWindow = {
     careerState(): CareerState | null;
     careerSaved(): boolean;
     resetCareer(): void;
+    mpState(): { hillTops: Record<string, { points: number }[]> } | undefined;
     queueTakeoffAt(targetTrackS: number): void;
     setFlightControl(mode: string): void;
   };
@@ -180,6 +183,11 @@ function rankOf(t: TourState, stage: number, youIdx: number): number {
   return rank;
 }
 
+/** The player's qualification points in the raw matrix. */
+function qPts(t: TourState, youIdx: number): number {
+  return t.cells[0]?.[youIdx]?.points ?? Number.NEGATIVE_INFINITY;
+}
+
 test.describe('career season (M37)', () => {
   test('career mode frames the season honestly and the profile survives reload', async ({
     page,
@@ -199,6 +207,21 @@ test.describe('career season (M37)', () => {
     await expect(page.getByTestId('hud-hill-select')).toBeDisabled();
     expect(await page.getByTestId('hud-hill-select').inputValue()).toBe('oberstdorf-137');
     await expect(page.getByTestId('hud-career')).toContainText('Saved in this browser only');
+
+    // M38 seasoning sections read honestly on an untouched profile: nothing
+    // booked yet, nothing earned, rivals met 0 — and the ghost line states
+    // what the history server knows about this hill right now.
+    await expect(page.getByTestId('hud-career-standing')).toContainText(
+      'No clean cup weekend booked yet',
+    );
+    await expect(page.getByTestId('hud-career-achievements')).toContainText('Achievements — 0/10');
+    await expect(page.getByTestId('hud-career-rivalries')).toContainText(
+      'E. Solheim (NOR) — 0W 0L',
+    );
+    await expect(page.getByTestId('hud-career-rivalries')).toContainText('fictional AI pros');
+    await expect(page.getByTestId('hud-tour-ghosts')).toContainText(
+      /No verified multiplayer jumps|cannot qualify|offline/,
+    );
 
     // Nothing booked yet — and the seed survives a reload (stored profile).
     const c0 = (await career(page))!;
@@ -276,6 +299,11 @@ test.describe('career season (M37)', () => {
       expect(booked.dnqRank).toBe(rankOf(fin, 0, youIdx));
       expect(booked.dnqRank).toBeGreaterThan(30);
       expect(booked.cupPoints).toBe(0);
+      // M38: no cup ran against you — no board stored, no phantom standing.
+      expect(booked.board).toBeNull();
+      await expect(page.getByTestId('hud-career-standing')).toContainText(
+        'No clean cup weekend booked yet',
+      );
     } else {
       expect(fin.phase).toBe('final');
       expect(booked.cupFinish).not.toBeNull();
@@ -297,7 +325,39 @@ test.describe('career season (M37)', () => {
       expect(booked.cupFinish, 'booked rank = recomputed aggregate rank').toBe(rank);
       expect(booked.cupFinish).toBeGreaterThanOrEqual(1);
       expect(booked.cupFinish).toBeLessThanOrEqual(30);
+
+      // M38: the STORED weekend board must equal the raw cell matrix row by
+      // row — the standing, rivalries and achievements the panel shows are
+      // views over these rows, so pinning these pins them honestly.
+      const board = booked.board!;
+      expect(board, 'cup weekend captures its decided board').toHaveLength(booked.finishers!);
+      expect(board[(booked.cupFinish ?? 1) - 1]?.name).toBe('YOU');
+      const idxOf = new Map(fin.athletes.map((a, i) => [a.name, i]));
+      board.forEach((row, pos) => {
+        const i = idxOf.get(row.name);
+        expect(i, `board name ${row.name} exists in the field`).toBeDefined();
+        let sum = 0;
+        for (const st of [1, 2, 3, 4]) sum += fin.cells[st]?.[i!]?.points ?? 0;
+        expect(row.cupPoints, `board row ${row.name}`).toBeCloseTo(sum, 6);
+        if (pos > 0) expect(board[pos - 1]!.cupPoints).toBeGreaterThanOrEqual(row.cupPoints);
+      });
+      // One clean weekend → standing order IS this board; the panel row for
+      // YOU carries the booked rank, and the first badge is derived as earned.
+      await expect(page.getByTestId('hud-career-standing')).toContainText(
+        `P${booked.cupFinish} YOU`,
+      );
+      await expect(page.getByTestId('hud-career-ach-first-finish')).toContainText('✓');
+      await expect(page.getByTestId('hud-career-rivalries')).toContainText('E. Solheim');
     }
+
+    // M38 beatGhost must equal exactly the comparison the ledger allows:
+    // your real qual points vs the verified guests loaded for the qual hill
+    // (null when none — an offline or empty ledger books "not compared").
+    const tops = await page.evaluate(
+      () => (window as unknown as EsjWindow).__esj?.mpState()?.hillTops['oberstdorf-137'] ?? null,
+    );
+    const ghostBest = tops && tops.length > 0 ? Math.max(...tops.map((t) => t.points)) : null;
+    expect(booked.beatGhost).toBe(ghostBest === null ? null : qPts(fin, youIdx) > ghostBest);
 
     // The panel tells the booked truth, and R starts weekend 2 on a NEW event.
     await expect(page.getByTestId('hud-career-msg')).toContainText('Weekend 1 booked');

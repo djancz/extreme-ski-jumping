@@ -642,6 +642,57 @@ body {
   margin-top: 4px;
   font-size: 11px;
 }
+/* M38 career seasoning — standing, rivalries, achievements (derived views). */
+.career .cr-head {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  margin-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 4px;
+}
+.career .cr-none,
+.career .cr-note {
+  font-size: 11px;
+  opacity: 0.6;
+}
+.career .cr-stand-line {
+  font-size: 12px;
+}
+.career .cr-stand-line.cr-you {
+  color: var(--esj-good);
+  font-weight: 700;
+}
+.career .cr-riv-line {
+  font-size: 11px;
+  opacity: 0.85;
+}
+.career .cr-ach-line {
+  font-size: 11px;
+  opacity: 0.6;
+}
+.career .cr-ach-line.cr-ach-earned {
+  opacity: 1;
+  color: var(--esj-good);
+  font-weight: 700;
+}
+/* M38 ghost guests on the tournament board — verified MP jumps, dashed framing
+   to read as "against the board", never as competing rows. */
+.tour .to-ghosts {
+  border-top: 1px dashed rgba(255, 255, 255, 0.25);
+  margin-top: 4px;
+  padding-top: 3px;
+}
+.tour .to-ghost-note {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.tour .to-ghost-line {
+  font-size: 12px;
+  font-style: italic;
+  opacity: 0.9;
+}
 .tour h3 {
   font-size: 13px;
   letter-spacing: 0.08em;

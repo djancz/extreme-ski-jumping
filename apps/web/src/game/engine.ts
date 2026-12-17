@@ -74,6 +74,7 @@ import {
   CAREER_STORAGE_KEY,
   DIVISIONS,
   WEEKENDS_PER_SEASON,
+  achievementRows,
   bestRankedFinish,
   bookWeekend,
   careerPoints,
@@ -82,14 +83,20 @@ import {
   decodeCareer,
   divisionOf,
   encodeCareer,
+  rivalryRecords,
   seasonPoints,
+  seasonStanding,
   startCareer,
   weekendIdxOf,
   weekendResult,
   weekendText,
+  type AchievementRow,
   type CareerEventRef,
   type CareerState,
+  type RivalryRecord,
+  type StandingRow,
 } from './career.ts';
+import { ghostBestPoints, ghostBoardNote, ghostEntries, type GhostEntry } from './ghosts.ts';
 import { DEFAULT_DIFFICULTY, isDifficultyTier, type DifficultyTier } from './difficulty.ts';
 import { InputController } from './input.ts';
 import { drillById, evaluateDrill, kBandM, type DrillId, type DrillVerdict } from './drills.ts';
@@ -195,6 +202,15 @@ export interface CareerView {
   message: string | null;
   /** Did the profile actually reach localStorage? The panel says so honestly. */
   saved: boolean;
+  /** M38: division standing over the season's CLEAN cup weekends (null =
+   *  nothing captured yet); recomputed from stored weekend boards. */
+  standing: StandingRow[] | null;
+  /** Your position in `standing` (null when there is no standing yet). */
+  standingYou: number | null;
+  /** M38: head-to-head vs the recurring named circuit, from stored boards. */
+  rivalries: RivalryRecord[];
+  /** M38: game-defined badges, earned flags derived from booked weekends. */
+  achievements: AchievementRow[];
 }
 
 /** Live tournament framing for the HUD: stage story, board, cut state. */
@@ -213,6 +229,11 @@ export interface TourView {
   message: string | null;
   /** True on the FINAL aggregate board (rows are cup totals). */
   showOverall: boolean;
+  /** M38 ghost fields: verified MP jumps on the CURRENT stage hill, entering
+   *  as labelled guests (they cannot qualify or score the aggregate). */
+  ghosts: GhostEntry[];
+  /** Honest one-liner about what the ledger knows about this hill. */
+  ghostNote: string;
 }
 
 /** Last scored entry as the UI/E2E needs it (M27 mode/quarantine visibility). */
@@ -973,12 +994,28 @@ export class GameEngine {
     if (!roundDone || !t.cells[t.stageIdx]?.[humanIdx(t)]) return; // retry same stage
     advanceStage(t);
     this.flyHill(stageHillId(t));
+    this.askGhosts(stageHillId(t));
+  }
+
+  /** M38: entering an event stage is the deliberate act that asks the history
+   *  server for this hill's verified jumps (ghost guests). `browseRecords`
+   *  opens a read-only socket if none exists — same lazy-intent spirit as the
+   *  M34 records panel; a dead server degrades to the honest offline note,
+   *  never to invented opponents. */
+  private askGhosts(hillId: string): void {
+    this.mp.browseRecords(hillId);
+  }
+
+  /** Verified-jump guests loaded for one hill (empty until the server answers). */
+  private ghostsFor(hillId: string): GhostEntry[] {
+    return ghostEntries(this.mp.getSnapshot().hillTops[hillId]);
   }
 
   /** Fresh event on a new seed — every tournament draws its own field order. */
   private newTour(): TourState {
     const t = startTournament(90000 + this.jumpIndex * 7919, this.difficulty, this.profileId);
     this.flyHill(stageHillId(t));
+    this.askGhosts(stageHillId(t));
     return t;
   }
 
@@ -1022,6 +1059,7 @@ export class GameEngine {
     this.careerEventClean = true;
     const t = startTournament(ev.seed, DIVISIONS[ev.divisionIdx]!.tier, this.profileId);
     this.flyHill(stageHillId(t));
+    this.askGhosts(stageHillId(t));
     return t;
   }
 
@@ -1035,6 +1073,10 @@ export class GameEngine {
       profileId: this.profileId,
       assist: this.assist,
       mixed: !this.careerEventClean,
+      // M38: compare the qualification jump against the guests actually shown
+      // on the qual hill at the booking instant (null = none loaded — then
+      // the weekend honestly records "not compared", never a lucky guess).
+      ghostBestPoints: ghostBestPoints(this.ghostsFor(FOUR_HILLS.stageHills[0]!)),
     });
     if (bookWeekend(this.career, w)) {
       this.careerEvent = null; // this event is history now — one booking per weekend
@@ -1052,6 +1094,7 @@ export class GameEngine {
         ? 'Top division — nothing higher to earn'
         : `Clean top-${d.promoteTop} cup finish (realistic profile, no assist) promotes to ${next.name}`;
     const all = c.seasons.flatMap((s) => s.weekends);
+    const standing = seasonStanding(c);
     return {
       divisionName: d.name,
       seasonNum: currentSeason(c).seasonNum,
@@ -1064,6 +1107,10 @@ export class GameEngine {
       history: all.slice(-6).map(weekendText).reverse(),
       message: c.note,
       saved: this.careerSaved,
+      standing,
+      standingYou: standing?.find((r) => r.isPlayer)?.rank ?? null,
+      rivalries: rivalryRecords(c),
+      achievements: achievementRows(c),
     };
   }
 
@@ -1071,6 +1118,14 @@ export class GameEngine {
   private tourView(): TourView | null {
     const t = this.tour;
     if (!t) return null;
+    const stageHill = stageHillId(t);
+    const ghosts = this.ghostsFor(stageHill);
+    const ghostNote = ghostBoardNote(
+      ghosts,
+      this.hillDef().name,
+      this.mp.getSnapshot().hillTops[stageHill] !== undefined,
+      t.stageIdx === 0,
+    );
     const final = t.phase === 'final';
     const rows = final ? overallBoard(t) : stageBoard(t);
     const viewRows: TourRowView[] = rows.map((r, i) => ({
@@ -1105,6 +1160,8 @@ export class GameEngine {
       rows: viewRows,
       message,
       showOverall: final,
+      ghosts,
+      ghostNote,
     };
   }
 

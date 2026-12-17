@@ -706,7 +706,7 @@ worked, and a server restart brought the records back off the same disk. The big
 missing piece is tournaments and a persistent career — the Phase-5 scope (ADR-0015,
 M36–M38).
 
-## Phase 5 — Tournaments & career `[~]` (M37 done — M38 next)
+## Phase 5 — Tournaments & career `[~]` (M38 done — exit playtest pending)
 
 Direction (ADR-0015, 2026-12-10): solo fields are deterministic sim-driven AI jumpers —
 the `@esj/headless` `KEYBOARD_HUMAN` model, skill-tiered by release σ, the same honest
@@ -787,6 +787,46 @@ weekend 1 for real and the BOOKED weekend's rank and cup points are
 recomputed from the raw `__esj.tourState()` cell matrix, move the season to
 "Weekend 2 of 3" on a new event seed, and survive a full page reload from
 localStorage; 269 unit tests green.
+
+**M38 (2026-12-17):** ✅ Seasoning — standings, rivalries, achievements and
+ghost fields (ADR-0015). Every number is DERIVED from real results, and each
+feature draws its honesty line explicitly. (1) *Season standing*: each booked
+cup weekend now stores its decided aggregate board (rival names + real cup
+point totals), captured at the booking instant and re-validated on every
+decode — a reordered board, a YOU row that does not match the booked points,
+a duplicated rival, or a board smuggled into a DNQ weekend all decode to
+null (fresh). The division standing sums placingPoints over those boards for
+CLEAN cup weekends only (same doctrine as promotion); weekends you did not
+qualify for were never simulated against you and store no board — the panel
+says so instead of inventing rival results. (2) *Rivalries*: head-to-head
+W/L/margin against the five named fictional pros of the recurring M36
+circuit, read from the same stored boards. (3) *Achievements*: ten
+game-defined badges (win, podium, clean season, Legend, rival scalp, ghost
+breaker…) that are a PURE VIEW — nothing is stored, so no tampered profile
+can claim a badge its results never earned. Persistence bumps to payload v2;
+existing v1 profiles migrate by ADDING the new fields as honestly-absent
+(never backfilled). (4) *Ghost fields*: verified multiplayer jumps from the
+M34 ledger now enter tournament/career boards as labelled GUESTS — real,
+server-re-simmed flights (net client keeps the server's per-hill hillTop
+answers; entering an event stage asks the history server, and starting a
+competition event is the deliberate action that opens that read-only socket
+— a dead server degrades to an honest offline note, never to invented
+opponents). Guests never take cup slots (filling their absent rounds would
+invent results); beating one in qualification — same hill, same rules — is
+genuine and books as `beatGhost`; with none loaded the weekend honestly
+records "not compared". Verified: 12 unit tests over the new pure logic
+(board capture + five tamper vectors + v1 migration, standing sums and
+determinism, rivalry arithmetic over real-engine boards, achievement
+derivation, ghost helpers) plus three browser E2Es — the career heavy arc
+now cross-checks the STORED board row-by-row against the raw cell matrix and
+the panel standing/badges against it (3.0 min), and a new ghost E2E runs a
+REAL one-round two-pilot server-validated match on Oberstdorf against a
+scratch ledger on a spare port (:8787 untouched), proves the guests appear
+labelled "cannot qualify" without occupying field rows, and pins the booked
+`beatGhost` to the exact ledger-vs-cells arithmetic (two verified falls,
+best −30.2 vs the hop's −37.9 → booked FALSE — the game refuses to claim a
+win that did not happen); 278 unit tests green, tournament and records E2Es
+regression-checked.
 
 ## Phase 6 — Advanced & polish `[ ]`
 

@@ -280,6 +280,16 @@ function TourBoard({ tour }: { tour: NonNullable<HudSnapshot['tour']> }) {
       {line(tour.rows.slice(0, cut))}
       {tour.cutTo !== null && <p className="to-cut">— top {tour.cutTo} advance —</p>}
       {line(tour.rows.slice(cut))}
+      <div className="to-ghosts" data-testid="hud-tour-ghosts">
+        <p className="to-ghost-note">{tour.ghostNote}</p>
+        {tour.ghosts.map((g, i) => (
+          <p className="to-ghost-line" key={`${g.pilot}-${i}`}>
+            {`${g.pilot} — ${g.distanceM.toFixed(1)} m · ${g.points.toFixed(1)} pts${
+              g.outcome !== 'landed' ? ` · ${g.outcome}` : ''
+            }`}
+          </p>
+        ))}
+      </div>
       <p className="to-foot">AI field — simulated athletes, deterministic per event</p>
     </div>
   );
@@ -293,6 +303,17 @@ function CareerPanel({
   career: NonNullable<HudSnapshot['career']>;
   engine: GameEngine;
 }) {
+  // M38 standing rows: top five, plus YOU whenever that slice misses them.
+  const standRows =
+    career.standing === null
+      ? []
+      : (() => {
+          const rows = career.standing.slice(0, 5);
+          const you = career.standing.find((r) => r.isPlayer);
+          if (you && !rows.includes(you)) rows.push(you);
+          return rows;
+        })();
+  const achEarned = career.achievements.filter((a) => a.earned).length;
   return (
     <div className="career" data-testid="hud-career">
       <h3>{`Career — Season ${career.seasonNum} · ${career.divisionName}`}</h3>
@@ -317,6 +338,48 @@ function CareerPanel({
           ))}
         </div>
       )}
+      <div className="cr-stand" data-testid="hud-career-standing">
+        <p className="cr-head">{`Division standing — Season ${career.seasonNum}`}</p>
+        {career.standing === null ? (
+          <p className="cr-none">No clean cup weekend booked yet</p>
+        ) : (
+          <>
+            {standRows.map((r) => (
+              <p className={`cr-stand-line${r.isPlayer ? ' cr-you' : ''}`} key={r.name}>
+                {`P${r.rank} ${r.name} — ${r.pts} pts`}
+              </p>
+            ))}
+            {career.standing.length > standRows.length && (
+              <p className="cr-none">{`… ${career.standing.length - standRows.length} more on the board`}</p>
+            )}
+            <p className="cr-note">
+              Clean cup weekends only · AI field, recomputed from booked results
+            </p>
+          </>
+        )}
+      </div>
+      <div className="cr-riv" data-testid="hud-career-rivalries">
+        <p className="cr-head">Rivalries — named circuit (fictional AI pros)</p>
+        {career.rivalries.map((r) => (
+          <p className="cr-riv-line" key={r.name}>
+            {`${r.name} (${r.country}) — ${r.wins}W ${r.losses}L${
+              r.met > 0 ? ` · margin ${r.margin >= 0 ? '+' : ''}${r.margin.toFixed(1)}` : ''
+            }`}
+          </p>
+        ))}
+      </div>
+      <div className="cr-ach" data-testid="hud-career-achievements">
+        <p className="cr-head">{`Achievements — ${achEarned}/${career.achievements.length}`}</p>
+        {career.achievements.map((a) => (
+          <p
+            className={`cr-ach-line${a.earned ? ' cr-ach-earned' : ''}`}
+            key={a.id}
+            data-testid={`hud-career-ach-${a.id}`}
+          >
+            {a.earned ? `✓ ${a.name}` : `· ${a.name} — ${a.text}`}
+          </p>
+        ))}
+      </div>
       <p className="cr-foot">{`Season pts ${career.seasonPts} · career pts ${career.careerPts}`}</p>
       <p className="cr-foot">
         {career.saved

@@ -51,6 +51,11 @@ export interface MpSnapshot {
   /** M34: persistent hill records + recent finished matches (server store),
    *  or null before the first answer. Survives rooms and reconnects. */
   records: RecordsView | null;
+  /** M38: the last verified top-jump list the server told us about, per hill
+   *  (ghost-field material for tournament/career boards). Accumulated across
+   *  queries; an empty array = the server says that hill has no verified
+   *  jumps yet. Absent key = never asked or no answer yet. */
+  hillTops: Record<string, RecordCell[]>;
   /** `room-gone-restart` is client-local, never a wire code: an unknown-room
    *  answer for a code WE hold a seat token for, after the server's boot id
    *  changed — honest wording for process-lifetime rooms (M34 note). */
@@ -68,6 +73,7 @@ const SOLO: MpSnapshot = {
   spectators: [],
   match: null,
   records: null,
+  hillTops: {},
   error: null,
   errorNote: null,
 };
@@ -261,6 +267,7 @@ export class MpClient {
         this.snap = {
           ...this.snap,
           records: { hill: msg.hill, top: msg.top, recent: msg.recent },
+          hillTops: { ...this.snap.hillTops, [msg.hill]: msg.top },
         };
       else if (msg.t === 'pose') {
         // Raw observer path: no snapshot update, no notify — the engine's
