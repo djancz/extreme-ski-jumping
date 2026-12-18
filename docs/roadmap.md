@@ -977,6 +977,29 @@ jump pilot. Honest limits: theater transport keys stay hardcoded (the panel says
 remapping an action drops its aliases (Reset restores them), no gamepad exists yet, and
 crowd-cue subtitles remain open.
 
+**M43 (2026-12-18):** ✅ Mobile/tablet evaluation — gate-style RECORD, by design an
+assessment and not a touch UI (`e2e/mobile.spec.ts`, 4 tests). Measured under real
+emulated touch (CDP `dispatchTouchEvent`, live hit-testing) on Pixel 7 portrait/landscape
+and iPad Pro 11: the game **boots everywhere** (WebGL2, sim, HUD), real taps open
+disclosures and focus the room-code field, and tablet portrait keeps **34/34 controls
+finger-reachable** with every section open. But touch playability is **FAIL,
+root-caused**: the jump itself is keyboard-only (finger hold across the whole inrun →
+measured `charge 0`, `crouchHeld false`; the un-steered jump lands as `fall`), a
+touch-only player is then stranded — zero HUD restart affordances exist (R only); pointer
+flight modes die at the browser level (`touch-action: auto` →measured `pointercancel`
+after a single move, while an in-page `touch-action: none` override streams 14/14 moves
+with zero cancels — a CSS-level blocker, not fundamental); phone portrait pushes five
+gameplay selects unscrollably offscreen (settings panel 1035 px on an 839 px viewport, and
+the ghost panel dynamically covers the Controls summary); phone landscape strands 21 of 34
+controls offscreen; and ALL tap targets sit under the 44 px guideline (17–29 px). Honest
+limits: Chromium emulation only — iOS/Safari and native `<select>` sheets are unmeasurable
+here, and no fps claims are made (software rendering). The record lays out options A
+(declare desktop-only honestly), B (minimal touch playability, tablet-first: the existing
+pointer modes plus hold-to-crouch/telemark/restart buttons and responsive settings) and C
+(full responsive redesign); a touch scheme is gameplay surface, so nothing was built here.
+The spec pins the defects as labelled tripwires: the day a touch scheme lands, they fail
+and force this record to be re-written.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

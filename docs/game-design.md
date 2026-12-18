@@ -254,7 +254,10 @@ handle exposes the live graph; the E2E asserts layers spin up from real sim stat
 
 Target desktop browsers (evergreen two versions). Remappable keys, colorblind-safe UI,
 subtitles for crowd cues, difficulty spread as a feature. Mobile/tablet deferred; will not
-compromise desktop design.
+compromise desktop design. Audited (M43): touch playability is currently FAIL — the jump
+loop is keyboard-only and phone layouts strand controls offscreen — while tablet portrait
+HUD is finger-reachable and the flight-pointer gesture steal is one CSS declaration from
+release (`touch-action`, measured); a touch scheme is a scope decision, not a defect fix.
 Implemented (M42): **remappable keys** — all bindings live in `game/bindings.ts` as data
 (defaults identical to the historical scheme); the HUD Controls panel rebinds by
 click-then-press, refuses conflicts verbatim instead of stealing keys, keeps Tab/Escape
