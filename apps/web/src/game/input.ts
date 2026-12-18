@@ -1,15 +1,32 @@
 /**
- * Keyboard → intent mapping for the M5 prototype.
+ * Keyboard → intent mapping (M5; M42: data-driven, remappable).
  *
- * Control scheme (documented in the HUD):
- *  Space      hold on inrun = crouch/charge; release near the edge = takeoff
- *  ↑ / ↓      raise / lower the ski line (pitch)
- *  V          hold = V-style open
- *  L          telemark stance before landing
- *  R          restart    C / 1…6 camera    O  debug overlay    P  record book
- *  T          replay theater (watch the last jump back)
+ * All key assignments live in `bindings.ts` as data; this controller just
+ * interprets the map. The defaults reproduce the historical scheme exactly,
+ * so an untouched install plays identically to every earlier milestone.
+ *
+ * Control-scheme documentation moved to the HUD (it renders the live map).
+ *
+ * Accessibility focus policy (M42) — the load-bearing rules:
+ *  1. Keys typed into fields are TEXT, not game input (see isTextEntry).
+ *  2. While a button/summary holds focus, Space/Enter belong to the CONTROL
+ *     — keyboard users must be able to activate menus (screen-reader and
+ *     keyboard-only navigation is worthless if Space crouches instead).
+ *  3. While a select holds focus, Enter/arrows belong to the select (options
+ *     cycle with arrows, Enter opens the list); Space deliberately stays a
+ *     GAME key so a dropdown used mid-session cannot swallow the next
+ *     crouch. While a slider (input[type=range]) holds focus, the arrows
+ *     belong to the slider — before M42 sliders were keyboard-unreachable.
+ *  4. Escape on any such control returns focus to the game.
+ *  5. Mouse users never lose game keys: pointer-up blurs buttons/selects/
+ *     summaries, so a clicked dropdown cannot swallow the next Space.
+ *  6. During remap capture the whole game keyboard is paused — the Controls
+ *     panel owns every key until it accepts, refuses or cancels.
  */
 
+import { boundCodes, flattenBindings, type BindAction, type BindingMap } from './bindings.ts';
+
+/** Keys released into hold state or a queue, exactly like before. */
 export interface InputHeld {
   crouchHeld: boolean;
   pitchUp: boolean;
@@ -18,9 +35,9 @@ export interface InputHeld {
 }
 
 export interface InputQueued {
-  /** Space released during inrun → takeoff press at the release moment. */
+  /** Crouch key released during inrun → takeoff press at the release moment. */
   takeoff: boolean;
-  /** L pressed during flight → telemark stance. */
+  /** Telemark key pressed during flight → telemark stance. */
   telemark: boolean;
 }
 
@@ -31,30 +48,18 @@ export interface InputBindings {
   onToggleOverlay(): void;
   onToggleStats(): void;
   onToggleTheater(): void;
+  onToggleMute(): void;
 }
 
-const GAME_CODES = new Set([
-  'Space',
-  'ArrowUp',
-  'ArrowDown',
-  'KeyW',
-  'KeyS',
-  'KeyV',
-  'KeyB',
-  'KeyL',
-  'KeyT',
-  'Enter',
-  'KeyR',
-  'KeyC',
-  'KeyO',
-  'KeyP',
-  'Digit1',
-  'Digit2',
-  'Digit3',
-  'Digit4',
-  'Digit5',
-  'Digit6',
-]);
+/** Keys a focused control must keep for its own operation (M42 rule 2–3). */
+function controlOwnedKey(target: HTMLElement, code: string): boolean {
+  if (target.matches('button, summary, a[href]')) return code === 'Space' || code === 'Enter';
+  if (target.matches('select'))
+    return code === 'Enter' || code === 'ArrowUp' || code === 'ArrowDown'; // Space stays GAME
+  if (target.matches('input[type="range"]'))
+    return code.startsWith('Arrow') || code === 'Home' || code === 'End';
+  return false;
+}
 
 /** Keys typed into a field are TEXT, not game input. This guard is load
  *  bearing, not comfort: room codes are drawn from letters that double as
@@ -68,26 +73,59 @@ function isTextEntry(t: EventTarget | null): boolean {
   );
 }
 
+function controlTarget(t: EventTarget | null): HTMLElement | null {
+  return t instanceof HTMLElement &&
+    t.matches('button, select, summary, a[href], input[type="range"]')
+    ? t
+    : null;
+}
+
 export class InputController {
   readonly held: InputHeld = { crouchHeld: false, pitchUp: false, pitchDown: false, vOpen: false };
   readonly queued: InputQueued = { takeoff: false, telemark: false };
 
-  private readonly bindings: InputBindings;
+  private readonly callbacks: InputBindings;
+  private flat: Record<string, BindAction>;
+  private gameCodes: Set<string>;
+  private capturing = false;
   private keydown = (e: KeyboardEvent): void => this.onKeyDown(e);
   private keyup = (e: KeyboardEvent): void => this.onKeyUp(e);
+  private pointerUp = (e: PointerEvent): void => this.onPointerUp(e);
 
-  constructor(bindings: InputBindings) {
-    this.bindings = bindings;
+  constructor(bindings: BindingMap, callbacks: InputBindings) {
+    this.callbacks = callbacks;
+    this.flat = flattenBindings(bindings);
+    this.gameCodes = boundCodes(bindings);
+  }
+
+  /** Live swap from the Controls panel (never resets hold state mid-press). */
+  setBindings(bindings: BindingMap): void {
+    this.flat = flattenBindings(bindings);
+    this.gameCodes = boundCodes(bindings);
+  }
+
+  /** While true the game keyboard is paused for remap capture (rule 6). */
+  setCapture(active: boolean): void {
+    this.capturing = active;
+    if (active) {
+      // A captured remap must not strand a hold on the old key.
+      this.held.crouchHeld = false;
+      this.held.pitchUp = false;
+      this.held.pitchDown = false;
+      this.held.vOpen = false;
+    }
   }
 
   attach(): void {
     window.addEventListener('keydown', this.keydown);
     window.addEventListener('keyup', this.keyup);
+    window.addEventListener('pointerup', this.pointerUp);
   }
 
   detach(): void {
     window.removeEventListener('keydown', this.keydown);
     window.removeEventListener('keyup', this.keyup);
+    window.removeEventListener('pointerup', this.pointerUp);
   }
 
   /** Called by the engine after consuming edge-triggered intents. */
@@ -98,64 +136,74 @@ export class InputController {
 
   private onKeyDown(e: KeyboardEvent): void {
     if (isTextEntry(e.target)) return; // the pilot is writing, not jumping
-    if (!GAME_CODES.has(e.code)) return;
+    if (this.capturing) return; // the remap panel owns the keyboard
+    const ctrl = controlTarget(e.target);
+    if (ctrl && controlOwnedKey(ctrl, e.code)) return; // the control owns this key
+    if (e.code === 'Escape') {
+      if (ctrl) ctrl.blur(); // Escape hands focus back to the game
+      return;
+    }
+    const action = this.flat[e.code];
+    if (!action || !this.gameCodes.has(e.code)) return;
     // Controls (buttons/selects) must not swallow game keys or double-fire.
-    const t = e.target;
-    if (t instanceof HTMLElement && (t.matches('button, select') || t.isContentEditable)) t.blur();
+    if (ctrl) ctrl.blur();
     e.preventDefault();
     if (e.repeat) return;
-    switch (e.code) {
-      case 'Space':
+    this.fire(action);
+  }
+
+  private fire(action: BindAction): void {
+    switch (action) {
+      case 'crouch':
         this.held.crouchHeld = true;
         break;
-      case 'ArrowUp':
-      case 'KeyW':
+      case 'pitchUp':
         this.held.pitchUp = true;
         break;
-      case 'ArrowDown':
-      case 'KeyS':
+      case 'pitchDown':
         this.held.pitchDown = true;
         break;
-      case 'KeyV':
+      case 'vOpen':
         this.held.vOpen = true;
         break;
-      case 'KeyB': // M18: primary telemark key — adjacent to Space/V cluster
-      case 'KeyL':
-      case 'Enter':
+      case 'telemark':
         this.queued.telemark = true;
         break;
-      case 'KeyR':
-        this.bindings.onRestart();
+      case 'restart':
+        this.callbacks.onRestart();
         break;
-      case 'KeyC':
-        this.bindings.onCycleCamera();
+      case 'cycleCamera':
+        this.callbacks.onCycleCamera();
         break;
-      case 'Digit1':
-        this.bindings.onSetCamera(0);
+      case 'camera1':
+        this.callbacks.onSetCamera(0);
         break;
-      case 'Digit2':
-        this.bindings.onSetCamera(1);
+      case 'camera2':
+        this.callbacks.onSetCamera(1);
         break;
-      case 'Digit3':
-        this.bindings.onSetCamera(2);
+      case 'camera3':
+        this.callbacks.onSetCamera(2);
         break;
-      case 'Digit4':
-        this.bindings.onSetCamera(3);
+      case 'camera4':
+        this.callbacks.onSetCamera(3);
         break;
-      case 'Digit5':
-        this.bindings.onSetCamera(4);
+      case 'camera5':
+        this.callbacks.onSetCamera(4);
         break;
-      case 'Digit6':
-        this.bindings.onSetCamera(5);
+      case 'camera6':
+        this.callbacks.onSetCamera(5);
         break;
-      case 'KeyO':
-        this.bindings.onToggleOverlay();
+      case 'overlay':
+        this.callbacks.onToggleOverlay();
         break;
-      case 'KeyP':
-        this.bindings.onToggleStats();
+      case 'stats':
+        this.callbacks.onToggleStats();
         break;
-      case 'KeyT':
-        this.bindings.onToggleTheater();
+      case 'theater':
+        this.callbacks.onToggleTheater();
+        break;
+      case 'mute':
+        this.callbacks.onToggleMute();
         break;
     }
   }
@@ -163,25 +211,38 @@ export class InputController {
   // keyup has no typing guard on purpose: a key held while typing must
   // still release cleanly even if focus lands in a field before the lift.
   private onKeyUp(e: KeyboardEvent): void {
-    if (!GAME_CODES.has(e.code)) return;
-    e.preventDefault();
-    switch (e.code) {
-      case 'Space':
+    const action = this.flat[e.code];
+    if (!action || !this.gameCodes.has(e.code)) return;
+    // Mirrors the focus policy: never preventDefault a key a focused control
+    // needs (that would eat the button's Space-activation).
+    const ctrl = controlTarget(e.target);
+    if (!(ctrl && controlOwnedKey(ctrl, e.code))) e.preventDefault();
+    switch (action) {
+      case 'crouch':
+        // Only a release of a REAL hold is the extension cue: a Space lifted
+        // off a focused button (rule 2 skipped its keydown) must not fire a
+        // phantom takeoff mid-inrun — but the hold still clears below.
+        if (this.held.crouchHeld) this.queued.takeoff = true;
         this.held.crouchHeld = false;
-        // One-key takeoff: releasing the crouch near the edge is the extension.
-        this.queued.takeoff = true;
         break;
-      case 'ArrowUp':
-      case 'KeyW':
+      case 'pitchUp':
         this.held.pitchUp = false;
         break;
-      case 'ArrowDown':
-      case 'KeyS':
+      case 'pitchDown':
         this.held.pitchDown = false;
         break;
-      case 'KeyV':
+      case 'vOpen':
         this.held.vOpen = false;
         break;
+      default:
+        break;
     }
+  }
+
+  private onPointerUp(e: PointerEvent): void {
+    // Mouse users never strand focus on a control (rule 5): after clicking
+    // a button/select/summary, game keys must work again immediately.
+    const t = e.target;
+    if (t instanceof HTMLElement && t.matches('button, select, summary')) t.blur();
   }
 }

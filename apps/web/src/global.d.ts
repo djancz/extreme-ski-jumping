@@ -48,6 +48,11 @@ export interface EsjDebug {
   setQuality(tier: string): void;
   /** M41: one granular graphics override; invalid key/value is refused. */
   setGraphicsTweak(key: string, value: string): void;
+  /** M42: re-point one control; returns the refusal reason (conflict or
+   *  reserved key) verbatim, or null when the binding was accepted. */
+  setBinding(action: string, code: string): string | null;
+  /** M42: restore the full default key scheme. */
+  resetBindings(): void;
   /** M27: switch game mode ('quick'|'meet'|'comp'|'tournament'|'training'|'extreme'|'sandbox'). */
   setMode(v: string): void;
   /** M27: patch sandbox knobs (clamped, persisted; applies on the next run). */

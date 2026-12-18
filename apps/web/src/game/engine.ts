@@ -143,6 +143,15 @@ import {
   resolveGraphics,
   type GraphicsTweaks,
 } from './graphics.ts';
+import {
+  customSummary,
+  decodeBindings,
+  encodeBindings,
+  isBindAction,
+  labelList,
+  withBinding,
+  type BindingMap,
+} from './bindings.ts';
 
 const TICK_HZ = 240;
 const SIM_DT = 1 / TICK_HZ;
@@ -370,6 +379,9 @@ export interface HudSnapshot {
   graphics: GraphicsTweaks;
   /** Overrides actually deviating from the tier — the honest "custom" chip. */
   graphicsCustom: string[];
+  /** M42: live key map (action → codes) and the honest remap summary. */
+  bindings: BindingMap;
+  controlsCustom: string[];
   /** Difficulty axis (M20): rival field strength for meet/competition modes. */
   difficulty: DifficultyTier;
   /** Player assist level (M20); anything but 'off' tags records (ADR-0007). */
@@ -438,6 +450,10 @@ export interface E2eProbe {
   };
   /** Difficulty axes (M20), for live E2E assertion. */
   difficulty: DifficultyTier;
+  /** M42: live key map + the raw crouch hold, so the binding pipeline is
+   *  provable in a browser test without a millisecond-accurate typist. */
+  bindings: BindingMap;
+  crouchHeld: boolean;
   assist: AssistLevel;
   /** Wind factor of the last computed score (M22), for live sheet assertion. */
   windFactor: number | null;
@@ -568,8 +584,8 @@ export class GameEngine {
   /** M29 multiplayer presence client — presentation-only, like audio. */
   readonly mp = new MpClient();
   private readonly onGesture = (): void => this.audio.unlock();
-  private readonly onMuteKey = (e: KeyboardEvent): void => {
-    if (e.code !== 'KeyM') return;
+  /** M42: sound toggle — fired through the remappable bindings (KeyM default). */
+  private toggleMute(): void {
     this.audio.setMuted(!this.audio.isMuted);
     try {
       localStorage.setItem('esj-mute', this.audio.isMuted ? '1' : '0');
@@ -577,7 +593,7 @@ export class GameEngine {
       /* private mode */
     }
     this.notify();
-  };
+  }
   private drillVerdict: DrillVerdict | null = null;
   private drillStreak = 0;
   private comp: MeetState | null = null;
@@ -610,6 +626,8 @@ export class GameEngine {
   // Graphics (M41): tier preset + granular overrides, all presentation-only.
   private quality: QualityTier = 'medium';
   private tweaks: GraphicsTweaks = { ...DEFAULT_TWEAKS };
+  /** M42: remappable key map (data-driven, persisted; input layer only). */
+  private bindings: BindingMap = decodeBindings(null);
   // Record book overlay (M21).
   private statsOpen = false;
   private pointerNy = 0.5;
@@ -634,13 +652,17 @@ export class GameEngine {
       /* private mode */
     }
     this.audio = new GameAudio(muted);
-    this.input = new InputController({
+    this.bindings = this.readBindings();
+    this.input = new InputController(this.bindings, {
       onRestart: () => this.restart(),
       onCycleCamera: () => this.cycleCamera(),
       onSetCamera: (i) => this.setCamera(i),
       onToggleOverlay: () => this.toggleOverlay(),
       onToggleStats: () => this.toggleStats(),
       onToggleTheater: () => this.toggleTheater(),
+      // M42: mute joins the remappable data map — it used to be a second
+      // hardcoded KeyM listener outside the input pipeline.
+      onToggleMute: () => this.toggleMute(),
     });
     this.input.attach();
     window.addEventListener('pointermove', this.onPointerMove);
@@ -772,7 +794,6 @@ export class GameEngine {
     // Audio needs a user gesture (autoplay policy); M toggles sound.
     window.addEventListener('keydown', this.onGesture, { once: true });
     window.addEventListener('pointerdown', this.onGesture, { once: true });
-    window.addEventListener('keydown', this.onMuteKey);
     if (import.meta.env.DEV) {
       window.__esj = {
         sim: this.sim,
@@ -857,6 +878,9 @@ export class GameEngine {
           if (tier === 'low' || tier === 'medium' || tier === 'high') this.setQuality(tier);
         },
         setGraphicsTweak: (key: string, value: string) => this.setGraphicsTweak(key, value),
+        // M42 remapping (E2E): returns the verbatim refusal or null.
+        setBinding: (action: string, code: string) => this.setBinding(action, code),
+        resetBindings: () => this.resetBindings(),
         // M27 modes: live mode switch + sandbox knob patches (E2E wiring).
         setMode: (v: string) => {
           if (isGameMode(v)) this.setMode(v);
@@ -895,7 +919,6 @@ export class GameEngine {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('keydown', this.onGesture);
     window.removeEventListener('pointerdown', this.onGesture);
-    window.removeEventListener('keydown', this.onMuteKey);
     this.audio.dispose();
     this.mp.dispose();
     this.scene.dispose();
@@ -1441,34 +1464,36 @@ export class GameEngine {
 
   /** What pressing R does right now. */
   private retryHint(): string {
-    if (this.mode === 'training') return 'R — next attempt';
+    // M42: the hint names the LIVE restart key, never a hardcoded 'R'.
+    const R = labelList(this.bindings, 'restart');
+    if (this.mode === 'training') return `${R} — next attempt`;
     const t = this.tour;
     if (this.mode === 'tournament' && t) {
-      if (t.phase !== 'playing') return 'R starts a new tournament';
-      if (this.score === null) return 'Press R to jump again';
-      if (t.stageIdx === 0) return 'Cut is in — R starts cup round 1';
+      if (t.phase !== 'playing') return `${R} starts a new tournament`;
+      if (this.score === null) return `Press ${R} to jump again`;
+      if (t.stageIdx === 0) return `Cut is in — ${R} starts cup round 1`;
       if (t.stageIdx < FOUR_HILLS.stageHills.length - 1)
-        return `Cup round ${t.stageIdx} done — R starts round ${t.stageIdx + 1}`;
-      return 'R starts a new tournament';
+        return `Cup round ${t.stageIdx} done — ${R} starts round ${t.stageIdx + 1}`;
+      return `${R} starts a new tournament`;
     }
     if (this.mode === 'career' && t) {
       const c = this.career;
       if (t.phase !== 'playing') {
         return weekendIdxOf(c) === 0
-          ? `R starts Season ${currentSeason(c).seasonNum}`
-          : `R starts weekend ${weekendIdxOf(c) + 1}/${WEEKENDS_PER_SEASON}`;
+          ? `${R} starts Season ${currentSeason(c).seasonNum}`
+          : `${R} starts weekend ${weekendIdxOf(c) + 1}/${WEEKENDS_PER_SEASON}`;
       }
-      if (this.score === null) return 'Press R to jump again';
-      if (t.stageIdx === 0) return 'Cut is in — R starts cup round 1';
+      if (this.score === null) return `Press ${R} to jump again`;
+      if (t.stageIdx === 0) return `Cut is in — ${R} starts cup round 1`;
       if (t.stageIdx < FOUR_HILLS.stageHills.length - 1)
-        return `Cup round ${t.stageIdx} done — R starts round ${t.stageIdx + 1}`;
-      return 'R moves the season on';
+        return `Cup round ${t.stageIdx} done — ${R} starts round ${t.stageIdx + 1}`;
+      return `${R} moves the season on`;
     }
     const c = this.comp;
-    if (!c || this.score === null) return 'Press R to jump again';
-    if (c.rounds > 1 && c.roundIdx === c.rounds - 1) return 'R starts a new competition';
-    if (c.rounds > 1) return `Round ${c.roundIdx + 1} done — R starts round ${c.roundIdx + 2}`;
-    return 'R — rivals jump again';
+    if (!c || this.score === null) return `Press ${R} to jump again`;
+    if (c.rounds > 1 && c.roundIdx === c.rounds - 1) return `${R} starts a new competition`;
+    if (c.rounds > 1) return `Round ${c.roundIdx + 1} done — ${R} starts round ${c.roundIdx + 2}`;
+    return `${R} — rivals jump again`;
   }
 
   setQuality(tier: QualityTier): void {
@@ -1509,6 +1534,54 @@ export class GameEngine {
     } catch {
       return { ...DEFAULT_TWEAKS };
     }
+  }
+
+  // ── M42 input remapping ──────────────────────────────────────────────────
+
+  private readBindings(): BindingMap {
+    try {
+      return decodeBindings(localStorage.getItem('esj-keys'));
+    } catch {
+      return decodeBindings(null);
+    }
+  }
+
+  /** Re-point one action. Returns null on success or the verbatim refusal
+   *  (conflict/reservation) for the UI to show — the map NEVER steals a key
+   *  an action already owns (M42 honesty rule). */
+  setBinding(action: string, code: string): string | null {
+    if (!isBindAction(action)) return `unknown control ${action}`;
+    const res = withBinding(this.bindings, action, code);
+    if (res.error) return res.error;
+    this.bindings = res.map;
+    this.input.setBindings(this.bindings);
+    this.notify();
+    try {
+      localStorage.setItem('esj-keys', encodeBindings(this.bindings));
+    } catch {
+      /* private mode — the session still remaps, it just won't survive */
+    }
+    return null;
+  }
+
+  resetBindings(): void {
+    this.bindings = decodeBindings(null);
+    this.input.setBindings(this.bindings);
+    this.notify();
+    try {
+      localStorage.removeItem('esj-keys');
+    } catch {
+      /* private mode */
+    }
+  }
+
+  /** Pause the game keyboard while the Controls panel captures a key. */
+  beginRemapCapture(): void {
+    this.input.setCapture(true);
+  }
+
+  endRemapCapture(): void {
+    this.input.setCapture(false);
   }
 
   /** Flight steering device (M17): keyboard keys, pointer-follow, pointer-drag. */
@@ -2346,6 +2419,8 @@ export class GameEngine {
       quality: this.quality,
       graphics: { ...this.tweaks },
       graphicsCustom: resolveGraphics(this.quality, this.tweaks).deviations,
+      bindings: this.bindings,
+      controlsCustom: customSummary(this.bindings),
       difficulty: this.difficulty,
       assist: this.assist,
       weather: this.weatherPref,
@@ -2408,6 +2483,8 @@ export class GameEngine {
         snowOn: gfx.settings.snow,
         deviations: gfx.deviations,
       },
+      bindings: this.bindings,
+      crouchHeld: this.input.held.crouchHeld,
       difficulty: this.difficulty,
       assist: this.assist,
       windFactor: this.score?.windFactor ?? null,

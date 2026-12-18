@@ -11,6 +11,7 @@ import { recordTags } from '../game/stats.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
 import { RENDER_SCALES } from '../game/graphics.ts';
+import { ACTION_LABELS, BIND_ACTIONS, labelList, type BindAction } from '../game/bindings.ts';
 import { THEATER_SPEEDS } from '../game/theater.ts';
 import { WEATHER_IDS, WEATHERS, type WeatherId } from '../game/weather.ts';
 
@@ -132,15 +133,26 @@ function mpErrorText(err: string, roomCode: string | null, serverNote?: string |
   return MP_ERROR_TEXT[err] ?? err;
 }
 
-const CUE_TEXT: Record<HudCue, string> = {
-  'roll-in': 'Hold SPACE to crouch and charge the takeoff',
-  crouch: 'Charge building — release SPACE just before the edge',
-  release: 'RELEASE NOW',
-  flight: 'Steady the skis: ↑ ↓ · V opens the style',
-  telemark: 'TELEMARK — press B',
-  outrun: 'Outrun — ride it out',
-  crash: 'Crashed — R to jump again',
-  finished: 'R to jump again',
+// M42: cue texts name the LIVE keys — remapping cannot make them lie.
+const CUE_TEXT = (cue: HudCue, k: (a: BindAction) => string): string => {
+  switch (cue) {
+    case 'roll-in':
+      return `Hold ${k('crouch')} to crouch and charge the takeoff`;
+    case 'crouch':
+      return `Charge building — release ${k('crouch')} just before the edge`;
+    case 'release':
+      return 'RELEASE NOW';
+    case 'flight':
+      return `Steady the skis: ${k('pitchUp')} ${k('pitchDown')} · ${k('vOpen')} opens the style`;
+    case 'telemark':
+      return `TELEMARK — press ${k('telemark')}`;
+    case 'outrun':
+      return 'Outrun — ride it out';
+    case 'crash':
+      return `Crashed — ${k('restart')} to jump again`;
+    case 'finished':
+      return `${k('restart')} to jump again`;
+  }
 };
 
 const OUTCOME_TEXT: Record<string, string> = {
@@ -432,6 +444,32 @@ function Hud({ engine }: { engine: GameEngine }) {
   const th = s.theater; // const: keeps non-null narrowing inside JSX callbacks
   const ch = s.challenge; // M27 extreme challenge
   const sb = s.sandbox; // M27 sandbox knobs
+  const kb = (a: BindAction): string => labelList(s.bindings, a); // M42 live key labels
+  // M42 remapping capture: while set, the panel owns the keyboard (input.ts
+  // rule 6) — a press either rebinds or shows the verbatim refusal, and
+  // Escape cancels. Tab stays with the browser (never bound, never captured).
+  const [remapFor, setRemapFor] = useState<BindAction | null>(null);
+  const [bindError, setBindError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!remapFor) return;
+    engine.beginRemapCapture();
+    const onKey = (e: KeyboardEvent): void => {
+      e.preventDefault(); // no scroll, no button activation, no game key
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        setRemapFor(null);
+        return;
+      }
+      const err = engine.setBinding(remapFor, e.code);
+      if (err) setBindError(err);
+      else setRemapFor(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      engine.endRemapCapture();
+    };
+  }, [remapFor, engine]);
   // M29 multiplayer lobby: panel state is UI-local; presence lives in s.mp.
   // Arriving via an invite link (?room=) shows the panel immediately — a
   // hidden join result reads as "not working".
@@ -614,6 +652,55 @@ function Hud({ engine }: { engine: GameEngine }) {
           </label>
           <p className="dim">Presentation only — physics, scoring and records ignore all of it.</p>
         </details>
+        <details className="gfx-adv" data-testid="hud-controls">
+          <summary>
+            Controls
+            {s.controlsCustom.length > 0 && (
+              <span className="gfx-custom" data-testid="hud-controls-custom">
+                remapped — {s.controlsCustom.join(' · ')}
+              </span>
+            )}
+          </summary>
+          <div className="bind-list" role="group" aria-label="key bindings">
+            {BIND_ACTIONS.map((a) => (
+              <div className="bind-row" key={a}>
+                <span className="bind-action">{ACTION_LABELS[a]}</span>
+                <button
+                  type="button"
+                  className={remapFor === a ? 'bind-capturing' : undefined}
+                  data-testid={`hud-bind-${a}`}
+                  aria-label={`Rebind ${ACTION_LABELS[a]} — currently ${kb(a)}`}
+                  onClick={() => {
+                    setBindError(null);
+                    setRemapFor(remapFor === a ? null : a);
+                  }}
+                >
+                  {remapFor === a ? 'press key…' : kb(a)}
+                </button>
+              </div>
+            ))}
+          </div>
+          {bindError && (
+            <p className="bind-error" role="alert" data-testid="hud-bind-error">
+              {bindError}
+            </p>
+          )}
+          <button
+            type="button"
+            data-testid="hud-bind-reset"
+            onClick={() => {
+              engine.resetBindings();
+              setBindError(null);
+              setRemapFor(null);
+            }}
+          >
+            Reset to defaults
+          </button>
+          <p className="dim">
+            Pick a control, then press a key — Tab, Escape and browser shortcuts stay with the
+            browser. Theater transport keys aren&rsquo;t remappable yet.
+          </p>
+        </details>
         <label>
           Weather
           <select
@@ -676,7 +763,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             value={s.flightControl}
             onChange={(e) => engine.setFlightControl(e.target.value as FlightControlMode)}
           >
-            <option value="keyboard">Keys (↑↓)</option>
+            <option value="keyboard">Keys (pitch keys)</option>
             <option value="follow">Mouse: follow</option>
             <option value="drag">Mouse: drag</option>
           </select>
@@ -812,7 +899,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           ? 'Steady the skis: ride inside the ribbon · V opens the style'
           : mpRoundLive && (s.cue === 'crash' || s.cue === 'finished')
             ? 'Jump stands — one attempt per round'
-            : CUE_TEXT[s.cue]}
+            : CUE_TEXT(s.cue, kb)}
       </div>
 
       {s.takeoff && fresh(s.takeoff.timeS) && (
@@ -850,7 +937,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         >
           <span className="big">{s.landing.distanceM.toFixed(1)}</span>
           <span className="unit">m</span>
-          <div className="outcome" data-testid="hud-outcome">
+          <div className="outcome" role="status" data-testid="hud-outcome">
             {OUTCOME_TEXT[s.landing.outcome] ?? s.landing.outcome}
           </div>
           <div className="outcome-note">{outcomeNote(s.landing.distanceM, s.kM, s.hsM)}</div>
@@ -1368,7 +1455,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             data-testid="btn-watch-replay"
             onClick={() => engine.toggleTheater()}
           >
-            ▶ Watch last jump (T)
+            ▶ Watch last jump ({kb('theater')})
           </button>
         </div>
       )}
@@ -1389,7 +1476,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               data-testid="theater-close"
               onClick={() => engine.closeTheater()}
             >
-              ✕ close (T)
+              ✕ close ({kb('theater')})
             </button>
           </div>
           <div className="theater-track" data-testid="theater-track">
@@ -1502,19 +1589,20 @@ function Hud({ engine }: { engine: GameEngine }) {
             </p>
           )}
           <p className="dim">
-            SPACE play/pause · ←/→ frame-step (Shift ×10) · C / 1–6 cameras · O vectors · T close
+            SPACE play/pause · ←/→ frame-step (Shift ×10) · {kb('cycleCamera')} / {kb('camera1')}–
+            {kb('camera6')} cameras · {kb('overlay')} vectors · {kb('theater')} close
           </p>
         </div>
       )}
 
       <div className="panel panel-br dim" data-testid="hud-keys">
         {s.flightControl === 'keyboard'
-          ? 'SPACE crouch/takeoff · ↑↓ pitch · V style · B telemark · R restart · C camera · O debug · M sound'
+          ? `${kb('crouch')} crouch/takeoff · ${kb('pitchUp')} ${kb('pitchDown')} pitch · ${kb('vOpen')} style · ${kb('telemark')} telemark · ${kb('restart')} restart · ${kb('cycleCamera')} camera · ${kb('overlay')} debug · ${kb('mute')} sound`
           : s.flightControl === 'follow'
-            ? 'SPACE crouch/takeoff · aim the ribbon with the mouse (centre = ride it) · V style · B telemark · R'
-            : 'SPACE crouch/takeoff · mouse up/down = pitch rate · V style · B telemark · R'}
-        {s.muted ? ' · MUTED' : ''} · P record book
-        {s.replayAvailable ? ' · T replay' : ''}
+            ? `${kb('crouch')} crouch/takeoff · aim the ribbon with the mouse (centre = ride it) · ${kb('vOpen')} style · ${kb('telemark')} telemark · ${kb('restart')}`
+            : `${kb('crouch')} crouch/takeoff · mouse up/down = pitch rate · ${kb('vOpen')} style · ${kb('telemark')} telemark · ${kb('restart')}`}
+        {s.muted ? ' · MUTED' : ''} · {kb('stats')} record book
+        {s.replayAvailable ? ` · ${kb('theater')} replay` : ''}
         <br />
         cameras 1–{CAMERA_MODES.length}: side · chase · cockpit · TV · fan POV · overview
       </div>

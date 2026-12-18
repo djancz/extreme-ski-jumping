@@ -5,9 +5,12 @@
   --esj-deep: #12212e;
   --esj-accent: #1f6fff;
   --esj-accent-soft: #79aaff;
-  --esj-panel: rgba(18, 33, 46, 0.62);
+  /* M42: AA-checked — every text token clears 4.5:1 even over the brightest pixel */
+  --esj-panel: rgba(18, 33, 46, 0.88);
   --esj-good: #2ecc40;
-  --esj-warn: #ffdc00;
+  /* M42: pale amber — AA on any panel (9.45:1 worst case) and ≥1.5 luminance
+   * separation from good under prot/deut/trit CVD simulation */
+  --esj-warn: #ffe98a;
   font-family:
     system-ui,
     -apple-system,
@@ -141,6 +144,49 @@ body {
   font-style: italic;
 }
 
+/* M42: Controls remapping panel — one row per action, keys shown as data. */
+.bind-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+}
+.bind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bind-action {
+  opacity: 0.9;
+}
+.bind-list button {
+  background: rgba(121, 170, 255, 0.14);
+  border: 1px solid rgba(121, 170, 255, 0.4);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  min-width: 64px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.bind-list button.bind-capturing {
+  background: rgba(255, 233, 138, 0.18);
+  border-color: var(--esj-warn);
+  color: var(--esj-warn);
+}
+.bind-error {
+  color: var(--esj-warn);
+  margin: 4px 0;
+}
+
+/* M42: keyboard users must always see where focus is. */
+.hud-layer :focus-visible {
+  outline: 2px solid var(--esj-accent-soft);
+  outline-offset: 2px;
+}
+
 /* Record book (M21) */
 .panel-stats {
   top: 14px;
@@ -185,7 +231,7 @@ body {
   opacity: 0.85;
 }
 .dim {
-  opacity: 0.55;
+  opacity: 0.68; /* M42: measured — 0.55 fell below WCAG AA on the panel over snow */
 }
 
 .big {

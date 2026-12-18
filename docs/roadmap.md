@@ -934,18 +934,48 @@ select keeps saying the tier, and the "Advanced graphics" disclosure grows a
 chip listing exactly the active deviations until they return to auto. Workload
 claims stay MEASURED, not asserted: `scene.gfxStats()` reports the renderer's
 real pixel ratio, shadow flag and visible-triangle budget (the E2E asserts a
+triangle drop above 10 % when dressing goes off); no fps numbers are quoted
+from software rendering. Production-path finding: the HUD layer's
+pointer-events whitelist lacked `<summary>`, so no human could have opened
+the panel either — fixed in CSS, proven by a real click in the browser, not
+`force: true`. Verified: 16 new unit tests (preset parity with the historical
+tiers, override precedence, invisible-override honesty, stable-order codec,
+junk in storage → presets, scale guards + environment prefix stability); two
+browser E2Es — toggles driven through the HUD selects changing measured
+renderer facts, chip appearing/vanishing honestly, and persistence across
+reloads including a corrupt-storage degradation run — plus
+weather/tournament/ghosts/jump E2E regression.
 
-> 10 % triangle drop when dressing goes off); no fps numbers are quoted from
-> software rendering. Production-path finding: the HUD layer's pointer-events
-> whitelist lacked `<summary>`, so no human could have opened the panel either —
-> fixed in CSS, proven by a real click in the browser, not `force: true`.
-> Verified: 16 new unit tests (preset parity with the historical tiers, override
-> precedence, invisible-override honesty, stable-order codec, junk in storage
-> → presets, scale guards + environment prefix stability); two browser E2Es —
-> toggles driven through the HUD selects changing measured renderer facts, chip
-> appearing/vanishing honestly, and persistence across reloads including a
-> corrupt-storage degradation run — plus weather/tournament/ghosts/jump E2E
-> regression.
+**M42 (2026-12-18):** ✅ Accessibility pass (design §12). _Remappable keys:_ every game key
+moved out of the hardcoded switch into `game/bindings.ts` (pure data) — defaults reproduce
+the historical scheme exactly, including aliases (W/S, B/L/Enter) and the previously
+orphaned KeyM mute (now a real action, second listener deleted). The HUD Controls panel
+rebinds a control by click-then-press; conflicts are REFUSED verbatim, never stolen ("V
+already belongs to V-style"), reserved keys (Tab, Escape, browser shortcuts) stay with the
+browser, and the codec persists deviations-only, junk-tolerant first-wins like M41's
+tweaks. The help footer renders from the LIVE map — it cannot lie about keys. _Keyboard
+operability (measured defects fixed):_ focused controls own their activation keys — Space
+activates a focused button/summary (previously the game swallowed it), arrows operate a
+focused select, and the range sliders were keyboard-unreachable (arrows were stolen into
+pitch — fixed); Escape hands focus back; pointer-up blurs controls so mouse users never
+strand game keys; remap capture pauses the game keyboard. A phantom-takeoff edge (Space
+released off a focused button) was found and fixed at the queue level. _Screen-reader
+pass:_ every visible HUD control carries an accessible name (E2E audits the live DOM),
+outcome reads as a `role=status` live region, `:focus-visible` rings on all controls.
+_Colorblind-safe UI, measured:_ the palette test parses the real CSS and computes WCAG
+ratios worst-case (panel over the brightest scene pixel) — which FAILED at the old tokens,
+so the panel went 0.62→0.88 alpha, `.dim` 0.55→0.68 and warn became pale amber #ffe98a;
+all text tokens now clear 4.5:1, and good/warn stay luminance-separated under
+Viénot–Brettel–Mollon prot/deut/trit simulation (1.56/1.90/1.69 — green+yellow alone was
+1.37 under protanopia). Verified: 24 new unit tests (337 total); 3 browser E2Es —
+accessible-name audit of the live HUD, Tab ring + Space-opens-menu with no phantom crouch,
+slider/select keyboard ownership, and the full remap pipeline through the production UI
+including a gameplay proof (crouch rebound to J: holding J charges the takeoff,
+probe-measured; unbound Space touches nothing) — plus regression across all 14 other specs
+(50 tests), including the "type the room code with real mouse and keyboard" test and the
+jump pilot. Honest limits: theater transport keys stay hardcoded (the panel says so),
+remapping an action drops its aliases (Reset restores them), no gamepad exists yet, and
+crowd-cue subtitles remain open.
 
 ## Continuous re-evaluation
 

@@ -255,6 +255,22 @@ handle exposes the live graph; the E2E asserts layers spin up from real sim stat
 Target desktop browsers (evergreen two versions). Remappable keys, colorblind-safe UI,
 subtitles for crowd cues, difficulty spread as a feature. Mobile/tablet deferred; will not
 compromise desktop design.
+Implemented (M42): **remappable keys** — all bindings live in `game/bindings.ts` as data
+(defaults identical to the historical scheme); the HUD Controls panel rebinds by
+click-then-press, refuses conflicts verbatim instead of stealing keys, keeps Tab/Escape
+and browser shortcuts reserved, persists deviations-only and junk-tolerantly, and the
+help footer renders from the live map. Implemented (M42): **keyboard-operable HUD** —
+focused controls own their activation keys (Space activates buttons, arrows operate
+selects and sliders — sliders were previously unreachable by keyboard), Escape returns
+focus to the game, clicking a control never strands game keys, and all controls carry
+visible `:focus-visible` rings. Implemented (M42): **screen-reader-usable HUD** — every
+visible control exposes an accessible name (audited in E2E against the live DOM) and
+the landing outcome announces through a `role=status` region. Implemented (M42):
+**colorblind-safe palette, measured** — contrast ratios are computed against the real
+CSS in unit tests (WCAG AA for all text tokens, worst case = panel over the brightest
+scene pixel), and the semantic good/warn pair stays luminance-distinguishable under
+protanopia/deuteranopia/tritanopia simulation. Open: crowd-cue subtitles, gamepad
+support, and theater transport keys (still fixed).
 
 ## 13. Hill content strategy
 
