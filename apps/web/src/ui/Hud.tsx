@@ -212,6 +212,14 @@ function cueText(f: LiveFrame, s: HudSnapshot, k: (a: BindAction) => string): st
   }
 }
 
+/** Human labels for the sandbox knobs (review H5: raw camelCase keys showed). */
+const SANDBOX_LABELS: Record<SandboxKey, string> = {
+  gravityScale: 'Gravity ×',
+  airDensityScale: 'Air density ×',
+  massKg: 'Mass (kg)',
+  headwindMs: 'Headwind (m/s)',
+};
+
 const OUTCOME_TEXT: Record<string, string> = {
   telemark: 'TELEMARK',
   landed: 'LANDED',
@@ -456,7 +464,12 @@ function CareerPanel({
           ? 'Saved in this browser only'
           : 'NOT SAVED — storage unavailable, this season lives only in this tab'}
       </p>
-      <button type="button" data-testid="hud-career-reset" onClick={() => engine.resetCareer()}>
+      <button
+        type="button"
+        className="btn"
+        data-testid="hud-career-reset"
+        onClick={() => engine.resetCareer()}
+      >
         Start a new career
       </button>
     </div>
@@ -512,6 +525,52 @@ function Hud({ engine }: { engine: GameEngine }) {
   // Escape cancels. Tab stays with the browser (never bound, never captured).
   const [remapFor, setRemapFor] = useState<BindAction | null>(null);
   const [bindError, setBindError] = useState<string | null>(null);
+  // Phase 7 HUD (critical review H1–H3): 'clean' (default) folds the settings
+  // into a menu drawer that auto-hides during runs and keeps the flight view
+  // free of boards; 'full' is the pre-Phase-7 dense layout, kept as an option.
+  const [hudMode, setHudMode] = useState<'clean' | 'full'>(() => {
+    try {
+      return localStorage.getItem('esj-hud') === 'full' ? 'full' : 'clean';
+    } catch {
+      return 'clean';
+    }
+  });
+  const clean = hudMode === 'clean';
+  const running = !s.atStart && (s.phase === 'inrun' || s.phase === 'flight');
+  const [menuOpen, setMenuOpen] = useState(true);
+  const runKey = s.atStart ? 'start' : running ? 'run' : 'rest';
+  const prevRunKey = useRef('');
+  useEffect(() => {
+    if (runKey === prevRunKey.current) return;
+    prevRunKey.current = runKey;
+    if (runKey === 'start') setMenuOpen(true); // parked: the menu is where choices live
+    if (runKey === 'run') setMenuOpen(false); // the run owns the screen
+  }, [runKey]);
+  const escRef = useRef({ theater: false, remap: false });
+  escRef.current = { theater: s.theater !== null, remap: remapFor !== null };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.code !== 'Escape') return;
+      if (escRef.current.theater || escRef.current.remap) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && t.matches('input[type="text"], input[type="number"]')) return;
+      setMenuOpen((o) => !o);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const [camFlashAt, setCamFlashAt] = useState(0);
+  const firstCam = useRef(true);
+  useEffect(() => {
+    if (firstCam.current) {
+      firstCam.current = false;
+      return;
+    }
+    setCamFlashAt(performance.now());
+  }, [s.cameraMode]);
+  const camVisible = !clean || s.overlayOn || performance.now() - camFlashAt < 2500;
+  const landedAge = s.landing ? s.timeS - s.landing.timeS : null;
+  const againReady = s.phase === 'stopped' || (landedAge !== null && landedAge >= 1);
   useEffect(() => {
     if (!remapFor) return;
     engine.beginRemapCapture();
@@ -592,321 +651,362 @@ function Hud({ engine }: { engine: GameEngine }) {
   return (
     <>
       <DeviceNote />
-      <div className="panel panel-tl" data-testid="hud-info">
-        <h2>{s.hillName}</h2>
-        <p>
-          HS {s.hsM} · K {s.kM} · {s.phase}
-        </p>
-        <label>
-          Hill
-          <select
-            data-testid="hud-hill-select"
-            disabled={mpRoundLive || s.mode === 'tournament' || s.mode === 'career'}
-            title={
-              s.mode === 'tournament' || s.mode === 'career'
-                ? 'The tournament flies its own hill list'
-                : undefined
-            }
-            value={s.hillId}
-            onChange={(e) => engine.setHill(e.target.value)}
-          >
-            {hills.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name} (HS{h.hsM})
-              </option>
-            ))}
-            {s.proceduralSeed !== null && (
-              <option value={s.hillId}>
-                {s.hillName} (HS{s.hsM}) · generated
-              </option>
-            )}
-          </select>
-        </label>
-        <label>
-          Physics
-          <select
-            data-testid="hud-profile-select"
-            disabled={mpRoundLive}
-            value={s.profileId}
-            onChange={(e) => engine.setProfile(e.target.value as ProfileId)}
-          >
-            <option value="realistic">realistic</option>
-            <option value="arcade">arcade</option>
-            <option value="extreme">extreme</option>
-          </select>
-        </label>
-        <label>
-          Graphics
-          <select
-            data-testid="hud-quality-select"
-            disabled={mpRoundLive}
-            value={s.quality}
-            onChange={(e) => engine.setQuality(e.target.value as QualityTier)}
-          >
-            <option value="low">low</option>
-            <option value="medium">medium</option>
-            <option value="high">high</option>
-          </select>
-        </label>
-        <details className="gfx-adv" data-testid="hud-graphics">
-          <summary>
-            Advanced graphics
-            {s.graphicsCustom.length > 0 && (
-              <span className="gfx-custom" data-testid="hud-graphics-custom">
-                custom — {s.graphicsCustom.join(' · ')}
-              </span>
-            )}
-          </summary>
-          <label>
-            Shadows
-            <select
-              data-testid="hud-gfx-shadows"
-              disabled={mpRoundLive}
-              value={s.graphics.shadows}
-              onChange={(e) => engine.setGraphicsTweak('shadows', e.target.value)}
+      <div
+        className={`panel panel-tl${clean && !menuOpen ? ' collapsed' : ''}`}
+        data-testid="hud-info"
+      >
+        <div className="tl-head">
+          <h2>{s.hillName}</h2>
+          {clean && (
+            <button
+              type="button"
+              className="btn btn-ghost menu-toggle"
+              data-testid="hud-menu-toggle"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((o) => !o)}
             >
-              <option value="auto">auto — {s.quality === 'low' ? 'off' : 'on'}</option>
-              <option value="on">on</option>
-              <option value="off">off</option>
-            </select>
-          </label>
-          <label>
-            Render scale
-            <select
-              data-testid="hud-gfx-scale"
-              disabled={mpRoundLive}
-              value={s.graphics.renderScale}
-              onChange={(e) => engine.setGraphicsTweak('renderScale', e.target.value)}
-            >
-              <option value="auto">
-                auto — ≤{s.quality === 'high' ? '2' : s.quality === 'medium' ? '1.5' : '1'}× dpr
-              </option>
-              {RENDER_SCALES.filter((v) => v !== 'auto').map((v) => (
-                <option key={v} value={v}>
-                  {v}×
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            World dressing
-            <select
-              data-testid="hud-gfx-dressing"
-              disabled={mpRoundLive}
-              value={s.graphics.dressing}
-              onChange={(e) => engine.setGraphicsTweak('dressing', e.target.value)}
-            >
-              <option value="auto">auto — full</option>
-              <option value="sparse">sparse</option>
-              <option value="off">off</option>
-            </select>
-          </label>
-          <label>
-            Snowfall
-            <select
-              data-testid="hud-gfx-snow"
-              disabled={mpRoundLive}
-              value={s.graphics.snow}
-              onChange={(e) => engine.setGraphicsTweak('snow', e.target.value)}
-            >
-              <option value="auto">auto — follow weather</option>
-              <option value="off">off</option>
-            </select>
-          </label>
-          <p className="dim">Presentation only — physics, scoring and records ignore all of it.</p>
-        </details>
-        <details className="gfx-adv" data-testid="hud-controls">
-          <summary>
-            Controls
-            {s.controlsCustom.length > 0 && (
-              <span className="gfx-custom" data-testid="hud-controls-custom">
-                remapped — {s.controlsCustom.join(' · ')}
-              </span>
-            )}
-          </summary>
-          <label>
-            Takeoff
-            <select
-              data-testid="hud-takeoff-select"
-              value={s.controls.takeoff}
-              onChange={(e) => engine.setControls({ takeoff: e.target.value as TakeoffScheme })}
-            >
-              <option value="press">Press at the gate</option>
-              <option value="hold">Hold &amp; release (classic)</option>
-            </select>
-          </label>
-          <label>
-            V-style
-            <select
-              data-testid="hud-v-select"
-              value={s.controls.v}
-              onChange={(e) => engine.setControls({ v: e.target.value as VScheme })}
-            >
-              <option value="auto">Opens automatically</option>
-              <option value="manual">Hold the V key</option>
-            </select>
-          </label>
-          <label>
-            Start bar
-            <select
-              data-testid="hud-startbar-select"
-              value={s.controls.startBar}
-              onChange={(e) => engine.setControls({ startBar: e.target.value as 'on' | 'off' })}
-            >
-              <option value="on">Wait for my go</option>
-              <option value="off">Start runs at once</option>
-            </select>
-          </label>
-          <div className="bind-list" role="group" aria-label="key bindings">
-            {BIND_ACTIONS.map((a) => (
-              <div className="bind-row" key={a}>
-                <span className="bind-action">{ACTION_LABELS[a]}</span>
-                <button
-                  type="button"
-                  className={remapFor === a ? 'bind-capturing' : undefined}
-                  data-testid={`hud-bind-${a}`}
-                  aria-label={`Rebind ${ACTION_LABELS[a]} — currently ${kb(a)}`}
-                  onClick={() => {
-                    setBindError(null);
-                    setRemapFor(remapFor === a ? null : a);
-                  }}
-                >
-                  {remapFor === a ? 'press key…' : kb(a)}
-                </button>
-              </div>
-            ))}
-          </div>
-          {bindError && (
-            <p className="bind-error" role="alert" data-testid="hud-bind-error">
-              {bindError}
-            </p>
+              {menuOpen ? 'Hide' : '☰ Menu'} <kbd>Esc</kbd>
+            </button>
           )}
-          <button
-            type="button"
-            data-testid="hud-bind-reset"
-            onClick={() => {
-              engine.resetBindings();
-              setBindError(null);
-              setRemapFor(null);
-            }}
-          >
-            Reset to defaults
-          </button>
-          <p className="dim">
-            Pick a control, then press a key — Tab, Escape and browser shortcuts stay with the
-            browser. Theater transport keys aren&rsquo;t remappable yet.
-          </p>
-        </details>
-        <label>
-          Weather
-          <select
-            data-testid="hud-weather-select"
-            disabled={mpRoundLive}
-            value={s.weather}
-            onChange={(e) => engine.setWeather(e.target.value)}
-          >
-            <option value="auto">auto — {WEATHERS[s.weatherActive].label.toLowerCase()}</option>
-            {WEATHER_IDS.map((w: WeatherId) => (
-              <option key={w} value={w}>
-                {WEATHERS[w].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Mode
-          <select
-            data-testid="hud-mode-select"
-            disabled={mpRoundLive}
-            value={s.mode}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (isGameMode(v)) engine.setMode(v);
-            }}
-          >
-            <option value="quick">Quick Jump</option>
-            <option value="training">Training</option>
-            <option value="meet">5-Bot Meet</option>
-            <option value="comp">2-Round Competition</option>
-            <option value="tournament">Four Hills Tournament</option>
-            <option value="career">Career Season</option>
-            <option value="extreme">Extreme Challenge</option>
-            <option value="sandbox">Sandbox</option>
-          </select>
-        </label>
-        {(s.meeting || (s.tour && !s.career)) && (
+        </div>
+        <p>
+          HS {s.hsM} · K {s.kM}
+          {clean ? '' : ` · ${s.phase}`}
+        </p>
+        <div className="menu-body">
           <label>
-            Field
+            Hill
             <select
-              data-testid="hud-difficulty-select"
+              data-testid="hud-hill-select"
+              disabled={mpRoundLive || s.mode === 'tournament' || s.mode === 'career'}
+              title={
+                s.mode === 'tournament' || s.mode === 'career'
+                  ? 'The tournament flies its own hill list'
+                  : undefined
+              }
+              value={s.hillId}
+              onChange={(e) => engine.setHill(e.target.value)}
+            >
+              {hills.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name} (HS{h.hsM})
+                </option>
+              ))}
+              {s.proceduralSeed !== null && (
+                <option value={s.hillId}>
+                  {s.hillName} (HS{s.hsM}) · generated
+                </option>
+              )}
+            </select>
+          </label>
+          <label>
+            Physics
+            <select
+              data-testid="hud-profile-select"
               disabled={mpRoundLive}
-              value={s.difficulty}
-              onChange={(e) => engine.setDifficulty(e.target.value as DifficultyTier)}
+              value={s.profileId}
+              onChange={(e) => engine.setProfile(e.target.value as ProfileId)}
             >
-              {DIFFICULTY_TIERS.map((t) => (
-                <option key={t} value={t}>
-                  {DIFFICULTY_LABELS[t]}
-                </option>
-              ))}
+              <option value="realistic">realistic</option>
+              <option value="arcade">arcade</option>
+              <option value="extreme">extreme</option>
             </select>
           </label>
-        )}
-        <label>
-          Fly
-          <select
-            data-testid="hud-control-select"
-            disabled={mpRoundLive}
-            value={s.flightControl}
-            onChange={(e) => engine.setFlightControl(e.target.value as FlightControlMode)}
-          >
-            <option value="hold">Keys (attitude hold)</option>
-            <option value="keyboard">Keys (direct)</option>
-            <option value="follow">Mouse: follow</option>
-            <option value="drag">Mouse: drag</option>
-          </select>
-        </label>
-        {!mpOpen && s.mp.code === null && (
-          <button
-            type="button"
-            className="mp-open"
-            data-testid="hud-mp-open"
-            onClick={() => {
-              setMpOpen(true);
-              engine.mp.browseRecords(s.hillId); // M34: show what the server remembers
-            }}
-          >
-            Multiplayer
-          </button>
-        )}
-        <label>
-          Assist
-          <select
-            data-testid="hud-assist-select"
-            disabled={mpRoundLive}
-            value={s.assist}
-            onChange={(e) => engine.setAssist(e.target.value as AssistLevel)}
-          >
-            <option value="off">None</option>
-            <option value="standard">Standard</option>
-            <option value="beginner">Beginner</option>
-          </select>
-        </label>
-        {s.training && (
           <label>
-            Drill
+            Graphics
             <select
-              data-testid="hud-drill-select"
-              value={s.training.id}
-              onChange={(e) => engine.setDrill(e.target.value as DrillId)}
+              data-testid="hud-quality-select"
+              disabled={mpRoundLive}
+              value={s.quality}
+              onChange={(e) => engine.setQuality(e.target.value as QualityTier)}
             >
-              {DRILLS.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.label}
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+            </select>
+          </label>
+          <details className="gfx-adv" data-testid="hud-graphics">
+            <summary>
+              Advanced graphics
+              {s.graphicsCustom.length > 0 && (
+                <span className="gfx-custom" data-testid="hud-graphics-custom">
+                  custom — {s.graphicsCustom.join(' · ')}
+                </span>
+              )}
+            </summary>
+            <label>
+              Shadows
+              <select
+                data-testid="hud-gfx-shadows"
+                disabled={mpRoundLive}
+                value={s.graphics.shadows}
+                onChange={(e) => engine.setGraphicsTweak('shadows', e.target.value)}
+              >
+                <option value="auto">auto — {s.quality === 'low' ? 'off' : 'on'}</option>
+                <option value="on">on</option>
+                <option value="off">off</option>
+              </select>
+            </label>
+            <label>
+              Render scale
+              <select
+                data-testid="hud-gfx-scale"
+                disabled={mpRoundLive}
+                value={s.graphics.renderScale}
+                onChange={(e) => engine.setGraphicsTweak('renderScale', e.target.value)}
+              >
+                <option value="auto">
+                  auto — ≤{s.quality === 'high' ? '2' : s.quality === 'medium' ? '1.5' : '1'}× dpr
+                </option>
+                {RENDER_SCALES.filter((v) => v !== 'auto').map((v) => (
+                  <option key={v} value={v}>
+                    {v}×
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              World dressing
+              <select
+                data-testid="hud-gfx-dressing"
+                disabled={mpRoundLive}
+                value={s.graphics.dressing}
+                onChange={(e) => engine.setGraphicsTweak('dressing', e.target.value)}
+              >
+                <option value="auto">auto — full</option>
+                <option value="sparse">sparse</option>
+                <option value="off">off</option>
+              </select>
+            </label>
+            <label>
+              Snowfall
+              <select
+                data-testid="hud-gfx-snow"
+                disabled={mpRoundLive}
+                value={s.graphics.snow}
+                onChange={(e) => engine.setGraphicsTweak('snow', e.target.value)}
+              >
+                <option value="auto">auto — follow weather</option>
+                <option value="off">off</option>
+              </select>
+            </label>
+            <label>
+              HUD
+              <select
+                data-testid="hud-density-select"
+                value={hudMode}
+                onChange={(e) => {
+                  const v = e.target.value === 'full' ? 'full' : 'clean';
+                  setHudMode(v);
+                  try {
+                    localStorage.setItem('esj-hud', v);
+                  } catch {
+                    /* private mode */
+                  }
+                }}
+              >
+                <option value="clean">Clean — menu hides while jumping</option>
+                <option value="full">Full — every panel always on</option>
+              </select>
+            </label>
+            <p className="dim">
+              Presentation only — physics, scoring and records ignore all of it.
+            </p>
+          </details>
+          <details className="gfx-adv" data-testid="hud-controls">
+            <summary>
+              Controls
+              {s.controlsCustom.length > 0 && (
+                <span className="gfx-custom" data-testid="hud-controls-custom">
+                  remapped — {s.controlsCustom.join(' · ')}
+                </span>
+              )}
+            </summary>
+            <label>
+              Takeoff
+              <select
+                data-testid="hud-takeoff-select"
+                value={s.controls.takeoff}
+                onChange={(e) => engine.setControls({ takeoff: e.target.value as TakeoffScheme })}
+              >
+                <option value="press">Press at the gate</option>
+                <option value="hold">Hold &amp; release (classic)</option>
+              </select>
+            </label>
+            <label>
+              V-style
+              <select
+                data-testid="hud-v-select"
+                value={s.controls.v}
+                onChange={(e) => engine.setControls({ v: e.target.value as VScheme })}
+              >
+                <option value="auto">Opens automatically</option>
+                <option value="manual">Hold the V key</option>
+              </select>
+            </label>
+            <label>
+              Start bar
+              <select
+                data-testid="hud-startbar-select"
+                value={s.controls.startBar}
+                onChange={(e) => engine.setControls({ startBar: e.target.value as 'on' | 'off' })}
+              >
+                <option value="on">Wait for my go</option>
+                <option value="off">Start runs at once</option>
+              </select>
+            </label>
+            <div className="bind-list" role="group" aria-label="key bindings">
+              {BIND_ACTIONS.map((a) => (
+                <div className="bind-row" key={a}>
+                  <span className="bind-action">{ACTION_LABELS[a]}</span>
+                  <button
+                    type="button"
+                    className={remapFor === a ? 'bind-capturing' : undefined}
+                    data-testid={`hud-bind-${a}`}
+                    aria-label={`Rebind ${ACTION_LABELS[a]} — currently ${kb(a)}`}
+                    onClick={() => {
+                      setBindError(null);
+                      setRemapFor(remapFor === a ? null : a);
+                    }}
+                  >
+                    {remapFor === a ? 'press key…' : kb(a)}
+                  </button>
+                </div>
+              ))}
+            </div>
+            {bindError && (
+              <p className="bind-error" role="alert" data-testid="hud-bind-error">
+                {bindError}
+              </p>
+            )}
+            <button
+              type="button"
+              className="btn"
+              data-testid="hud-bind-reset"
+              onClick={() => {
+                engine.resetBindings();
+                setBindError(null);
+                setRemapFor(null);
+              }}
+            >
+              Reset to defaults
+            </button>
+            <p className="dim">
+              Pick a control, then press a key — Tab, Escape and browser shortcuts stay with the
+              browser. Theater transport keys aren&rsquo;t remappable yet.
+            </p>
+          </details>
+          <label>
+            Weather
+            <select
+              data-testid="hud-weather-select"
+              disabled={mpRoundLive}
+              value={s.weather}
+              onChange={(e) => engine.setWeather(e.target.value)}
+            >
+              <option value="auto">auto — {WEATHERS[s.weatherActive].label.toLowerCase()}</option>
+              {WEATHER_IDS.map((w: WeatherId) => (
+                <option key={w} value={w}>
+                  {WEATHERS[w].label}
                 </option>
               ))}
             </select>
           </label>
-        )}
+          <label>
+            Mode
+            <select
+              data-testid="hud-mode-select"
+              disabled={mpRoundLive}
+              value={s.mode}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (isGameMode(v)) engine.setMode(v);
+              }}
+            >
+              <option value="quick">Quick Jump</option>
+              <option value="training">Training</option>
+              <option value="meet">5-Bot Meet</option>
+              <option value="comp">2-Round Competition</option>
+              <option value="tournament">Four Hills Tournament</option>
+              <option value="career">Career Season</option>
+              <option value="extreme">Extreme Challenge</option>
+              <option value="sandbox">Sandbox</option>
+            </select>
+          </label>
+          {(s.meeting || (s.tour && !s.career)) && (
+            <label>
+              Field
+              <select
+                data-testid="hud-difficulty-select"
+                disabled={mpRoundLive}
+                value={s.difficulty}
+                onChange={(e) => engine.setDifficulty(e.target.value as DifficultyTier)}
+              >
+                {DIFFICULTY_TIERS.map((t) => (
+                  <option key={t} value={t}>
+                    {DIFFICULTY_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            Fly
+            <select
+              data-testid="hud-control-select"
+              disabled={mpRoundLive}
+              value={s.flightControl}
+              onChange={(e) => engine.setFlightControl(e.target.value as FlightControlMode)}
+            >
+              <option value="hold">Keys (attitude hold)</option>
+              <option value="keyboard">Keys (direct)</option>
+              <option value="follow">Mouse: follow</option>
+              <option value="drag">Mouse: drag</option>
+            </select>
+          </label>
+          {!mpOpen && s.mp.code === null && (
+            <button
+              type="button"
+              className="mp-open"
+              data-testid="hud-mp-open"
+              onClick={() => {
+                setMpOpen(true);
+                engine.mp.browseRecords(s.hillId); // M34: show what the server remembers
+              }}
+            >
+              Multiplayer
+            </button>
+          )}
+          <label>
+            Assist
+            <select
+              data-testid="hud-assist-select"
+              disabled={mpRoundLive}
+              value={s.assist}
+              onChange={(e) => engine.setAssist(e.target.value as AssistLevel)}
+            >
+              <option value="off">None</option>
+              <option value="standard">Standard</option>
+              <option value="beginner">Beginner</option>
+            </select>
+          </label>
+          {s.training && (
+            <label>
+              Drill
+              <select
+                data-testid="hud-drill-select"
+                value={s.training.id}
+                onChange={(e) => engine.setDrill(e.target.value as DrillId)}
+              >
+                {DRILLS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
         {s.pb && !s.training && !s.challenge && !s.sandbox && (
           <p className="pb" data-testid="hud-pb">
             ★ PB {s.pb.points.toFixed(1)} pts · {s.pb.distanceM.toFixed(1)} m
@@ -920,7 +1020,22 @@ function Hud({ engine }: { engine: GameEngine }) {
       </div>
 
       <div className="panel panel-tr">
-        <p data-testid="hud-wind">Wind: {windText(s)}</p>
+        <p
+          data-testid="hud-wind"
+          className={s.windAlongMs >= 0.3 ? 'wind-head' : s.windAlongMs <= -0.3 ? 'wind-tail' : ''}
+        >
+          Wind: {windText(s)}
+        </p>
+        <p className={`dim${camVisible ? '' : ' is-hidden'}`} data-testid="hud-camera">
+          cam {CAMERA_MODES.indexOf(s.cameraMode) + 1}/{CAMERA_MODES.length} {s.cameraLabel} · fps{' '}
+          <span data-testid="hud-fps">{s.fps.toFixed(0)}</span>
+          {s.overlayOn ? ' · overlay on (O)' : ''}
+        </p>
+      </div>
+
+      {/* Phase 7: the α gauge has its own right-centre anchor — boards can no
+          longer cover it (review H3: ghost/meet boards hid 74 % of it). */}
+      <div className="alpha-dock">
         {(s.flightControl === 'keyboard' || s.flightControl === 'hold' || s.overlayOn) &&
           s.phase === 'flight' &&
           (() => {
@@ -965,14 +1080,12 @@ function Hud({ engine }: { engine: GameEngine }) {
               </div>
             );
           })()}
-        <p className="dim" data-testid="hud-camera">
-          cam {CAMERA_MODES.indexOf(s.cameraMode) + 1}/{CAMERA_MODES.length} {s.cameraLabel} · fps{' '}
-          <span data-testid="hud-fps">{s.fps.toFixed(0)}</span>
-          {s.overlayOn ? ' · overlay on (O)' : ''}
-        </p>
       </div>
 
-      <div className="panel panel-bl" data-testid="hud-speed">
+      <div
+        className={`panel panel-bl${clean && (s.atStart || s.phase === 'stopped') ? ' is-hidden' : ''}`}
+        data-testid="hud-speed"
+      >
         <span className="big">{s.speedKmh.toFixed(0)}</span>
         <span className="unit">km/h</span>
       </div>
@@ -993,7 +1106,15 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
-      <LiveCue engine={engine} textFor={(f) => cueText(f, snapRef.current, kbRef.current)} />
+      <LiveCue
+        engine={engine}
+        textFor={(f) =>
+          // After a jump the result band carries the actions — no second prompt.
+          f.cue === 'again' && snapRef.current.landing
+            ? ''
+            : cueText(f, snapRef.current, kbRef.current)
+        }
+      />
       <TimingBar engine={engine} keyLabel={kb('crouch')} />
 
       {s.atStart && !s.theater && (
@@ -1025,7 +1146,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
-      {s.takeoff && fresh(s.takeoff.timeS) && (
+      {s.takeoff && s.timeS - s.takeoff.timeS < 2 && (
         <div className={`toast flash-${s.takeoff.verdict}`} data-testid="hud-takeoff-flash">
           {s.takeoff.verdict === 'perfect'
             ? `✓ Perfect takeoff · ${s.takeoff.errMs > 0 ? '+' : '−'}${Math.abs(s.takeoff.errMs)} ms · ${s.takeoff.qualityPct}% push`
@@ -1060,7 +1181,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
-      {s.landing && (
+      {s.landing && !s.theater && (
         <div
           className={`distance outcome-${s.landing.outcome} ${landingFresh ? 'show' : 'final'}`}
           data-testid="hud-distance"
@@ -1080,7 +1201,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             <div className="score" data-testid="hud-points">
               {s.newRecord && (
                 <div className="record" data-testid="hud-record">
-                  ★ NEW HILL RECORD
+                  ★ NEW PERSONAL BEST
                 </div>
               )}
               <span className="points">{s.score.totalPoints.toFixed(1)} pts</span>
@@ -1098,9 +1219,28 @@ function Hud({ engine }: { engine: GameEngine }) {
               </div>
             </div>
           )}
-          {s.phase === 'stopped' && (
-            <div className="retry" data-testid="hud-retry">
-              {s.retryHint}
+          {againReady && (
+            <div className="result-actions">
+              <span className="retry" data-testid="hud-retry">
+                {s.mp.match?.phase === 'round'
+                  ? 'Jump stands — one attempt per round'
+                  : `${s.retryHint} · ${kb('crouch')} works too`}
+              </span>
+              {!s.theater && s.replayAvailable && s.phase === 'stopped' && (
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="btn-watch-replay"
+                  onClick={() => engine.toggleTheater()}
+                >
+                  ▶ Replay ({kb('theater')})
+                </button>
+              )}
+              {s.ghostAllowed && s.phase === 'stopped' && s.ghostLast?.sameHill && (
+                <button type="button" className="btn" onClick={() => engine.ghostFromLast()}>
+                  Race this jump
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1154,7 +1294,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           </div>
         )}
 
-        {s.ghostAllowed && !s.theater && (
+        {s.ghostAllowed && !s.theater && (!clean || !running) && (
           <div className="training" data-testid="hud-ghost">
             <h3>Ghost opponent</h3>
             {s.ghost ? (
@@ -1221,13 +1361,13 @@ function Hud({ engine }: { engine: GameEngine }) {
           </div>
         )}
 
-        {sb && (
+        {sb && (!clean || !running) && (
           <div className="training sandbox" data-testid="hud-sandbox">
             <h3>Sandbox physics</h3>
             <p className="dim">Applies on the next jump · records quarantined</p>
             {(Object.keys(SANDBOX_LIMITS) as SandboxKey[]).map((k) => (
               <label key={k} className="sandbox-row">
-                {k}
+                {SANDBOX_LABELS[k]}
                 <input
                   type="range"
                   data-testid={`hud-sandbox-${k}`}
@@ -1453,7 +1593,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           </div>
         )}
 
-        {s.meeting && s.meet.length > 0 && (
+        {s.meeting && s.meet.length > 0 && (!clean || !running) && (
           <div className={`meet ${s.meetRounds > 1 ? 'me-2r' : ''}`} data-testid="hud-meet">
             <h3>
               {s.meetFinal ? 'FINAL — competition result' : `Round ${s.meetRound}/${s.meetRounds}`}
@@ -1472,9 +1612,9 @@ function Hud({ engine }: { engine: GameEngine }) {
           </div>
         )}
 
-        {s.career && <CareerPanel career={s.career} engine={engine} />}
+        {s.career && (!clean || !running) && <CareerPanel career={s.career} engine={engine} />}
 
-        {s.tour && <TourBoard tour={s.tour} />}
+        {s.tour && (!clean || !running) && <TourBoard tour={s.tour} />}
 
         {s.phase === 'stopped' && s.attribution && (
           <div className="attrib" data-testid="hud-attrib">
@@ -1574,19 +1714,6 @@ function Hud({ engine }: { engine: GameEngine }) {
             </div>
           )}
           <p className="dim">P closes · records are local to this browser</p>
-        </div>
-      )}
-
-      {!s.theater && s.replayAvailable && s.phase === 'stopped' && (
-        <div className="replay-open">
-          <button
-            type="button"
-            className="theater-btn"
-            data-testid="btn-watch-replay"
-            onClick={() => engine.toggleTheater()}
-          >
-            ▶ Watch last jump ({kb('theater')})
-          </button>
         </div>
       )}
 
@@ -1725,7 +1852,10 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
-      <div className="panel panel-br dim" data-testid="hud-keys">
+      <div
+        className={`panel panel-br dim${s.theater || clean ? ' is-hidden' : ''}`}
+        data-testid="hud-keys"
+      >
         {`${kb('crouch')} go · jump · telemark · `}
         {s.flightControl === 'hold' || s.flightControl === 'keyboard'
           ? `${kb('pitchUp')} ${kb('pitchDown')} ${s.flightControl === 'hold' ? 'trim' : 'pitch'}`

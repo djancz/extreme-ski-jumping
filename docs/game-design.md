@@ -201,6 +201,16 @@ aero-efficiency loss moments — "why did this jump work?" is a first-class UI f
   brighter while the attitude rides in-band, M18) plus the α gauge (needle, rising
   band, stall-edge marker, wobble column) in keyboard/overlay mode;
   fade-out for immersion on higher difficulties.
+- Phase 7 HUD (critical review H1–H5): the default **clean** HUD folds every setting into
+  a menu drawer (`☰ Menu`, `Esc`) that opens on the start bar and folds away when the
+  run starts — the collapsed drawer keeps the hill chip, PB and the honesty labels; the
+  flight view shows only projection, wind, α gauge (own right-centre anchor), speed and
+  the per-frame cue; boards (ghost, meet, tournament, career, sandbox) return when the
+  run is over; the result is a lower-third band (distance, outcome, points, judges,
+  one action row: again · replay · race this jump) that keeps the jumper in view; the
+  camera/fps debug line shows only with `O` or briefly after a camera switch. Shared
+  `.btn`/`kbd` styles replace the native buttons. The pre-Phase-7 dense layout stays
+  available as HUD **full** (Advanced graphics).
 - Menus: main → mode → hill picker (the hill list is the progression ladder, visualized
   as an elevation of hill sizes).
 - Screens: main menu, mode select, hill select, settings (graphics quality tiers, audio,

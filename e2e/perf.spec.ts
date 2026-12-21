@@ -71,9 +71,12 @@ async function waitPhase(page: Page, want: string, timeoutMs: number): Promise<v
 }
 
 const BUDGETS: Record<'low' | 'medium' | 'high', { calls: number; triangles: number }> = {
-  low: { calls: 35, triangles: 28_000 }, // measured 22 calls / 19.9 k tris
-  medium: { calls: 50, triangles: 82_000 }, // measured 33 / 57.8 k (shadows redrawing)
-  high: { calls: 50, triangles: 135_000 }, // measured 35 / 96.0 k (shadows redrawing)
+  // Phase 7 re-pin (venue terrain, deck, markings, fence, articulated jumper;
+  // shadows no longer redraw per moving frame): measured on proto-100
+  // low 28 calls / 30.1 k tris, medium 33–40 / 52.4 k, high 35 / 75.0 k.
+  low: { calls: 40, triangles: 42_000 },
+  medium: { calls: 56, triangles: 82_000 },
+  high: { calls: 56, triangles: 135_000 },
 };
 
 test.describe('performance deep-pass budgets (M44)', () => {

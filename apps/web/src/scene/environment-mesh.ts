@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { EnvironmentPlan } from './environment.ts';
 
 /**
@@ -59,8 +60,15 @@ export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
 
   // --- Forest: one InstancedMesh for crowns, one for trunks.
   if (plan.trees.length > 0) {
-    const crown = new THREE.ConeGeometry(1.7, 4.4, 6);
-    crown.translate(0, 0.9 + 2.2, 0);
+    // Phase 7: two stacked tiers read as a spruce, not a party hat — still
+    // one geometry, one instanced draw call.
+    // Open-ended (the bases face the ground, never a camera): the two tiers
+    // cost exactly the triangles the old single capped cone did.
+    const lower = new THREE.ConeGeometry(1.75, 3.2, 6, 1, true);
+    lower.translate(0, 0.9 + 1.6, 0);
+    const upper = new THREE.ConeGeometry(1.2, 2.9, 6, 1, true);
+    upper.translate(0, 0.9 + 2.6 + 1.45, 0);
+    const crown = mergeGeometries([lower, upper], false) ?? lower;
     // M44: openEnded trunk — the caps were eight of the cylinder's sixteen
     // triangles per tree, never visible (the bottom sits flush on the valley
     // floor, the top inside the crown). Halves the trunk triangle budget.

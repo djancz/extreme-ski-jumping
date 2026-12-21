@@ -25,7 +25,8 @@ const BASE_URL = `http://localhost:${WEB_PORT}`;
 /**
  * Phase 7: the feature suites predate the one-button scheme and script the
  * CLASSIC controls — hold-and-release takeoff, manual V, direct pitch keys,
- * no start bar — all still shipped as player options. The default scheme has
+ * no start bar — and the full (always-on) HUD, all still shipped as player
+ * options. The default scheme has
  * its own spec (controls.spec.ts), which starts from empty storage.
  */
 const CLASSIC_CONTROLS = {
@@ -38,6 +39,7 @@ const CLASSIC_CONTROLS = {
         { name: 'esj-vstyle', value: 'manual' },
         { name: 'esj-startbar', value: 'off' },
         { name: 'esj-flight-control', value: 'keyboard' },
+        { name: 'esj-hud', value: 'full' },
       ],
     },
   ],

@@ -1310,3 +1310,172 @@ kbd {
   font-size: 13px;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
+
+/* ── Phase 7 WP3: clean HUD ──────────────────────────────────────────────── */
+
+/* Layers: world chrome < cues < result < menu < boards < start card < overlays.
+   The board column stays above the menu where narrow screens make them
+   overlap (DOM order did that before Phase 7; the mobile tap audit pins it). */
+.panel-tl {
+  z-index: 20;
+  max-width: 400px;
+}
+.panel-r {
+  z-index: 21;
+}
+.cue,
+.timing-bar,
+.toast,
+.projection {
+  z-index: 10;
+}
+.distance {
+  z-index: 12;
+}
+.start-card {
+  z-index: 25;
+}
+.panel-stats,
+.theater {
+  z-index: 30;
+}
+.is-hidden {
+  display: none !important;
+}
+
+/* Menu drawer: collapsed = the hill chip + honesty labels only. */
+.tl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.menu-toggle {
+  font-size: 12px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.menu-toggle kbd {
+  font-size: 10px;
+  padding: 0 4px;
+  margin-left: 4px;
+}
+.panel-tl.collapsed {
+  min-width: 0;
+}
+.panel-tl.collapsed .menu-body {
+  display: none;
+}
+.btn-ghost {
+  background: transparent;
+}
+
+/* The α gauge's own anchor (right centre) — no board can cover it now. */
+.alpha-dock {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 8;
+}
+.alpha-dock .alpha-gauge {
+  background: var(--esj-panel);
+  border-radius: 10px;
+  padding: 10px 10px 8px;
+}
+
+/* Wind reads at a glance: head (helps) vs tail (hurts). */
+.wind-head {
+  color: #8fe3a8;
+}
+.wind-tail {
+  color: #ff9d95;
+}
+
+/* Result band in the lower third: the centre (where the cameras frame the
+   jumper) stays clear — review H2 measured the old card ON the jumper at
+   every resolution. */
+.distance {
+  top: auto;
+  bottom: 22px;
+  min-width: 360px;
+  max-width: min(560px, 92vw);
+  background: var(--esj-panel);
+  border-radius: 14px;
+  padding: 10px 18px 12px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.3);
+  text-shadow: none;
+  /* Click-transparent like the HUD layer (a phone-width band used to swallow
+     taps meant for the panels under it); only its action buttons take input. */
+  pointer-events: none;
+}
+.distance .result-actions button {
+  pointer-events: auto;
+}
+.distance .big {
+  font-size: 52px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.distance .outcome {
+  font-size: 18px;
+  font-weight: 700;
+}
+.distance.final {
+  opacity: 1;
+}
+.distance .score {
+  background: rgba(255, 255, 255, 0.06);
+}
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  margin-top: 10px;
+}
+.result-actions .retry {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.9;
+}
+
+/* Shared button look for the formerly native/ad-hoc buttons (review H4). */
+.sandbox-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.sandbox-presets button {
+  font:
+    600 11px system-ui,
+    sans-serif;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--esj-snow);
+  cursor: pointer;
+}
+.sandbox-presets button:hover,
+.sandbox-presets button:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Layout fixes (review H5). */
+.sandbox {
+  width: 100%;
+  box-sizing: border-box;
+}
+.sandbox .sandbox-row {
+  grid-template-columns: 104px 1fr 44px;
+}
+.training.mp input {
+  box-sizing: border-box;
+}
+.tour .to-ai {
+  white-space: nowrap;
+}

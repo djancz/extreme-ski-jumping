@@ -118,7 +118,8 @@ test.describe('Phase 7 one-button scheme', () => {
     const p = await probe(page);
     expect(p.distanceM).toBeGreaterThan(55);
 
-    await expect(page.getByTestId('hud-cue')).toContainText('jump again', { timeout: 10_000 });
+    // The result band carries the "again" actions (no duplicate cue pill).
+    await expect(page.getByTestId('hud-retry')).toContainText('jump again', { timeout: 15_000 });
     await page.keyboard.press('Space');
     await expect
       .poll(async () => {
@@ -132,6 +133,9 @@ test.describe('Phase 7 one-button scheme', () => {
     await boot(page);
     await page.keyboard.press('Space');
     await expect.poll(async () => (await probe(page)).atStart).toBe(false);
+    // Clean HUD: the menu drawer folds away for the run; Esc brings it back.
+    await expect(page.getByTestId('hud-hill-select')).toBeHidden();
+    await page.keyboard.press('Escape');
     await page.getByTestId('hud-hill-select').selectOption('oslo-134');
     await expect.poll(async () => (await probe(page)).atStart).toBe(true);
     await expect(page.getByTestId('hud-start-card')).toContainText('Oslo');
@@ -145,6 +149,9 @@ test.describe('Phase 7 one-button scheme', () => {
     await page.reload();
     await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj);
     expect((await probe(page)).atStart).toBe(false);
+    // No start bar → the run starts at once and the menu folds away with it.
+    await expect(page.getByTestId('hud-controls')).toBeHidden();
+    await page.keyboard.press('Escape');
     await page.getByTestId('hud-controls').locator('summary').click();
     await expect(page.getByTestId('hud-takeoff-select')).toHaveValue('hold');
     await expect(page.getByTestId('hud-v-select')).toHaveValue('manual');

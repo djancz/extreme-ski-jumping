@@ -1076,7 +1076,7 @@ lands in packages, each committed green:
 - [x] **WP2 — control scheme + flow:** start bar, one-button go · jump · land, takeoff
       timing bar, attitude-hold keyboard flight, auto V, time-to-contact telemark cue,
       persisted choices.
-- [ ] **WP3 — HUD redesign:** menu drawer, minimal flight HUD, lower-third result band,
+- [x] **WP3 — HUD redesign:** menu drawer, minimal flight HUD, lower-third result band,
       one button/typography system, layout bug fixes.
 - [x] **WP4 — articulated jumper + contact shadow.**
 - [x] **WP5 — terrain & venue:** terrain heightfield, elevated inrun, grounded fences and
