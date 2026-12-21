@@ -75,5 +75,4 @@ docs/
 
 ## License
 
-To be decided before any public release (tracked in docs/game-design.md, Open Decisions).
-All rights reserved in the meantime.
+[MIT](LICENSE).
