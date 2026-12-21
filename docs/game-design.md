@@ -292,7 +292,7 @@ notes.
 
 | Decision                        | Status                                      |
 | ------------------------------- | ------------------------------------------- |
-| Project license / open-sourcing | **open** — decide before any public repo    |
+| Project license / open-sourcing | **decided** — MIT, public repo (2026-12-21) |
 | i18n languages beyond English   | deferred (English-first)                    |
 | Monetization                    | none                                        |
 | User accounts                   | none (local profiles)                       |
