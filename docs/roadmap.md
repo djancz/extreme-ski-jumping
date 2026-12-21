@@ -6,7 +6,7 @@ Version 0.1 · Status legend: `[x]` done · `[~]` in progress · `[ ]` planned
 > complete until `pnpm verify` passes and the acceptance criteria below are demonstrated
 > (simulation gates via headless runs; gameplay by playing in the browser).
 
-## Phase 0 — Research & architecture — `[~]`
+## Phase 0 — Research & architecture — `[x]`
 
 - [x] Repo, git init, toolchain (pnpm workspaces, TS strict, ESLint, Prettier, Vitest)
 - [x] Documentation: README, AGENTS, GDD, architecture, physics model, hill catalog
@@ -15,7 +15,7 @@ Version 0.1 · Status legend: `[x]` done · `[~]` in progress · `[ ]` planned
 - [x] Research pass: lift/drag-area tables + calibration data retrieval (Funato & Sakurai
       2026 review — anchors re-grounded, see docs/physics.md §7–8)
 
-## Phase 1 — Playable physics prototype — `[~]` exit gate FAILED 2026-12-07 → fun-repair spike
+## Phase 1 — Playable physics prototype — `[x]` exit gate FAILED 2026-12-07 → repaired & re-gate PASSED via Phase 1R
 
 ### Milestone 1 — Foundations `[x]`
 
@@ -838,7 +838,7 @@ jumps, so cup-hill ghosts read "none yet" until someone plays MP on a cup hill; 
 weekends store no board and say "not simulated"; career v1 has no relegation; guests never
 take cup slots.
 
-## Phase 6 — Advanced & polish `[~]`
+## Phase 6 — Advanced & polish `[x]` — closed 2026-12-21 with M44
 
 Decomposed into the roadmap's own items, in order (each closes with the repo's standard
 evidence — unit tests
@@ -1019,6 +1019,50 @@ desktop hidden included; three straight full runs); desktop regression across AL
 spec files — incl. the real mouse+keyboard room-code test and the jump pilot (13/13), unit
 suite unchanged at 337. Options B/C remain open.
 
+**M44 (2026-12-21):** ✅ Performance deep-pass — measure first, optimize what the numbers
+justified, hardware-independent facts only (software rasterization forbids fps claims:
+doctrine honored). M44 grew its own instrumentation: a pure `FrameRecorder` (bounded ring,
+nearest-rank percentiles, 8 unit tests) + `GameScene.perfStats()`/`sceneInventory()` (real
+`renderer.info`, shadow-caster load, per-object triangles) + engine frame segments
+(`sim/mp/predict/prep/scene/snow/render/audio/hud`) behind an explicit
+`__esj.perfReset()/perfReport()` window — zero cost while off. A headless CPU bench (REAL
+numbers: 300 seeded catalog jumps = 17.1 ms/jump ≈ 2.1 µs/tick → the per-frame sim is ~8
+µs at 60 fps) ruled the simulation out as a bottleneck, and the browser windows then
+located the workload: static scenes were still paying full shadow redraws (~10 draw calls +
+12.9 k–22.6 k tris every frame — measured as the shadows-off delta), props were per-mesh
+(the hill group alone was 24 draw calls: 19 inrun posts + 11 mountain cones), and half
+every tree trunk's triangles were caps that can never be seen. Implemented
+(presentation-only, sim untouched, tiers stay presets): shadow-map gating
+(`autoUpdate=false` + dirty gate over phase edges, camera switches and scene mutations — a
+stopped world redraws zero, pinned by a redraw COUNTER in `e2e/perf.spec.ts`, and the same
+spec asserts every moving frame still redraws); instanced posts+mountains with identical
+transforms (hill inventory 24→9 meshes); openEnded trunk geometry −8 tris/tree (medium −8
+336 / high −14 816 tris, matching tree counts exactly — caps flush on the floor, inside
+the crown, camera never under the floor); dispose hygiene — `disposeGroup` had matched
+only `THREE.Mesh`, so rail/tick LINES kept undisposed geometry+materials (both invisible
+to `renderer.info`) and label textures leaked because `Material.dispose()` does not
+release maps — the measured leak: +8 textures over two churn cycles on HEAD (stash-run
+probe), +0 here; now bounded for good (geometries −7 from instancing, textures ≤ +1
+pinned), and the program cache plateaus at 24 after both 2 and 3 cycles (bounded variant
+cache, pinned ≤ 30); direct-array snowflake matrices (identical numbers);
+update-range-limited replay/ghost trail uploads (monotonic tail rewrite, swaps reset
+counters so a stale prefix cannot survive — the ghost/replay specs stayed green); overlay
+scratch vectors; one `snowStats()` per probe; `powerPreference: 'high-performance'`. NOT
+done with reasons: predict throttling (measured p95 ≤ 0.2 ms — the causal spine stays
+per-frame for free), openEnded crowns (hole would read from low angles), a
+jumper-following shadow volume (crisper but a VISUAL change), per-tier MSAA (needs context
+rebuild). Net workload after: low 32→22 calls / 22.9 k→19.9 k tris; medium idle 31→28
+calls, flight 39→33, triangles 65.7 k→57.5 k (−12.6 %); high 38→35 / 110.7 k→96.0 k (−13.2
+%). `e2e/perf.spec.ts` pins the measured budgets (per-tier
+calls/triangles/programs/textures, ≈40 % calibration headroom — workload REGRESSION
+catchers, not hardware promises). Screenshots confirm the look is unchanged. Verification:
+`pnpm verify` green (unit 345/345); canonical `pnpm test:e2e` 47/47 non-heavy in one clean
+pass + @heavy 10/12, the two 3-context `match` timeouts (external CPU bursts, load 17–34
+on this shared host) proven green solo in a quiet window (2/2) — every E2E test green on
+the final tree. ADR-0003 untouched — NO WebGPU experiment was run. **Scope closure
+(2026-12-21): feature-complete with M44** — the WebGPU experiment, touch options B/C and
+the shadow/MSAA backlog are parked.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are
@@ -1045,3 +1089,7 @@ recorded as ADRs or dated notes at the bottom of this file.
   `KEYBOARD_HUMAN`-driven AI jumpers with M34 ledger ghosts as seasoning; career profiles
   live in `localStorage` while authoritative MP history stays server-side (no accounts);
   build order is tournament engine → career arc → seasoning.
+- 2026-12-21: **Scope closure: feature-complete with M44.** The ADR-0003 WebGPU experiment
+  was not run and stays behind its gate; touch options B/C (M43) and the
+  shadow-volume/MSAA backlog (M44) are parked, documented, not built. Any future work
+  needs a roadmap revision.

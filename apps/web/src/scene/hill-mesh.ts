@@ -170,15 +170,30 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   group.add(surface);
 
   // Inrun supports: vertical posts from the track down to the valley floor.
+  // M44: ONE InstancedMesh — each post used to be its own draw call. The
+  // unit box scaled in y reproduces the per-post height exactly.
   const postMat = new THREE.MeshStandardMaterial({ color: STRUCTURE, roughness: 0.6 });
   const inrunEndS = poly.marks.tableEdgeS - built.def.geometry.tableLengthM;
+  const postPoses: { x: number; y: number; h: number }[] = [];
   for (let s = 6; s < inrunEndS; s += 16) {
     const p = poly.atS(s);
     const h = Math.max(0.5, p.y - floorY);
-    const post = new THREE.Mesh(new THREE.BoxGeometry(1.5, h, 1.5), postMat);
-    post.position.set(p.x, floorY + h / 2, 0);
-    post.castShadow = true;
-    group.add(post);
+    postPoses.push({ x: p.x, y: floorY + h / 2, h });
+  }
+  if (postPoses.length > 0) {
+    const posts = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1.5, 1, 1.5),
+      postMat,
+      postPoses.length,
+    );
+    const m = new THREE.Matrix4();
+    postPoses.forEach((q, i) => {
+      m.makeScale(1, q.h, 1);
+      m.setPosition(q.x, q.y, 0);
+      posts.setMatrixAt(i, m);
+    });
+    posts.castShadow = true;
+    group.add(posts);
   }
   // Start platform hut at the top of the inrun.
   const start = poly.atS(0);
@@ -246,35 +261,51 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   group.add(floor);
 
   // Distant mountains — deterministic per hill id via the shared seeded RNG.
+  // M44: one InstancedMesh for the range (was 11 draw calls of 11 cone
+  // geometries). The unit cone scaled (r,h,r) is the same cone; the RNG is
+  // consumed exactly as before, so every hill keeps its own skyline.
   const mountMat = new THREE.MeshStandardMaterial({ color: 0xdfe8f2, roughness: 1 });
-  const range = new THREE.Group();
+  const range = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 5), mountMat, 11);
+  const mm = new THREE.Matrix4();
   for (let i = 0; i < 11; i++) {
     const r1 = rng.next();
     const r2 = rng.next();
     const h = 140 + r1 * 260;
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(180 + r2 * 220, h, 5), mountMat);
+    const r = 180 + r2 * 220;
     const angle = (i / 11) * Math.PI * 2 + r2 * 0.4;
     const rad = 850 + r1 * 450;
-    cone.position.set(
+    mm.makeScale(r, h, r);
+    mm.setPosition(
       Math.cos(angle) * rad + built.bounds.maxX / 2,
       floorY + h / 2 - 8,
       Math.abs(Math.sin(angle)) * rad * 0.8 + 300,
     );
-    range.add(cone);
+    range.setMatrixAt(i, mm);
   }
   group.add(range);
 
   return group;
 }
 
-/** Dispose every geometry/material under a group (scene swap, hot reload). */
+/**
+ * Dispose every geometry/material/texture under a group (scene swap, hot
+ * reload). M44: this used to cover only THREE.Mesh, so the hill's rail/tick
+ * line meshes leaked a geometry+material on every hill swap — and canvas
+ * label textures leaked because Material.dispose() does not release maps.
+ */
+function disposeMaterial(m: THREE.Material): void {
+  const textured = m as THREE.MeshBasicMaterial;
+  if (textured.map) textured.map.dispose(); // K/HS labels, sky dome
+  m.dispose();
+}
+
 export function disposeGroup(group: THREE.Object3D): void {
   group.traverse((o) => {
-    if (o instanceof THREE.Mesh) {
-      o.geometry.dispose();
-      const m = o.material;
-      if (Array.isArray(m)) m.forEach((mm) => mm.dispose());
-      else m.dispose();
-    }
+    const renderable = o as Partial<THREE.Mesh>;
+    if (!renderable.geometry) return; // Mesh, Line, LineSegments, Points…
+    renderable.geometry.dispose();
+    const m = renderable.material;
+    if (Array.isArray(m)) m.forEach(disposeMaterial);
+    else if (m) disposeMaterial(m);
   });
 }

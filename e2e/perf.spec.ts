@@ -1,0 +1,160 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+/**
+ * M44 performance deep-pass: pins the MEASURED workload budgets, dispose
+ * hygiene and shadow-map gating on hardware-independent renderer facts
+ * (draw calls, triangles, GPU-resource counts, shadow-redraw frames).
+ *
+ * Deliberately absent: any FPS claim. This suite runs under software
+ * rasterization, where frame pacing says nothing about real GPUs; the CPU
+ * segment distribution is reported, not asserted here.
+ *
+ * Budgets are calibration ceilings measured on the M44 tree itself (~40 %
+ * headroom over the recorded values), NOT performance promises: they catch
+ * workload regressions (new per-frame casts, un-instanced props, growing
+ * scene graphs), not hardware capability. Re-measure via the __esj perf
+ * window when the scene legitimately grows.
+ */
+
+interface PerfReport {
+  frames: number;
+  segments: Record<string, { n: number; mean: number; p50: number; p95: number; max: number }>;
+  renderer: {
+    calls: number;
+    triangles: number;
+    programs: number;
+    geometries: number;
+    textures: number;
+    shadowCasters: number;
+    shadowTriangles: number;
+    shadowAutoUpdate: boolean;
+    shadowRedraws: number;
+  };
+  inventory: { name: string; tris: number; meshes: number }[];
+}
+
+type EsjWindow = {
+  __esj?: {
+    probe(): { phase: string; outcome: string | null };
+    restart(): void;
+    setWeather(v: string): void;
+    setQuality(tier: string): void;
+    setHill(id: string): void;
+    perfReset(): void;
+    perfReport(): PerfReport;
+  };
+};
+
+async function openGame(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj, null, {
+    timeout: 30_000,
+  });
+  await page.evaluate(() => (window as unknown as EsjWindow).__esj?.setWeather('clear'));
+}
+
+/** Measure one stable window: N rAF frames of segment + workload data. */
+async function measure(page: Page, ms: number): Promise<PerfReport> {
+  await page.evaluate(() => (window as unknown as EsjWindow).__esj?.perfReset());
+  await page.waitForTimeout(ms);
+  return page.evaluate(() => (window as unknown as EsjWindow).__esj!.perfReport());
+}
+
+async function phase(page: Page): Promise<string> {
+  return page.evaluate(() => (window as unknown as EsjWindow).__esj!.probe().phase);
+}
+
+/** Sparse polling: every evaluate competes with rAF, so wait generously. */
+async function waitPhase(page: Page, want: string, timeoutMs: number): Promise<void> {
+  await expect.poll(() => phase(page), { timeout: timeoutMs, intervals: [500, 1000] }).toBe(want);
+}
+
+const BUDGETS: Record<'low' | 'medium' | 'high', { calls: number; triangles: number }> = {
+  low: { calls: 35, triangles: 28_000 }, // measured 22 calls / 19.9 k tris
+  medium: { calls: 50, triangles: 82_000 }, // measured 33 / 57.8 k (shadows redrawing)
+  high: { calls: 50, triangles: 135_000 }, // measured 35 / 96.0 k (shadows redrawing)
+};
+
+test.describe('performance deep-pass budgets (M44)', () => {
+  test.describe.configure({ timeout: 180_000 });
+
+  test('a stopped world stops paying for shadow redraws; a moving one pays', async ({ page }) => {
+    await openGame(page);
+    // The boot attempt runs by itself; wait for the crashed outrun to settle.
+    await waitPhase(page, 'stopped', 150_000);
+    await page.waitForTimeout(1000); // let the last dirty flag flush through
+
+    const idle = await measure(page, 1500);
+    expect(idle.frames, 'window covers several rAF frames').toBeGreaterThanOrEqual(2);
+    expect(idle.renderer.shadowAutoUpdate, 'auto-update stays OFF (gate owns redraws)').toBe(false);
+    expect(
+      idle.renderer.shadowRedraws,
+      'stopped, unchanged scene must not redraw the shadow map',
+    ).toBeLessThanOrEqual(1);
+    expect(idle.renderer.shadowCasters, 'medium preset has shadow casters at all').toBeGreaterThan(
+      0,
+    );
+    expect(idle.renderer.calls).toBeLessThanOrEqual(BUDGETS.medium.calls);
+    expect(idle.renderer.triangles).toBeLessThanOrEqual(BUDGETS.medium.triangles);
+
+    // While the jumper moves, the gate must redraw every frame it renders.
+    await page.evaluate(() => (window as unknown as EsjWindow).__esj?.restart());
+    await waitPhase(page, 'inrun', 30_000);
+    const moving = await measure(page, 1500);
+    expect(moving.frames).toBeGreaterThanOrEqual(1);
+    expect(
+      moving.renderer.shadowRedraws,
+      'every moving frame redraws the shadow map',
+    ).toBeGreaterThanOrEqual(moving.frames - 1);
+    expect(moving.renderer.calls).toBeLessThanOrEqual(BUDGETS.medium.calls);
+  });
+
+  test('tier workloads stay within measured budgets', async ({ page }) => {
+    await openGame(page);
+    for (const tier of ['low', 'medium', 'high'] as const) {
+      await page.evaluate((t) => (window as unknown as EsjWindow).__esj?.setQuality(t), tier);
+      await page.waitForTimeout(2000); // env/snow rebuild + compiles settle
+      const r = await measure(page, 1500);
+      expect(r.renderer.calls, `${tier} draw calls`).toBeLessThanOrEqual(BUDGETS[tier].calls);
+      expect(r.renderer.triangles, `${tier} triangles`).toBeLessThanOrEqual(
+        BUDGETS[tier].triangles,
+      );
+      expect(r.renderer.programs, `${tier} shader programs`).toBeLessThanOrEqual(40);
+      expect(r.renderer.textures, `${tier} textures`).toBeLessThanOrEqual(12);
+    }
+  });
+
+  test('GPU resources stay bounded across hill, tier and weather cycles', async ({ page }) => {
+    await openGame(page);
+    await page.waitForTimeout(2500);
+    const base = (await measure(page, 800)).renderer;
+
+    for (let round = 0; round < 2; round++) {
+      for (const hill of ['kulm-235', 'proto-100']) {
+        await page.evaluate((h) => (window as unknown as EsjWindow).__esj?.setHill(h), hill);
+        await page.waitForTimeout(1500);
+      }
+      for (const tier of ['low', 'high', 'medium']) {
+        await page.evaluate((t) => (window as unknown as EsjWindow).__esj?.setQuality(t), tier);
+        await page.waitForTimeout(1200);
+      }
+      for (const w of ['snowfall', 'clear']) {
+        await page.evaluate((v) => (window as unknown as EsjWindow).__esj?.setWeather(v), w);
+        await page.waitForTimeout(1200);
+      }
+    }
+
+    const after = (await measure(page, 800)).renderer;
+    // Textures are the sharp edge (disposeGroup never released label maps at
+    // M44's parent commit): a cycle may add at most one transient upload.
+    expect(after.textures, 'textures do not grow per cycle').toBeLessThanOrEqual(base.textures + 1);
+    expect(after.geometries, 'geometries do not grow per cycle').toBeLessThanOrEqual(
+      base.geometries + 6,
+    );
+    // Shader programs form a BOUNDED variant cache (tier × shadow × dressing
+    // combos) — measured to plateau at 24 after 2 and 3 full cycles, so the
+    // ceiling pins boundedness, not equality.
+    expect(after.programs, 'program cache stays bounded').toBeLessThanOrEqual(30);
+  });
+});

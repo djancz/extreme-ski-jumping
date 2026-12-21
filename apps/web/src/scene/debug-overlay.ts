@@ -46,6 +46,11 @@ export class DebugOverlay {
   private readonly trailGeo = new THREE.BufferGeometry();
   private readonly trailPos = new Float32Array(MAX_TRAIL * 3);
   private readonly trailLine: THREE.Line;
+  // M44: scratch vectors — the overlay redraws every arrow each frame it is
+  // on, and these used to be rebuilt per frame.
+  private readonly _origin = new THREE.Vector3();
+  private readonly _dir = new THREE.Vector3();
+  private readonly _perp = new THREE.Vector3();
 
   constructor() {
     this.group.name = 'debug-overlay';
@@ -85,9 +90,9 @@ export class DebugOverlay {
   update(view: SimState, surfaceY: number, on: boolean): void {
     this.group.visible = on;
     if (!on) return;
-    const origin = new THREE.Vector3(view.x, view.y + 0.9, 0.35);
+    const origin = this._origin.set(view.x, view.y + 0.9, 0.35);
     const speed = Math.max(1e-3, Math.hypot(view.vx, view.vy));
-    const dir = new THREE.Vector3(view.vx / speed, view.vy / speed, 0);
+    const dir = this._dir.set(view.vx / speed, view.vy / speed, 0);
 
     this.velArrow.position.copy(origin);
     this.velArrow.setDirection(dir);
@@ -97,10 +102,10 @@ export class DebugOverlay {
     // proxy q·S at α — cheap qualitative length here, exact forces stay in sim.
     const q = 0.5 * 1.15 * speed * speed * 0.7; // ~typical area
     this.liftArrow.position.copy(origin);
-    this.liftArrow.setDirection(new THREE.Vector3(-dir.y, dir.x, 0));
+    this.liftArrow.setDirection(this._perp.set(-dir.y, dir.x, 0));
     this.liftArrow.setLength(Math.min(14, q * 0.02), 1.4, 0.8);
     this.dragArrow.position.copy(origin);
-    this.dragArrow.setDirection(dir.clone().negate());
+    this.dragArrow.setDirection(dir.negate()); // dir is done pointing downwind
     this.dragArrow.setLength(Math.min(14, q * 0.016), 1.4, 0.8);
 
     const pts = this.gapLine.geometry.getAttribute('position') as THREE.BufferAttribute;

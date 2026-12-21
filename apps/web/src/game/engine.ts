@@ -152,6 +152,7 @@ import {
   withBinding,
   type BindingMap,
 } from './bindings.ts';
+import { FrameRecorder, type SegmentStat } from './perf.ts';
 
 const TICK_HZ = 240;
 const SIM_DT = 1 / TICK_HZ;
@@ -519,6 +520,10 @@ export class GameEngine {
   private lastFrameMs = 0;
   private fps = 60;
   private hudAccum = 0;
+  // M44: frame-segment profiling. Records only between __esj.perfReset() and
+  // perfReport(); while off, the loop pays one boolean check per mark.
+  private readonly perf = new FrameRecorder(() => performance.now());
+  private perfOn = false;
   private snapshot: HudSnapshot;
 
   private frames: TelemetryFrame[] = [];
@@ -888,6 +893,11 @@ export class GameEngine {
         setSandbox: (patch: Partial<Record<SandboxKey, number>>) => this.setSandbox(patch),
         // M28 audio audit: live graph snapshot (state + layer gains) for E2E.
         audioState: () => this.audio.audioState(),
+        // M44 performance deep-pass: segment-recording window for the profiling
+        // harness. perfReset() opens it; perfReport() closes it and returns the
+        // retained per-segment stats plus the renderer workload snapshot.
+        perfReset: () => this.perfReset(),
+        perfReport: () => this.perfReport(),
         // M29 multiplayer: lobby presence through the production client.
         mpState: () => this.mp.getSnapshot(),
         // M33 tolerance/E2E hook: what the live spectating view follows now.
@@ -2454,6 +2464,9 @@ export class GameEngine {
   probe(): E2eProbe {
     const s = this.curr;
     const gfx = resolveGraphics(this.quality, this.tweaks);
+    // M44: one snowStats call — it loops every flake with a camera projection,
+    // so the previous double read paid a probe-only O(n) walk twice.
+    const snow = this.scene.snowStats();
     return {
       phase: s.phase,
       trackS: s.trackS,
@@ -2474,8 +2487,8 @@ export class GameEngine {
       fps: this.fps,
       envTrees: this.scene.envStats().trees,
       envCrowd: this.scene.envStats().crowd,
-      snowPoints: this.scene.snowStats().points,
-      snowInView: this.scene.snowStats().inview,
+      snowPoints: snow.points,
+      snowInView: snow.inview,
       quality: this.quality,
       gfx: {
         ...this.scene.gfxStats(),
@@ -2514,7 +2527,33 @@ export class GameEngine {
     };
   }
 
+  /** M44: open a profiling window — start recording frame segments. */
+  private perfReset(): void {
+    this.perf.reset();
+    this.perfOn = true;
+    this.scene.recorder = this.perf;
+    this.scene.resetPerfCounters();
+  }
+
+  /** M44: close the window and report segments + measured renderer workload. */
+  private perfReport(): {
+    frames: number;
+    segments: Record<string, SegmentStat>;
+    renderer: ReturnType<GameScene['perfStats']>;
+    inventory: ReturnType<GameScene['sceneInventory']>;
+  } {
+    this.perfOn = false;
+    this.scene.recorder = null;
+    return {
+      ...this.perf.report(),
+      renderer: this.scene.perfStats(),
+      inventory: this.scene.sceneInventory(),
+    };
+  }
+
   private frame = (now: number): void => {
+    const rec = this.perfOn ? this.perf : null;
+    rec?.begin();
     const dt = Math.min((now - this.lastFrameMs) / 1000, 0.25);
     this.lastFrameMs = now;
     if (dt > 0) this.fps = this.fps * 0.92 + (1 / dt) * 0.08;
@@ -2523,18 +2562,21 @@ export class GameEngine {
     // Replay Theater: the live sim is not touched — recorded states drive the
     // same scene path as live flight (camera, overlay and hill stay in charge).
     if (this.theater) {
+      rec?.seg('scene');
       this.theater.advance(dt);
       const view = this.theater.state();
       if (this.theaterTrajectory) {
         this.scene.setReplayTrail(theaterTrailPoints(this.theater.file, this.theater.currentTick));
       }
       this.scene.update(view, dt, this.cameraMode, this.overlayOn, this.sim.sampleWind());
+      rec?.seg('hud');
       this.hudAccum += dt;
       if (this.hudAccum >= 1 / 30) {
         this.hudAccum = 0;
         this.notify();
       }
       this.raf = requestAnimationFrame(this.frame);
+      rec?.end();
       return;
     }
 
@@ -2544,19 +2586,23 @@ export class GameEngine {
     if (this.liveFeed && this.curr.phase === 'stopped') {
       const view = this.liveFeed.viewAt(now);
       if (view) {
+        rec?.seg('scene');
         this.scene.update(view, dt, this.cameraMode, this.overlayOn, this.sim.sampleWind());
+        rec?.seg('hud');
         this.hudAccum += dt;
         if (this.hudAccum >= 1 / 30) {
           this.hudAccum = 0;
           this.notify();
         }
         this.raf = requestAnimationFrame(this.frame);
+        rec?.end();
         return;
       }
       // No frames yet this turn: fall through, our idle view holds the scene
       // until the jumper's stream starts.
     }
 
+    rec?.seg('sim');
     this.acc += dt;
     let steps = 0;
     while (this.acc >= SIM_DT && steps < 120) {
@@ -2586,6 +2632,8 @@ export class GameEngine {
       }
     }
     if (this.acc > 0.5) this.acc = 0.5; // after long stalls: don't replay time
+    rec?.sample('simSteps', steps);
+    rec?.seg('mp');
 
     // M33: while it is MY turn and I am moving, stream my own state (~12/s).
     // Pure reporting — watchers only render frames, and the server drops any
@@ -2602,6 +2650,7 @@ export class GameEngine {
       this.mp.sendPose(this.hillId, this.curr.phase, poseFromState(this.curr));
     }
 
+    rec?.seg('predict');
     const wind = this.sim.sampleWind();
     // Causal-feedback projections (pure sims of the current state).
     if (this.curr.phase === 'flight') {
@@ -2616,6 +2665,7 @@ export class GameEngine {
       this.predSmoothed = null;
     }
 
+    rec?.seg('prep');
     const view = interpSimState(this.prev, this.curr, this.acc / SIM_DT);
     // M40: ghost playback feeds through on the same fractional clock the live
     // view uses — the phantom leaves the table exactly when you do.
@@ -2635,7 +2685,9 @@ export class GameEngine {
         Math.abs((this.curr.alphaRad * 180) / Math.PI - this.curr.styleBandDeg) <=
           this.profile().stability.comfortHalfWidthDeg,
     );
+    rec?.seg('scene');
     this.scene.update(view, dt, this.cameraMode, this.overlayOn, wind);
+    rec?.seg('audio');
     this.audio.frame({
       phase: view.phase,
       speedMs: view.speed,
@@ -2652,6 +2704,7 @@ export class GameEngine {
       weather: this.weatherId(),
       crowd: this.scene.envStats().crowd,
     });
+    rec?.seg('hud');
     if (this.frames.length > this.trailSent) {
       this.scene.extendTrail(this.frames, this.trailSent);
       this.trailSent = this.frames.length;
@@ -2663,5 +2716,6 @@ export class GameEngine {
       this.notify();
     }
     this.raf = requestAnimationFrame(this.frame);
+    rec?.end();
   };
 }

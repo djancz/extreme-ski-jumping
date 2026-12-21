@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SimState } from '@esj/sim';
 import type { BuiltHill } from '@esj/hills';
+import type { FrameRecorder } from '../game/perf.ts';
 import { buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
 import { cameraRig, speedFovK, type CameraMode } from './camera.ts';
 import { JumperRig } from './jumper.ts';
@@ -30,6 +31,15 @@ const SKY = 0xbdd7ee;
 
 /** Tile the camera-following snowfall field wraps inside (m). */
 const SNOW_BOX = { x: 220, y: 150, z: 220 };
+
+/** Rendered triangles of one mesh (instanced meshes count per instance). */
+function meshTriangles(m: THREE.Mesh): number {
+  const pos = m.geometry.getAttribute('position');
+  if (!pos) return 0;
+  const idx = m.geometry.getIndex();
+  const tris = (idx ? idx.count : pos.count) / 3;
+  return tris * (m instanceof THREE.InstancedMesh ? m.count : 1);
+}
 
 /** Vertical gradient sky (zenith → horizon → ground haze), M19 identity pass. */
 function skyGradientTexture(zenith: string, horizon: string, haze: string): THREE.CanvasTexture {
@@ -93,7 +103,6 @@ export class GameScene {
   private snow: THREE.InstancedMesh | null = null;
   private snowBase: Float32Array | null = null; // x0,y0,z0,speed,phase,radius per flake
   private snowPos: Float32Array | null = null; // last placed world positions
-  private readonly snowM = new THREE.Matrix4();
   private snowT = 0;
 
   private readonly smoothPos = new THREE.Vector3(40, 60, 140);
@@ -108,14 +117,50 @@ export class GameScene {
   private fovKick = 0;
   // M41: resolved presentation settings actually applied to the renderer.
   private gfx: GraphicsSettings = tierSettings('medium');
+  // M44: frame-segment recorder (attached by the engine only while profiling;
+  // null keeps the update path free of any timing calls beyond one check).
+  recorder: FrameRecorder | null = null;
+  // M44 shadow hygiene: set whenever the scene changed in a way that can
+  // alter shadows; the update() gate combines it with the sim phase, so a
+  // stopped pilot sitting in a static world costs zero shadow redraws.
+  private shadowDirty = true;
+  private lastPhase: SimState['phase'] | null = null;
+  private lastCameraMode: CameraMode | null = null;
+  // M44 trail hygiene: point counts drawn last frame, per trail.
+  private replayTrailN = 0;
+  private ghostTrailN = 0;
+  // M44: frames on which the shadow map was (re)drawn — the gate's own
+  // evidence counter, readable through perfStats().
+  private shadowRedraws = 0;
   private onResize = (): void => this.resize();
+
+  /** M44: force the next rendered frame to redraw the shadow map. */
+  private markShadowDirty(): void {
+    this.shadowDirty = true;
+  }
+
+  /** M44: zero the window counters — called when the engine opens a
+   *  profiling window, so perfReport() reports redraws since perfReset(). */
+  resetPerfCounters(): void {
+    this.shadowRedraws = 0;
+  }
 
   constructor(mount: HTMLElement) {
     this.mount = mount;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    // M44: 'high-performance' asks the browser for the discrete GPU when the
+    // machine has one — a hint, no behavior change on integrated chips.
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // M44: shadow-hygiene mode — the shadow map is redrawn only when a
+    // shadow caster actually moved (see markShadowDirty + the update gate).
+    // The whole hill used to re-render its shadows every frame, static
+    // overview included.
+    this.renderer.shadowMap.autoUpdate = false;
     // Filmic response curve: soft highlight rolloff so sunlit snow, shaded
     // skirts and emissive floodlights sit in one believable exposure (M19).
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -169,6 +214,7 @@ export class GameScene {
   setGraphics(g: GraphicsSettings): void {
     const prev = this.gfx;
     this.gfx = g;
+    this.markShadowDirty(); // any branch below can move or remake casters
     this.applyPixelRatio();
     if (prev.shadows !== g.shadows) {
       this.renderer.shadowMap.enabled = g.shadows;
@@ -204,17 +250,89 @@ export class GameScene {
     let triangles = 0;
     this.scene.traverseVisible((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      const pos = o.geometry.getAttribute('position');
-      if (!pos) return;
-      const idx = o.geometry.getIndex();
-      const tris = (idx ? idx.count : pos.count) / 3;
-      triangles += tris * (o instanceof THREE.InstancedMesh ? o.count : 1);
+      triangles += meshTriangles(o);
     });
     return {
       pixelRatio: this.renderer.getPixelRatio(),
       shadows: this.renderer.shadowMap.enabled,
       triangles: Math.round(triangles),
     };
+  }
+
+  /**
+   * M44: what the renderer ACTUALLY did last frame (hardware-independent
+   * counts — safe to quote even under software rasterization) plus the
+   * shadow-pass workload bound: three re-renders every visible shadow caster
+   * into the light's map each frame, so caster tris are per-frame cost, not
+   * scene cost.
+   */
+  perfStats(): {
+    calls: number;
+    triangles: number;
+    programs: number;
+    geometries: number;
+    textures: number;
+    shadowCasters: number;
+    shadowTriangles: number;
+    shadowAutoUpdate: boolean;
+    shadowRedraws: number;
+  } {
+    let shadowCasters = 0;
+    let shadowTriangles = 0;
+    if (this.renderer.shadowMap.enabled) {
+      this.scene.traverseVisible((o) => {
+        if (!(o instanceof THREE.Mesh) || !o.castShadow) return;
+        shadowCasters++;
+        shadowTriangles += meshTriangles(o);
+      });
+    }
+    const info = this.renderer.info;
+    return {
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      programs: info.programs?.length ?? 0,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      shadowCasters,
+      shadowTriangles,
+      // M44 hygiene invariants pinned by the perf spec: the engine must run
+      // with shadow-map auto-update off and redraws driven by the dirty gate.
+      shadowAutoUpdate: this.renderer.shadowMap.autoUpdate,
+      shadowRedraws: this.shadowRedraws,
+    };
+  }
+
+  /**
+   * M44: per-object workload inventory — visible mesh triangles and counts
+   * aggregated by top-level scene child (hill, environment, snowfall…), in
+   * scene order. This is the hotspot map the deep-pass measured against.
+   */
+  sceneInventory(): { name: string; tris: number; meshes: number }[] {
+    const label = (o: THREE.Object3D): string => {
+      if (o === this.jumper.group) return 'jumper';
+      if (o === this.ghostRig.group) return 'ghost';
+      if (o === this.hillGroup) return 'hill';
+      if (o === this.envGroup) return 'environment';
+      if (o === this.overlay.group) return 'debug-overlay';
+      if (o === this.snow) return 'snowfall';
+      if (o === this.skyDome) return 'sky';
+      return o.name || o.type;
+    };
+    const rows: { name: string; tris: number; meshes: number }[] = [];
+    const visit = (o: THREE.Object3D, acc: { tris: number; meshes: number }): void => {
+      if (!o.visible) return; // invisible subtrees cost nothing to render
+      if (o instanceof THREE.Mesh) {
+        acc.meshes++;
+        acc.tris += meshTriangles(o);
+      }
+      for (const c of o.children) visit(c, acc);
+    };
+    for (const child of this.scene.children) {
+      const acc = { tris: 0, meshes: 0 };
+      visit(child, acc);
+      rows.push({ name: label(child), tris: Math.round(acc.tris), meshes: acc.meshes });
+    }
+    return rows;
   }
 
   /** World dressing for the current hill + settings; layout is seeded per hill. */
@@ -266,6 +384,7 @@ export class GameScene {
   }
 
   setHill(built: BuiltHill): void {
+    this.markShadowDirty();
     if (this.hillGroup) {
       this.scene.remove(this.hillGroup);
       disposeGroup(this.hillGroup);
@@ -322,6 +441,7 @@ export class GameScene {
   }
 
   resetVisual(): void {
+    this.markShadowDirty(); // the jumper snaps back to the standing pose
     this.jumper.reset();
     this.overlay.clearTrail();
     this.clearCorridorRibbon();
@@ -341,6 +461,7 @@ export class GameScene {
 
   clearReplayTrail(): void {
     if (this.replayTrail) this.replayTrail.visible = false;
+    this.replayTrailN = 0;
   }
 
   /** M40: drive the phantom rig from a recorded flight view (null = off).
@@ -360,6 +481,7 @@ export class GameScene {
     this.ghostRig.group.visible = false;
     this.ghostRig.reset();
     if (this.ghostTrail) this.ghostTrail.visible = false;
+    this.ghostTrailN = 0;
   }
 
   private paintTrail(
@@ -371,6 +493,8 @@ export class GameScene {
     let trail = which === 'replay' ? this.replayTrail : this.ghostTrail;
     if (!points || points.length < 2) {
       if (trail) trail.visible = false;
+      if (which === 'replay') this.replayTrailN = 0;
+      else this.ghostTrailN = 0;
       return;
     }
     if (!trail) {
@@ -388,10 +512,21 @@ export class GameScene {
     }
     const attr = trail.geometry.getAttribute('position') as THREE.BufferAttribute;
     const n = Math.min(points.length, REPLAY_TRAIL_MAX);
-    for (let i = 0; i < n; i++) attr.setXYZ(i, points[i]!.x, points[i]!.y + 0.9, z);
+    // M44: playback appends points monotonically, so only the tail is
+    // rewritten — starting one point back, because the previous last point
+    // was the interpolated playhead and is now the recorded snapshot. Any
+    // shrink (seek back, new file) repaints from zero. Upload is restricted
+    // to the changed range instead of the full 4096-point buffer.
+    const lastN = which === 'replay' ? this.replayTrailN : this.ghostTrailN;
+    const start = n >= lastN ? Math.max(0, lastN - 1) : 0;
+    for (let i = start; i < n; i++) attr.setXYZ(i, points[i]!.x, points[i]!.y + 0.9, z);
+    attr.clearUpdateRanges();
+    if (n > start) attr.addUpdateRange(start * 3, (n - start) * 3);
     attr.needsUpdate = true;
     trail.geometry.setDrawRange(0, n);
     trail.visible = true;
+    if (which === 'replay') this.replayTrailN = n;
+    else this.ghostTrailN = n;
   }
 
   /**
@@ -401,6 +536,7 @@ export class GameScene {
    */
   applyWeather(w: WeatherSpec): void {
     this.weather = w;
+    this.markShadowDirty(); // the sun moved: every cast shadow moved with it
     const domeMat = this.skyDome ? (this.skyDome.material as THREE.MeshBasicMaterial) : null;
     if (domeMat) {
       domeMat.map?.dispose();
@@ -490,6 +626,11 @@ export class GameScene {
     mesh.frustumCulled = false; // positions roam with the camera
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.userData['seed'] = seededFor;
+    // M44: seed the identity rotation/skew part once; stepSnow then writes
+    // only the six floats it actually changes (scale diagonal + translation),
+    // exactly what makeScale+setPosition used to produce.
+    const mats = mesh.instanceMatrix.array as Float32Array;
+    for (let i = 0; i < wanted; i++) mats[i * 16 + 15] = 1;
     this.snow = mesh;
     this.snowBase = base;
     this.snowPos = new Float32Array(wanted * 3);
@@ -503,7 +644,10 @@ export class GameScene {
     this.snowT += dt;
     const cam = this.camera.position;
     const wrap = (v: number, span: number): number => ((v % span) + span) % span;
-    const m = this.snowM;
+    // M44: direct instanceMatrix writes — same numbers as the previous
+    // Matrix4.makeScale(r,r,r)+setPosition path (identity base seeded at
+    // build), but without a Matrix4 compose + 16-float copy per flake.
+    const arr = this.snow.instanceMatrix.array as Float32Array;
     const n = this.snowBase.length / 6;
     for (let i = 0; i < n; i++) {
       const x0 = this.snowBase[i * 6]!;
@@ -522,9 +666,13 @@ export class GameScene {
       this.snowPos[i * 3] = px;
       this.snowPos[i * 3 + 1] = py;
       this.snowPos[i * 3 + 2] = pz;
-      m.makeScale(r, r, r);
-      m.setPosition(px, py, pz);
-      this.snow.setMatrixAt(i, m);
+      const o = i * 16;
+      arr[o] = r;
+      arr[o + 5] = r;
+      arr[o + 10] = r;
+      arr[o + 12] = px;
+      arr[o + 13] = py;
+      arr[o + 14] = pz;
     }
     this.snow.instanceMatrix.needsUpdate = true;
   }
@@ -722,6 +870,11 @@ export class GameScene {
     wind: WindSample,
   ): void {
     if (!this.built) return;
+    // M44: redraw shadows at phase edges (pose snaps) and camera switches
+    // (cockpit hides the torso+head, which are shadow casters).
+    if (view.phase !== this.lastPhase || cameraMode !== this.lastCameraMode) this.markShadowDirty();
+    this.lastPhase = view.phase;
+    this.lastCameraMode = cameraMode;
     if (this.ribbon && this.ribbonFillMat && this.ribbonCenterMat) {
       // In-band breathing pulse (M18): fast attack, gentle release.
       const k = 1 - Math.pow(0.5, Math.max(dt, 1e-4) / 0.15);
@@ -790,7 +943,17 @@ export class GameScene {
     }
 
     this.overlay.update(view, surf.y, overlayOn);
+    this.recorder?.seg('snow');
     if (this.snow && this.snow.visible) this.stepSnow(dt);
+    // M44 shadow gate: redraw the map while anything that casts is in motion
+    // (inrun/flight/outrun, theater playback and remote flights all report a
+    // moving phase), plus one frame after any scene mutation flagged dirty.
+    if (this.renderer.shadowMap.enabled && (view.phase !== 'stopped' || this.shadowDirty)) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.shadowRedraws++;
+    }
+    this.shadowDirty = false;
+    this.recorder?.seg('render');
     this.renderer.render(this.scene, this.camera);
   }
 

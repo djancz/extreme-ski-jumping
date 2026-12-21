@@ -31,7 +31,10 @@ export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
   if (plan.trees.length > 0) {
     const crown = new THREE.ConeGeometry(1.7, 4.4, 6);
     crown.translate(0, 0.9 + 2.2, 0);
-    const trunk = new THREE.CylinderGeometry(0.22, 0.3, 1.1, 4);
+    // M44: openEnded trunk — the caps were eight of the cylinder's sixteen
+    // triangles per tree, never visible (the bottom sits flush on the valley
+    // floor, the top inside the crown). Halves the trunk triangle budget.
+    const trunk = new THREE.CylinderGeometry(0.22, 0.3, 1.1, 4, 1, true);
     trunk.translate(0, 0.55, 0);
     const crownMat = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });
     const trunkMat = new THREE.MeshStandardMaterial({ color: TRUNK, roughness: 1 });

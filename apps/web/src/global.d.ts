@@ -72,6 +72,27 @@ export interface EsjDebug {
     crowd: number;
     tone: number;
   };
+  /** M44: open a frame-segment recording window (profiling harness). */
+  perfReset(): void;
+  /** M44: close the window — nearest-rank segment stats (ms) over retained
+   *  frames, the renderer's real last-frame workload, and the per-object
+   *  visible-triangle inventory in scene order. */
+  perfReport(): {
+    frames: number;
+    segments: Record<string, { n: number; mean: number; p50: number; p95: number; max: number }>;
+    renderer: {
+      calls: number;
+      triangles: number;
+      programs: number;
+      geometries: number;
+      textures: number;
+      shadowCasters: number;
+      shadowTriangles: number;
+      shadowAutoUpdate: boolean;
+      shadowRedraws: number;
+    };
+    inventory: { name: string; tris: number; meshes: number }[];
+  };
   /** M20: deterministic rival field for the live hill + jumpIndex at a tier. */
   field(tier: string): { name: string; distanceM: number; points: number }[];
   /** M29 multiplayer: lobby presence + actions through the production client. */
