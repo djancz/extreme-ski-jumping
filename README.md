@@ -6,10 +6,12 @@ A modern, browser-based 3D ski jumping game combining research-grounded flight p
 competitive multiplayer and deliberately absurd extreme hills — from a 20-meter rookie
 training slope to a 5-kilometer leap into the abyss.
 
-> **Status: Phase 1 — playable prototype.** The jump loop (inrun → takeoff → flight →landing →
-> outrun) is playable in the browser with calibrated physics, three cameras, HUD and debug
-> overlay, verified by Playwright E2E. See [docs/roadmap.md](docs/roadmap.md) for milestone
-> status.
+> **Status: finished at M44 (2026-12-21).** Playable single-player jumping with calibrated
+> physics, career/tournament modes, replays and ghosts, and an authoritative multiplayer
+> server. See [docs/roadmap.md](docs/roadmap.md) for milestone history.
+>
+> Hill names and FIS-style scoring are factual references only; this project is not
+> affiliated with or endorsed by FIS or any venue.
 
 ## Quick start
 
