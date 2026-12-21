@@ -93,8 +93,9 @@ export const CROWD_COLORS = [
   0xc94f4f, 0x3f6fb3, 0xe3e7ec, 0x51a05c, 0xe8c04a, 0x8a5fb0, 0x37393d, 0xd98e4a,
 ];
 
-/** Banner palette cycling along the landing hill (broadcast board feel). */
-export const FLAG_COLORS = [0xd0342c, 0x1f6fff, 0xf5a623, 0x2fae66];
+/** Fence-board palette in sponsor runs: deep brand-like tones plus white and
+ *  navy boards, so the fence reads as a broadcast fence, not a crayon box. */
+export const FLAG_COLORS = [0x1d4fb8, 0xe9edf2, 0xc4302b, 0x22324a, 0xe9edf2, 0xe0892a];
 
 /** How far outside the track the stadium sits; keeps the fan-POV lane clear. */
 const STADIUM_Z_PAD = 30;

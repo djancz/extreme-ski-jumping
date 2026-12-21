@@ -224,6 +224,25 @@ function readProfilePref(): ProfileId {
   return 'realistic';
 }
 
+/** Persisted camera rig (Phase 7: choices survive reloads). */
+function readCameraPref(): CameraMode {
+  try {
+    const v = localStorage.getItem('esj-camera');
+    if (v && (CAMERA_MODES as readonly string[]).includes(v)) return v as CameraMode;
+  } catch {
+    /* private mode */
+  }
+  return 'side';
+}
+
+function saveCameraPref(m: CameraMode): void {
+  try {
+    localStorage.setItem('esj-camera', m);
+  } catch {
+    /* private mode */
+  }
+}
+
 /** localStorage when the page may use it (private mode can throw on access). */
 function safeStorage(): Storage | null {
   try {
@@ -700,7 +719,7 @@ export class GameEngine {
   private wasStance = false;
   private teleLockedT: number | null = null;
   private overlayOn = false;
-  private cameraMode: CameraMode = 'side';
+  private cameraMode: CameraMode = readCameraPref();
   // Mouse flight control (M17): pointer state, velocity estimate, guide flag.
   private flightControl: FlightControlMode = 'hold';
   // Difficulty axes (M20): rival field strength + player assist level.
@@ -1847,6 +1866,7 @@ export class GameEngine {
   cycleCamera(): void {
     const i = CAMERA_MODES.indexOf(this.cameraMode);
     this.cameraMode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length]!;
+    saveCameraPref(this.cameraMode);
     this.notify();
   }
 
@@ -1854,6 +1874,7 @@ export class GameEngine {
     const mode = CAMERA_MODES[index];
     if (mode) {
       this.cameraMode = mode;
+      saveCameraPref(mode);
       this.notify();
     }
   }

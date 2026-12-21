@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { buildHill, proto100 } from '@esj/hills';
+import { buildHill, HILL_CATALOG, proto100 } from '@esj/hills';
 import { createSimulation, type SimState } from '@esj/sim';
-import { CAMERA_LABELS, CAMERA_MODES, cameraRig, rigScale, speedFovK } from './camera.ts';
+import {
+  CAMERA_GROUND_CLEARANCE_M,
+  CAMERA_LABELS,
+  CAMERA_MODES,
+  cameraRig,
+  rigScale,
+  speedFovK,
+} from './camera.ts';
+import { terrainFor } from './terrain.ts';
 
 /** Fly proto-100 and capture states at a few moments of the jump. */
 function captureStates(): { inrun: SimState; flight: SimState; outrun: SimState } {
@@ -108,5 +116,74 @@ describe('broadcast camera rigs (M12)', () => {
     expect(speedFovK(10)).toBe(0);
     expect(speedFovK(28)).toBeGreaterThan(speedFovK(25));
     expect(speedFovK(40)).toBeLessThanOrEqual(4);
+  });
+});
+
+/** Every ~0.25 s of a full jump (press at the ideal point) on any hill. */
+function jumpStates(hillId: string): SimState[] {
+  const def = HILL_CATALOG[hillId]!;
+  const built = buildHill(def);
+  const edgeS = built.poly.marks.tableEdgeS;
+  const sim = createSimulation({ hill: def, profileId: 'realistic', windSeed: 7 });
+  const out: SimState[] = [];
+  let sent = false;
+  sim.pushCommand(0, { crouch: true });
+  for (let i = 0; i < 240 * 120; i++) {
+    const s = sim.getState();
+    if (!sent && s.phase === 'inrun' && s.trackS > edgeS - 2.4) {
+      sim.pushCommand(sim.tick, { takeoff: true, crouch: false });
+      sent = true;
+    }
+    if (s.phase === 'flight') sim.pushCommand(sim.tick, { vOpen: 1 });
+    if (i % 60 === 0) out.push({ ...s });
+    if (s.phase === 'stopped') break;
+    sim.step(1);
+  }
+  return out;
+}
+
+describe('Phase 7 camera framing', () => {
+  it('no third-person rig ever sinks into the venue terrain, on any curated hill', () => {
+    for (const def of Object.values(HILL_CATALOG)) {
+      if (def.category === 'extreme') continue;
+      const built = buildHill(def);
+      const t = terrainFor(built);
+      for (const s of jumpStates(def.id)) {
+        for (const mode of CAMERA_MODES) {
+          const rig = cameraRig(mode, s, built);
+          if (rig.firstPerson) continue;
+          expect(
+            rig.pos.y - t.height(rig.pos.x, rig.pos.z),
+            `${def.id} ${mode} ${s.phase}`,
+          ).toBeGreaterThanOrEqual(CAMERA_GROUND_CLEARANCE_M - 1e-9);
+        }
+      }
+    }
+  });
+
+  it('side follow and chase keep the jumper big and inside the frame', () => {
+    for (const id of ['proto-100', 'oberstdorf-137', 'planica-240']) {
+      const built = buildHill(HILL_CATALOG[id]!);
+      const sq = Math.sqrt(rigScale(built));
+      for (const s of jumpStates(id)) {
+        for (const mode of ['side', 'chase'] as const) {
+          const rig = cameraRig(mode, s, built);
+          const jy = s.y + 0.9;
+          const d = Math.hypot(rig.pos.x - s.x, rig.pos.y - jy, rig.pos.z);
+          expect(d, `${id} ${mode} ${s.phase} distance`).toBeLessThan(30 * sq);
+          // Jumper within the vertical half-fov around the look direction.
+          const lx = rig.target.x - rig.pos.x;
+          const ly = rig.target.y - rig.pos.y;
+          const lz = rig.target.z - rig.pos.z;
+          const jx = s.x - rig.pos.x;
+          const jyy = jy - rig.pos.y;
+          const jz = -rig.pos.z;
+          const cos =
+            (lx * jx + ly * jyy + lz * jz) / (Math.hypot(lx, ly, lz) * Math.hypot(jx, jyy, jz));
+          const angle = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
+          expect(angle, `${id} ${mode} ${s.phase} off-axis`).toBeLessThan(rig.fov / 2);
+        }
+      }
+    }
   });
 });

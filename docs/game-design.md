@@ -251,6 +251,14 @@ Since M19 the fan POV banks out through the grandstand corridor — its floor ri
 the crowd decks, and the environment planner keeps every stand clear of the rig lane
 (unit-tested).
 
+Phase 7 (critical review L4): the default rig became **Side follow** — the trackside
+dolly pulled in from ~45 m (fov 34, the jumper a 6 % blob) to ~19 m × √(hill scale) (fov
+40), slightly behind and above and aimed a little ahead; chase rides 7 m behind instead
+of 9–10 m × scale; the TV crane sits lower and closer. Every third-person rig clamps to
+≥ 2.5 m above the venue terrain, and the forest keeps out of the +z camera lane
+(unit-tested on every curated hill, including jumper-in-frame checks for side/chase).
+The chosen rig persists.
+
 ## 11. Audio direction (Phase 3)
 
 Procedural WebAudio: wind noise driven by airspeed, inrun carving filtered by speed,

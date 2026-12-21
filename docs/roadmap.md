@@ -1081,7 +1081,7 @@ lands in packages, each committed green:
 - [x] **WP4 — articulated jumper + contact shadow.**
 - [x] **WP5 — terrain & venue:** terrain heightfield, elevated inrun, grounded fences and
       boards, landing-hill markings.
-- [ ] **WP6 — cameras + lighting.**
+- [x] **WP6 — cameras + lighting.**
 - [ ] **WP7 — docs, E2E, perf budgets, final pass.**
 
 ## Continuous re-evaluation

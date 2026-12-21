@@ -1,5 +1,6 @@
 import type { BuiltHill } from '@esj/hills';
 import type { SimState } from '@esj/sim';
+import { terrainFor } from './terrain.ts';
 
 /**
  * Broadcast camera rigs (roadmap M12, docs/game-design.md §10).
@@ -21,7 +22,7 @@ export const CAMERA_MODES: CameraMode[] = [
 ];
 
 export const CAMERA_LABELS: Record<CameraMode, string> = {
-  side: 'Side pan',
+  side: 'Side follow',
   chase: 'Chase',
   cockpit: 'Cockpit',
   broadcast: 'TV broadcast',
@@ -56,8 +57,28 @@ export function rigScale(built: BuiltHill): number {
   return Math.max(1, built.def.kM / 90);
 }
 
+/** Minimum clearance of any third-person rig above the venue terrain (m). */
+export const CAMERA_GROUND_CLEARANCE_M = 2.5;
+
+/**
+ * Phase 7 (critical review L4): the close rigs ride beside a hill that now has
+ * real terrain around it — never let a pose sink into the ground.
+ */
+function clampToGround(pose: CameraPose, built: BuiltHill): CameraPose {
+  const g = terrainFor(built).height(pose.pos.x, pose.pos.z) + CAMERA_GROUND_CLEARANCE_M;
+  if (pose.pos.y < g) pose.pos.y = g;
+  return pose;
+}
+
 export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose {
+  const pose = rawRig(mode, view, built);
+  return pose.firstPerson ? pose : clampToGround(pose, built);
+}
+
+function rawRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose {
   const s = rigScale(built);
+  // Close rigs scale gently: on a flying hill the jumper is still 1.8 m tall.
+  const sq = Math.sqrt(s);
   const vel = Math.max(1e-3, Math.hypot(view.vx, view.vy));
   const dirX = view.vx / vel;
   const dirY = view.vy / vel;
@@ -68,24 +89,29 @@ export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): C
 
   switch (mode) {
     case 'side':
-      // Classic trackside pan: parallel dolly, slightly behind and above.
+      // Side follow (Phase 7): the broadcast's trackside dolly pulled in to
+      // ~20 m so the athlete reads (≈ 12–15 % of frame height — the old 44 m
+      // pan left a 6 % blob), slightly behind and above, aimed a little ahead
+      // so the landing hill in front stays in frame.
       return {
-        pos: { x: px + 14 * s, y: py + 11 * s, z: 44 * s },
-        target: { x: px, y: py - 2, z: 0 },
-        fov: 34,
-        k: 2.4,
+        pos: { x: px - 2.5 * sq, y: py + 4.2 * sq, z: 19 * sq },
+        target: { x: px + 4.5 * sq, y: py - 1.2, z: 0 },
+        fov: 40,
+        k: 3.2,
         firstPerson: false,
       };
     case 'chase': {
       // Rear chase riding the velocity vector; during flight the look is
       // biased up so the landing hill stays framed, not the drop.
-      const d = (view.phase === 'inrun' ? 10 : 9) * s;
+      // Phase 7: pulled in (was 9–10 m × hill scale) so the jumper is big
+      // enough to read attitude and V from behind.
+      const d = (view.phase === 'inrun' ? 7.5 : 7) * sq;
       const target =
         view.phase === 'flight'
-          ? { x: px + dirX * 16 * s, y: py + dirY * 8 + 1.4, z: 0 }
-          : { x: px + dirX * 14 * s, y: py + dirY * 14 - 1.5, z: 0 };
+          ? { x: px + dirX * 14 * sq, y: py + dirY * 7 + 0.6, z: 0 }
+          : { x: px + dirX * 12 * sq, y: py + dirY * 12 - 1.2, z: 0 };
       return {
-        pos: { x: px - dirX * d, y: py - dirY * d + 4.2, z: 6.5 * s },
+        pos: { x: px - dirX * d, y: py - dirY * d + 2.9, z: 3.4 * sq },
         target,
         fov: 55,
         k: 7,
@@ -107,9 +133,9 @@ export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): C
       // in the upper frame for scale and the hill fills the lower half.
       // Dollies with the jumper (crane rig, not a fixed pillar).
       return {
-        pos: { x: px + 8 * s, y: py + 24 * s, z: 46 * s },
+        pos: { x: px + 6 * s, y: py + 15 * s, z: 34 * s },
         target: { x: px, y: py - 1, z: 0 },
-        fov: 25,
+        fov: 26,
         k: 6,
         firstPerson: false,
       };

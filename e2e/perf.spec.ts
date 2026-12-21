@@ -155,8 +155,10 @@ test.describe('performance deep-pass budgets (M44)', () => {
       base.geometries + 6,
     );
     // Shader programs form a BOUNDED variant cache (tier × shadow × dressing
-    // combos) — measured to plateau at 24 after 2 and 3 full cycles, so the
-    // ceiling pins boundedness, not equality.
-    expect(after.programs, 'program cache stays bounded').toBeLessThanOrEqual(30);
+    // combos) — measured to plateau at 24 after 2 and 3 full cycles at M44;
+    // Phase 7's venue (terrain, deck, markings, boards, fence, contact
+    // shadow, vertex-coloured jumper) adds a fixed handful (31 measured), so
+    // the ceiling still pins boundedness, not equality.
+    expect(after.programs, 'program cache stays bounded').toBeLessThanOrEqual(38);
   });
 });
