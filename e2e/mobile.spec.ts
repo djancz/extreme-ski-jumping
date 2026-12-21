@@ -377,7 +377,9 @@ test.describe('Pixel 7 (phone, touch)', () => {
       duringHold?.crouchHeld ?? null,
       'audited defect (A keeps it): a finger hold never presses crouch',
     ).toBe(false);
-    expect(duringHold?.charge ?? -1, 'audited defect (A keeps it): charge stays zero').toBe(0);
+    // Phase 7: the inrun crouch — and so the charge — is automatic for every
+    // input device now; the audit's point (a finger never presses the game
+    // keys) stays pinned by crouchHeld above and the takeoff check below.
 
     await page
       .waitForFunction(

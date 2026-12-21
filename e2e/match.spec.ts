@@ -59,7 +59,10 @@ test.describe('scored mp round (M30)', { tag: '@heavy' }, () => {
   test('two pilots complete a server-scored round; a spectator follows live', async ({
     browser,
   }) => {
-    test.setTimeout(240_000);
+    // Phase 7: passive jumps now LAND (a two-footed landing is no fall) and
+    // ride the full outrun before the finish event submits them — two such
+    // jumps under three SwiftShader contexts outgrew the old 240 s budget.
+    test.setTimeout(420_000);
     const a = await browser.newPage();
     const b = await browser.newPage();
     const c = await browser.newPage();

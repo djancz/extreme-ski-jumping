@@ -6,9 +6,11 @@ A modern, browser-based 3D ski jumping game combining research-grounded flight p
 competitive multiplayer and deliberately absurd extreme hills — from a 20-meter rookie
 training slope to a 5-kilometer leap into the abyss.
 
-> **Status: finished at M44 (2026-12-21).** Playable single-player jumping with calibrated
-> physics, career/tournament modes, replays and ghosts, and an authoritative multiplayer
-> server. See [docs/roadmap.md](docs/roadmap.md) for milestone history.
+> **Status: M44 feature-complete (2026-12-21), Phase 7 quality pass on top** — playable
+> single-player jumping with calibrated physics, career/tournament modes, replays and
+> ghosts, and an authoritative multiplayer server; Phase 7 reworked controls, the jumper,
+> the venue, cameras and the HUD after a critical review. See
+> [docs/roadmap.md](docs/roadmap.md) for milestone history.
 >
 > Hill names and FIS-style scoring are factual references only; this project is not
 > affiliated with or endorsed by FIS or any venue.
@@ -23,10 +25,11 @@ pnpm install
 pnpm dev                   # game client → http://localhost:5173
 ```
 
-**Controls:** `SPACE` hold on inrun = crouch/charge, release near the edge = takeoff ·
-`↑ ↓` ski-line pitch · `V` hold = V-style · `L` telemark · `R` restart · `C`/`1 2 3`
-camera · `O` debug vector overlay. Hill and physics profile (realistic/arcade/extreme)
-are selectable in the HUD.
+**Controls (one button):** `SPACE` = go from the start bar · jump at the blue gate (follow
+the timing bar) · telemark on the LAND cue · jump again · `↑ ↓` trim the skis in flight ·
+`R` restart · `C`/`1`–`6` camera · `Esc` menu · `O` debug overlay. The inrun crouch and
+the V open automatically; the classic hold-and-release takeoff, manual V and direct
+pitch keys are options under Controls. Hill, mode and physics profile live in the menu.
 
 ## Everyday commands
 
