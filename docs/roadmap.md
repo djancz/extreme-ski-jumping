@@ -1063,6 +1063,27 @@ the final tree. ADR-0003 untouched — NO WebGPU experiment was run. **Scope clo
 (2026-12-21): feature-complete with M44** — the WebGPU experiment, touch options B/C and
 the shadow/MSAA backlog are parked.
 
+## Phase 7 — Critical quality pass `[~]` (2026-12-21)
+
+An independent critical review of playability, graphics, posture and controls (screenshots
+plus a measured gameplay audit and a measured HUD audit) found 21 concrete defects. Work
+lands in packages, each committed green:
+
+- [ ] **WP1 — gameplay correctness:** inrun crouch parity with the bots, takeoff
+      plumbing (late window reachable, early presses honest, passive hop = "NO PUSH"),
+      landing rule (two-footed landing is a style deduction, not a fall; small hills
+      landable), records need a standing landing, input hygiene.
+- [ ] **WP2 — control scheme + flow:** start bar, one-button go · jump · land, takeoff
+      timing bar, attitude-hold keyboard flight, auto V, time-to-contact telemark cue,
+      persisted choices.
+- [ ] **WP3 — HUD redesign:** menu drawer, minimal flight HUD, lower-third result band,
+      one button/typography system, layout bug fixes.
+- [ ] **WP4 — articulated jumper + contact shadow.**
+- [ ] **WP5 — terrain & venue:** terrain heightfield, elevated inrun, grounded fences and
+      boards, landing-hill markings.
+- [ ] **WP6 — cameras + lighting.**
+- [ ] **WP7 — docs, E2E, perf budgets, final pass.**
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are
@@ -1093,3 +1114,5 @@ recorded as ADRs or dated notes at the bottom of this file.
   was not run and stays behind its gate; touch options B/C (M43) and the
   shadow-volume/MSAA backlog (M44) are parked, documented, not built. Any future work
   needs a roadmap revision.
+- 2026-12-21: **Phase 7 opened — critical quality pass.** An independent review and fixes
+  of playability, graphics, posture and controls.
