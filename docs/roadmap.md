@@ -1000,6 +1000,25 @@ pointer modes plus hold-to-crouch/telemark/restart buttons and responsive settin
 The spec pins the defects as labelled tripwires: the day a touch scheme lands, they fail
 and force this record to be re-written.
 
+**Follow-up (2026-12-21):** ✅ Option A implemented — the honest desktop-only stance.
+Presentation-side only: a `role=status` notice on touch-primary devices ("needs a physical
+keyboard … touch play is not supported", CSS-gated to `(pointer: coarse)` so desktop never
+sees it — the width-based trigger was rejected as dishonest since a narrow desktop window
+has a keyboard), tap-to-dismiss persisting in `esj-device-note`; `.panel-tl` capped to
+`calc(100svh - 28px)` (vh→dvh→svh, border-box — the first attempt overshot the fold by
+exactly the 20 px content-box padding, caught by the audit) and made scrollable with
+pointer-events + overscroll containment, so portrait AND landscape phone can no longer
+strand settings (measured: panel bottoms 825/398 px inside the folds, `stranded: []` in
+all four scans, and short desktop windows get the same hatch); and `touch-action: none` on
+the scene canvas — the same measured swipe that used to die at `pointercancel` after 1
+move now streams 14/14 moves with zero cancels into the game. Explicitly NOT changed
+(tripwires stay pinned): touch still cannot charge/press/restart, tap sizes stay under 44
+px, phone-width panel overlaps remain — A promises no touch playability. Verified: mobile
+audit rewritten to the post-A contract, 6 tests green (notice show/dismiss/persist,
+desktop hidden included; three straight full runs); desktop regression across ALL 16 E2E
+spec files — incl. the real mouse+keyboard room-code test and the jump pilot (13/13), unit
+suite unchanged at 337. Options B/C remain open.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

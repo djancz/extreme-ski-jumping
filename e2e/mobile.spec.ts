@@ -2,18 +2,26 @@ import { devices, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 /**
- * M43 mobile/tablet evaluation — a MEASUREMENT audit, not a touch UI.
+ * M43 mobile/tablet evaluation — a MEASUREMENT audit — updated for
+ * OPTION A (2026-12-21: honest desktop-only stance).
  *
  * Real emulated touch devices (Chromium mobile emulation) drive the
  * production client; measured numbers are logged with the `M43` prefix.
- * The assertions here pin only
- * the POSITIVE facts that must hold (the game boots under touch emulation,
- * DOM controls receive real taps); every DEFECT is recorded as an
- * annotation + dump instead of a green-suite lie or a permanently red test.
  *
- * Honest limits: this is Chromium mobile emulation on Linux. iOS/Safari
- * cannot run here, so Safari-only behaviours (scroll bounce, input zoom,
- * audio-unlock quirks) are NOT measured — the record says so.
+ * Post-A contract asserted here:
+ *   POSITIVE — boots everywhere; real taps work; tablet portrait keeps every
+ *   control reachable; the keyboard-required notice appears on touch-primary
+ *   devices, dismisses and stays dismissed; the settings panel can no longer
+ *   strand controls offscreen (it scrolls — nothing unreachable below the
+ *   fold on phone portrait OR landscape); canvas touch drags stream into the
+ *   game (touch-action hygiene, measured with real CDP touches).
+ *   REMAINING DEFECTS ("audited defect" tripwires — A made NO touch-play
+ *   promise): a finger still cannot charge/press takeoff, telemark or
+ *   restart; a touch-only player is still stranded after landing.
+ *
+ * Honest limits: Chromium mobile emulation on Linux. iOS/Safari behaviours
+ * (scroll bounce, sub-16px input focus-zoom, audio-unlock quirks, the real
+ * look of native <select> sheets) are NOT measured — the record says so.
  */
 
 interface Probe {
@@ -61,53 +69,37 @@ const dump = (label: string, value: unknown): void =>
   console.log(`M43 ${label}: ${JSON.stringify(value)}`);
 
 /** Device descriptors minus defaultBrowserType — Playwright forbids that
- *  option inside a describe group, but both devices live in this one file. */
+ *  option inside a describe group, but the devices live in this one file. */
 const { defaultBrowserType: _pb, ...PIXEL_7 } = devices['Pixel 7'];
 const { defaultBrowserType: _ib, ...IPAD_11 } = devices['iPad Pro 11'];
 void _pb;
 void _ib;
 
-async function touchSwipe(
-  page: Page,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  ms = 600,
-  steps = 14,
-): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  const pt = (x: number, y: number) => [{ x, y, radiusX: 2.5, radiusY: 2.5, force: 1 }];
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(x0, y0) });
-  const perMove = Math.max(10, Math.floor(ms / steps));
-  for (let i = 1; i <= steps; i++) {
-    const f = i / steps;
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: pt(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f),
-    });
-    await page.waitForTimeout(perMove);
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach();
-}
-
-async function touchHold(page: Page, x: number, y: number, ms: number): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  const pt = [{ x, y, radiusX: 2.5, radiusY: 2.5, force: 1 }];
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt });
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt });
-    await page.waitForTimeout(100);
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach();
-}
+type Reach = {
+  viewport: { w: number; h: number };
+  total: number;
+  reachable: number;
+  collapsed: number;
+  /** below the fold inside a scrollable panel — reachable by a swipe there */
+  scrolledOff: { id: string; owner: string }[];
+  /** below the fold with NO scroll owner — the M43-A blocker being fixed */
+  stranded: unknown[];
+  blocked: unknown[];
+  under44px: number;
+  panels: {
+    id: string;
+    clippedBelowFold: number;
+    scrollable: boolean;
+    scrollH: number;
+    clientH: number;
+  }[];
+  minFontSize: number;
+};
 
 /** Live hit-test of every visible HUD control: which ones a finger centre-tap
- *  would actually reach, and which pane or edge steals the touch. */
-function tapReachability(page: Page): Promise<unknown> {
+ *  would actually reach — distinguishing collapsed sections, offscreen rows
+ *  inside the (M43-A) scrollable panel, and genuinely unreachable ones. */
+function tapReachability(page: Page): Promise<Reach> {
   return page.evaluate(() => {
     const desc = (el: Element): string =>
       el.getAttribute('data-testid') ?? `${el.tagName.toLowerCase()}.${el.className}`;
@@ -128,11 +120,25 @@ function tapReachability(page: Page): Promise<unknown> {
         // so geometry survives while nothing paints — a hit-test there is not a
         // layout defect, it is a collapsed section. Count it separately.
         const owner = el.closest('details');
-        let hit: 'reachable' | 'offscreen' | 'blocked' | 'collapsed' = 'reachable';
+        let hit: 'reachable' | 'scrolled' | 'stranded' | 'blocked' | 'collapsed' = 'reachable';
         let by = '';
+        let scrollOwner = '';
         if (owner && !owner.open) hit = 'collapsed';
-        else if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) hit = 'offscreen';
-        else {
+        else if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) {
+          // Offscreen: fine iff an ancestor panel scrolls to it (M43-A).
+          for (let a = el.parentElement; a; a = a.parentElement) {
+            const st = getComputedStyle(a);
+            if (
+              (st.overflowY === 'auto' || st.overflowY === 'scroll') &&
+              a.scrollHeight > a.clientHeight
+            ) {
+              scrollOwner = desc(a);
+              break;
+            }
+          }
+          hit = scrollOwner ? 'scrolled' : 'stranded';
+          by = scrollOwner;
+        } else {
           const target = document.elementFromPoint(cx, cy);
           if (target !== el && !el.contains(target) && !(target && target.contains(el))) {
             hit = 'blocked';
@@ -146,17 +152,22 @@ function tapReachability(page: Page): Promise<unknown> {
       total: rows.length,
       reachable: rows.filter((r) => r.hit === 'reachable').length,
       collapsed: rows.filter((r) => r.hit === 'collapsed').length,
+      scrolledOff: rows.filter((r) => r.hit === 'scrolled').map((r) => ({ id: r.id, owner: r.by })),
+      stranded: rows.filter((r) => r.hit === 'stranded'),
       blocked: rows.filter((r) => r.hit === 'blocked'),
-      offscreen: rows.filter((r) => r.hit === 'offscreen'),
       under44px: rows.filter((r) => r.h < 44).length,
       panels: [...document.querySelectorAll('.panel')].map((el) => {
         const b = el.getBoundingClientRect();
+        const st = getComputedStyle(el);
         return {
           id: el.getAttribute('data-testid') ?? String(el.className),
           top: Math.round(b.top),
           bottom: Math.round(b.bottom),
           w: Math.round(b.width),
           clippedBelowFold: Math.round(b.bottom - innerHeight),
+          scrollable: st.overflowY === 'auto' || st.overflowY === 'scroll',
+          scrollH: el.scrollHeight,
+          clientH: el.clientHeight,
         };
       }),
       minFontSize: Math.min(
@@ -198,10 +209,48 @@ const pointerCounts = (page: Page): Promise<Record<string, number>> =>
     return counts;
   });
 
+async function touchSwipe(
+  page: Page,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  ms = 600,
+  steps = 14,
+): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const pt = (x: number, y: number) => [{ x, y, radiusX: 2.5, radiusY: 2.5, force: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(x0, y0) });
+  const perMove = Math.max(10, Math.floor(ms / steps));
+  for (let i = 1; i <= steps; i++) {
+    const f = i / steps;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: pt(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f),
+    });
+    await page.waitForTimeout(perMove);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+async function touchHold(page: Page, x: number, y: number, ms: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const pt = [{ x, y, radiusX: 2.5, radiusY: 2.5, force: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt });
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt });
+    await page.waitForTimeout(100);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
 test.describe('Pixel 7 (phone, touch)', () => {
   test.use({ ...PIXEL_7 });
 
-  test('audit: boot + tap reachability, portrait and landscape', async ({ page }) => {
+  test('audit: boot + layout — settings cannot strand controls anymore', async ({ page }) => {
     await page.goto('/');
     const booted = await waitBoot(page);
     dump('pixel7.env', {
@@ -209,76 +258,101 @@ test.describe('Pixel 7 (phone, touch)', () => {
         ua: navigator.userAgent,
         maxTouchPoints: navigator.maxTouchPoints,
         ontouchstart: 'ontouchstart' in window,
+        pointerCoarse: matchMedia('(pointer: coarse)').matches,
         webgl2: !!document.createElement('canvas').getContext('webgl2'),
         dpr: devicePixelRatio,
-        touchAction: getComputedStyle(document.body).touchAction,
+        canvasTouchAction: getComputedStyle(document.querySelector('.scene-mount canvas')!)
+          .touchAction,
         viewportMeta: document.querySelector('meta[name=viewport]')?.getAttribute('content'),
       }))),
       booted,
     });
     expect(booted, 'game boots under emulated Android touch (WebGL via SwiftShader)').toBeTruthy();
-    const p0 = await probe(page);
-    dump('pixel7.probe', {
-      phase: p0?.phase,
-      quality: p0?.quality,
-      pixelRatio: p0?.gfx.pixelRatio,
-    });
 
     dump('pixel7.reachability.fresh', await tapReachability(page));
     await openAllDetails(page);
-    const openFacts = (await tapReachability(page)) as {
-      offscreen: unknown[];
-      panels: { id: string; clippedBelowFold: number }[];
-    };
-    dump('pixel7.reachability.details-open', openFacts);
+    const open = await tapReachability(page);
+    dump('pixel7.reachability.details-open', open);
+    // M43-A hygiene, asserted: the settings panel stays inside the viewport
+    // and anything past its edge is reachable by scrolling that panel.
+    const info = open.panels.find((p) => p.id === 'hud-info');
     expect(
-      openFacts.panels.find((p) => p.id === 'hud-info')?.clippedBelowFold,
-      'audited defect: phone portrait settings content below the fold is unreachable (no scroll)',
-    ).toBeGreaterThan(0);
-    await page.screenshot({ path: '/tmp/esj/m5-shots/53-mobile-phone-portrait.png' });
+      info?.clippedBelowFold,
+      'phone portrait: settings panel no longer runs past the fold',
+    ).toBeLessThanOrEqual(0);
+    expect(info?.scrollable && open.scrolledOff.length > 0, 'and its overflow is scrollable').toBe(
+      true,
+    );
+    expect(open.stranded, 'no control is stranded out of reach').toEqual([]);
+    await page.screenshot({ path: '/tmp/esj/m5-shots/56-mobile-phone-portrait-A.png' });
 
     await page.setViewportSize({ width: 915, height: 412 });
-    dump('pixel7.reachability.landscape-open', await tapReachability(page));
-    await page.screenshot({ path: '/tmp/esj/m5-shots/54-mobile-phone-landscape.png' });
+    const land = await tapReachability(page);
+    dump('pixel7.reachability.landscape-open', land);
+    const landInfo = land.panels.find((p) => p.id === 'hud-info');
+    expect(landInfo?.clippedBelowFold, 'phone landscape: panel fits').toBeLessThanOrEqual(0);
+    expect(land.stranded, 'phone landscape: nothing unreachable').toEqual([]);
+    await page.screenshot({ path: '/tmp/esj/m5-shots/57-mobile-phone-landscape-A.png' });
   });
 
-  test('audit: DOM controls receive real taps, but touch cannot jump', async ({ page }) => {
+  test('audit: honest keyboard-required notice — shows on touch, dismisses, persists', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    expect(await waitBoot(page)).toBeTruthy();
+    expect(
+      await page.evaluate(() => matchMedia('(pointer: coarse)').matches),
+      'emulated phone reports a coarse primary pointer',
+    ).toBeTruthy();
+    const note = page.getByTestId('hud-device-note');
+    await expect(note, 'touch-primary devices get the honest notice').toBeVisible();
+    await expect(note).toContainText('needs a physical keyboard');
+    await page.screenshot({ path: '/tmp/esj/m5-shots/58-mobile-device-note.png' });
+    await page.getByTestId('hud-device-note-ok').tap();
+    await expect(note, 'dismissed by a real tap').toHaveCount(0);
+    await page.reload();
+    await waitBoot(page);
+    await expect(note, 'stays dismissed across reload').toHaveCount(0);
+  });
+
+  test('audit: DOM controls receive real taps, but touch still cannot jump', async ({ page }) => {
     await page.goto('/');
     expect(await waitBoot(page)).toBeTruthy();
 
-    // Taps through the real touch pipeline: reach what a finger can reach.
-    const reach = (await tapReachability(page)) as {
-      blocked: { id: string }[];
-      reachable: number;
-    };
-    const detailsTap = await page
+    // Taps through the real touch pipeline. The panel now scrolls (M43-A),
+    // so give actionability room: opening Controls grows the column and the
+    // scroll-into-view + hit-test needs longer than 5 s under SwiftShader.
+    await page.getByTestId('hud-controls').locator('summary').scrollIntoViewIfNeeded();
+    await page
       .getByTestId('hud-controls')
       .locator('summary')
-      .tap({ timeout: 5_000 })
-      .then(() => 'opened')
-      .catch(() => 'blocked');
+      .tap({ timeout: 10_000 })
+      .catch(() => null);
     const summaryOpen = await page
       .getByTestId('hud-controls')
       .evaluate((d) => (d as HTMLDetailsElement).open);
-    dump('pixel7.tap.controls-summary', { result: detailsTap, open: summaryOpen });
+    dump('pixel7.tap.controls-summary', { open: summaryOpen });
     expect(summaryOpen, 'a real tap opens the Controls disclosure').toBeTruthy();
-    await page
-      .getByTestId('hud-mp-open')
-      .tap({ timeout: 5_000 })
-      .catch(() => null);
-    await page
-      .getByTestId('hud-mp-code')
-      .tap({ timeout: 5_000 })
-      .catch(() => null);
+    const mpOpen = page.getByTestId('hud-mp-open');
+    await mpOpen.scrollIntoViewIfNeeded();
+    await mpOpen.tap({ timeout: 10_000 }).catch(() => null);
+    const afterOpen = await page.evaluate(() => ({
+      focus: `${document.activeElement?.tagName}.${
+        document.activeElement?.getAttribute('data-testid') ?? ''
+      }`,
+      codeCount: document.querySelectorAll('[data-testid="hud-mp-code"]').length,
+    }));
+    const mpCode = page.getByTestId('hud-mp-code');
+    await mpCode.scrollIntoViewIfNeeded().catch(() => null);
+    await mpCode.tap({ timeout: 10_000 }).catch(() => null);
     const focusTag = await page.evaluate(() => document.activeElement?.tagName);
+    dump('pixel7.tap.mp-open-state', afterOpen);
     dump('pixel7.tap.mp-code-focus', focusTag);
     expect(focusTag, 'a tap focuses the room-code field (keyboard would appear)').toBe('INPUT');
 
-    // The jump itself is keyboard-only: hold and tap the whole inrun.
+    // The jump itself is still keyboard-only: hold and tap the whole inrun.
+    // (M43-A deliberately changed NOTHING about game input.)
     await installPointerRecorder(page);
-    // If the load-jump already finished, a human finger could only watch —
-    // the HUD offers no restart control (measured below). We use the dev
-    // restart hook to stage a fresh inrun for the touch attempt.
     const phaseNow = (await probe(page))?.phase;
     if (phaseNow !== 'inrun') {
       await page.evaluate(() => (window as unknown as EsjWindow).__esj?.restart());
@@ -301,9 +375,9 @@ test.describe('Pixel 7 (phone, touch)', () => {
     });
     expect(
       duringHold?.crouchHeld ?? null,
-      'audited defect: a finger hold never presses crouch',
+      'audited defect (A keeps it): a finger hold never presses crouch',
     ).toBe(false);
-    expect(duringHold?.charge ?? -1, 'audited defect: charge stays zero under touch').toBe(0);
+    expect(duringHold?.charge ?? -1, 'audited defect (A keeps it): charge stays zero').toBe(0);
 
     await page
       .waitForFunction(
@@ -316,36 +390,27 @@ test.describe('Pixel 7 (phone, touch)', () => {
       )
       .catch(() => null);
     const landed = await probe(page);
-    // After landing there is no restart control to touch — only the R key.
+    // After landing there is still no restart control to touch — only R.
     const restartButtons = await page.evaluate(() =>
       [...document.querySelectorAll('.hud-layer button')]
         .map((b) => (b.textContent ?? '').trim())
         .filter((t) => /jump again|next attempt|restart|again/i.test(t)),
     );
-    const layoutAfter = await tapReachability(page);
     dump('pixel7.touch-jump.result', {
       outcome: landed?.outcome,
       crashed: landed?.crashed,
       distanceM: landed?.distanceM,
       phase: landed?.phase,
       hudButtonsOfferingRestart: restartButtons,
-      reachableFresh: reach.reachable,
-      blockedAfterLanding: (layoutAfter as { blocked: unknown[] }).blocked,
     });
-    dump('pixel7.reachability.after-jump', layoutAfter);
+    dump('pixel7.reachability.after-jump', await tapReachability(page));
     expect(
       restartButtons.length,
-      'audited defect: after landing a touch-only player is stranded (R only)',
+      'audited defect (A keeps it): after landing a touch-only player is stranded (R only)',
     ).toBe(0);
-    test.info().annotations.push({
-      type: 'known-limitation',
-      description: 'touch cannot charge/press takeoff, telemark, or restart (keyboard-only)',
-    });
   });
 
-  test('audit: touch swipe during flight (drag mode) is stolen by the browser', async ({
-    page,
-  }) => {
+  test('audit: canvas touch drags now stream into the game (M43-A hygiene)', async ({ page }) => {
     await page.goto('/');
     expect(await waitBoot(page)).toBeTruthy();
     await page.evaluate(() => {
@@ -358,10 +423,7 @@ test.describe('Pixel 7 (phone, touch)', () => {
       null,
       { timeout: 30_000 },
     );
-    // Reaching flight still needs the keyboard — drag mode cannot be entered
-    // or exited by touch alone either (the native <select> picker cannot be
-    // operated in headless emulation; on real devices it would open an OS
-    // sheet, which this audit cannot verify).
+    // Reaching flight still needs the keyboard — A promises nothing else.
     await page.keyboard.down('Space');
     let pressQueued = false;
     const deadline = Date.now() + 60_000;
@@ -392,42 +454,19 @@ test.describe('Pixel 7 (phone, touch)', () => {
     const before = await probe(page);
     await touchSwipe(page, 206, 500, 206, 850, 600);
     const after = await probe(page);
-    const stolen = await pointerCounts(page);
-    // Counterfactual for the record: does `touch-action: none` restore the
-    // stream? (In-page style override ONLY — no repo change: a touch scheme
-    // is a separate decision, this audit only proves what is blocking it.)
-    await page.evaluate(() => {
-      (window as unknown as { __ptr: unknown[] }).__ptr = [];
-      document.body.style.touchAction = 'none';
-    });
-    await touchSwipe(page, 206, 500, 206, 850, 600);
-    const afterFix = await pointerCounts(page);
-    dump('pixel7.drag-swipe', {
+    const events = await pointerCounts(page);
+    dump('pixel7.drag-swipe.postA', {
       alphaBefore: +(before?.alphaDeg ?? 0).toFixed(2),
       alphaAfter: +(after?.alphaDeg ?? 0).toFixed(2),
       phaseAfter: after?.phase,
-      pointerEvents: stolen,
-      pointerEventsWithTouchActionNone: afterFix,
+      pointerEvents: events,
     });
+    expect(events['touch:pointerdown'] ?? 0, 'the drag starts as touch').toBeGreaterThanOrEqual(1);
     expect(
-      stolen['touch:pointercancel'] ?? 0,
-      'the browser steals the drag',
-    ).toBeGreaterThanOrEqual(1);
-    expect(
-      stolen['touch:pointermove'] ?? 0,
-      'the pointer stream is cut before the velocity estimator can work',
-    ).toBeLessThanOrEqual(3);
-    expect(
-      afterFix['touch:pointermove'] ?? 0,
-      'touch-action:none keeps the pointer stream alive',
+      events['touch:pointermove'] ?? 0,
+      'M43-A hygiene: touch-action:none keeps the stream alive (was 1 before)',
     ).toBeGreaterThanOrEqual(5);
-    expect(afterFix['touch:pointercancel'] ?? 0, 'no cancel with touch-action:none').toBe(0);
-    test.info().annotations.push({
-      type: 'known-limitation',
-      description:
-        'a touch drag raises pointercancel (touch-action:auto, no capture) — the pointer ' +
-        'flight modes receive no usable touch stream',
-    });
+    expect(events['touch:pointercancel'] ?? 0, 'no gesture steal on the canvas anymore').toBe(0);
   });
 });
 
@@ -441,16 +480,23 @@ test.describe('iPad Pro 11 (tablet, touch)', () => {
     expect(booted).toBeTruthy();
     dump('ipad.reachability.fresh', await tapReachability(page));
     await openAllDetails(page);
-    const openFacts = (await tapReachability(page)) as {
-      total: number;
-      reachable: number;
-      blocked: unknown[];
-      offscreen: unknown[];
-    };
-    dump('ipad.reachability.details-open', openFacts);
-    expect(openFacts.reachable, 'tablet portrait: every HUD control stays finger-reachable').toBe(
-      openFacts.total,
+    const open = await tapReachability(page);
+    dump('ipad.reachability.details-open', open);
+    expect(open.reachable, 'tablet portrait: every HUD control stays finger-reachable').toBe(
+      open.total,
     );
     await page.screenshot({ path: '/tmp/esj/m5-shots/55-mobile-ipad-portrait.png' });
+  });
+});
+
+test.describe('Desktop 1280x720 (mouse + keyboard)', () => {
+  test('the small-device notice never appears on desktop', async ({ page }) => {
+    await page.goto('/');
+    expect(await waitBoot(page)).toBeTruthy();
+    expect(
+      await page.evaluate(() => matchMedia('(pointer: coarse)').matches),
+      'desktop reports a fine primary pointer',
+    ).toBe(false);
+    await expect(page.getByTestId('hud-device-note')).toBeHidden();
   });
 });

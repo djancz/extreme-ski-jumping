@@ -48,6 +48,12 @@ body {
 
 .scene-mount canvas {
   display: block;
+  /* M43-A hygiene: without this the browser steals every touch drag as a
+   * page gesture after the first move (measured: pointerdown, one move,
+   * pointercancel), which would kill the pointer flight modes on touch
+   * hardware. Canvas is the only touch surface the game wants captured —
+   * HUD panels keep normal browser behaviour. */
+  touch-action: none;
 }
 
 .hud-layer {
@@ -68,6 +74,44 @@ body {
   pointer-events: auto;
 }
 
+/* M43-A: the honest small-device notice — rendered always, visible only on
+ * touch-primary devices, so desktop never sees it and nothing is ever
+ * promised about touch support. */
+.device-note {
+  display: none;
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  /* Explicit width: an absolutely positioned box shrink-wraps to the space
+   * from left:50% to the right edge, which measured a 9-line text column
+   * on a 412 px phone. */
+  width: calc(100vw - 24px);
+  max-width: 680px;
+  align-items: center;
+  gap: 12px;
+  background: var(--esj-panel);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  z-index: 41;
+}
+@media (pointer: coarse) {
+  .device-note {
+    display: flex;
+  }
+}
+.device-note button {
+  background: #0d1822;
+  color: var(--esj-snow);
+  border: 1px solid #3c5568;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font: inherit;
+  white-space: nowrap;
+}
+
 .panel {
   position: absolute;
   background: var(--esj-panel);
@@ -80,6 +124,22 @@ body {
   top: 14px;
   left: 14px;
   min-width: 220px;
+  /* M43-A hygiene: the settings column must never strand controls below
+   * the fold (measured: 1035 px of content on an 839 px phone viewport,
+   * unscrollable). It now scrolls inside itself — which needs
+   * pointer-events (the HUD layer is click-transparent by design) — and
+   * the cap falls back vh → dvh → svh (svh = smallest guaranteed viewport;
+   * border-box so the panel's own padding is inside the cap, which the
+   * first fix missed by exactly the 20 px vertical padding). */
+  box-sizing: border-box;
+  max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
+  max-height: calc(100svh - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #3c5568 transparent;
 }
 .panel-tl h2 {
   font-size: 16px;

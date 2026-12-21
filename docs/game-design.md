@@ -258,6 +258,12 @@ compromise desktop design. Audited (M43): touch playability is currently FAIL �
 loop is keyboard-only and phone layouts strand controls offscreen — while tablet portrait
 HUD is finger-reachable and the flight-pointer gesture steal is one CSS declaration from
 release (`touch-action`, measured); a touch scheme is a scope decision, not a defect fix.
+Implemented (2026-12-21): honest desktop-only stance — touch-primary devices see a
+keyboard-required notice (dismissable, desktop never sees it), the settings panel is
+capped to the viewport and scrolls instead of stranding controls on phones or short
+windows, and the scene canvas captures touch gestures (`touch-action: none`) so pointer
+flight modes receive real touch streams. Touch PLAY is still not supported and does not
+promise to be.
 Implemented (M42): **remappable keys** — all bindings live in `game/bindings.ts` as data
 (defaults identical to the historical scheme); the HUD Controls panel rebinds by
 click-then-press, refuses conflicts verbatim instead of stealing keys, keeps Tab/Escape

@@ -15,6 +15,46 @@ import { ACTION_LABELS, BIND_ACTIONS, labelList, type BindAction } from '../game
 import { THEATER_SPEEDS } from '../game/theater.ts';
 import { WEATHER_IDS, WEATHERS, type WeatherId } from '../game/weather.ts';
 
+/** M43 option A: the honest small-device notice.
+ *  Touch-primary devices learn up front that the jump loop is keyboard-only
+ *  — no touch promise anywhere. Rendered always but gated to `(pointer:
+ *  coarse)` in CSS, so desktop never sees it; the dismissal persists like
+ *  every other HUD choice. */
+const DEVICE_NOTE_KEY = 'esj-device-note';
+
+function DeviceNote() {
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(DEVICE_NOTE_KEY) === 'ack';
+    } catch {
+      return false;
+    }
+  });
+  if (dismissed) return null;
+  return (
+    <div className="device-note" role="status" data-testid="hud-device-note">
+      <span>
+        ⌨ This game needs a physical keyboard — crouch/takeoff, telemark and restart are key
+        controls. Touch play is not supported.
+      </span>
+      <button
+        type="button"
+        data-testid="hud-device-note-ok"
+        onClick={() => {
+          try {
+            localStorage.setItem(DEVICE_NOTE_KEY, 'ack');
+          } catch {
+            /* private mode: notice just returns on reload */
+          }
+          setDismissed(true);
+        }}
+      >
+        Understood
+      </button>
+    </div>
+  );
+}
+
 /** M30 match strip inside the multiplayer panel: phase, turn, standings. */
 function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
   const m = s.mp.match;
@@ -529,6 +569,7 @@ function Hud({ engine }: { engine: GameEngine }) {
 
   return (
     <>
+      <DeviceNote />
       <div className="panel panel-tl" data-testid="hud-info">
         <h2>{s.hillName}</h2>
         <p>
