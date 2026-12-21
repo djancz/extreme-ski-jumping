@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { bestFor, isCleanRecord, isRecord, type JumpRecordEntry } from './records.ts';
+import {
+  bestFor,
+  isCleanRecord,
+  isRecord,
+  isStandingRecord,
+  type JumpRecordEntry,
+} from './records.ts';
 
 const e = (hillId: string, profileId: string, points: number, distanceM = 90): JumpRecordEntry => ({
   hillId,
@@ -66,5 +72,21 @@ describe('hill records', () => {
     expect(isRecord([], { ...e('h', 'r', 1), mode: 'training' })).toBe(true); // entries never exist in training, but semantics hold
     // An assisted jump *inside* sandbox fails both honesty gates at once.
     expect(isRecord([], { ...e('h', 'r', 1), mode: 'sandbox', assist: 'standard' })).toBe(false);
+  });
+});
+
+describe('standing landings only (Phase 7 review P1)', () => {
+  it('a fall never becomes a record or PB, even as the first jump ever', () => {
+    const fall = { ...e('h', 'r', 40), outcome: 'fall' };
+    expect(isRecord([], fall)).toBe(false);
+    expect(bestFor([fall], 'h', 'r')).toBeNull();
+    expect(isRecord([fall], e('h', 'r', 10))).toBe(true); // the first standing jump ranks
+  });
+
+  it('negative points never rank; crashes never rank', () => {
+    expect(isRecord([], e('h', 'r', -17.1))).toBe(false);
+    expect(isRecord([], { ...e('h', 'r', 80), outcome: 'crash' })).toBe(false);
+    expect(isStandingRecord({ ...e('h', 'r', 80), outcome: 'jump-out' })).toBe(true);
+    expect(isStandingRecord({ ...e('h', 'r', 80), outcome: 'landed' })).toBe(true);
   });
 });

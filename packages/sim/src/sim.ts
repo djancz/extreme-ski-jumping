@@ -17,6 +17,14 @@ import type { LandingOutcome, PlayerCommand, SimConfig, SimEvent, SimState } fro
 const RAD2DEG = 180 / Math.PI;
 const MAX_SUB_DT = 0.004; // s — collision/accuracy substep ceiling (docs/physics.md §4)
 
+/**
+ * A takeoff press registers only within this many metres before the table
+ * edge; earlier presses are ignored (no leg can launch from mid-inrun).
+ * Exported so input layers can tell the player "too early" instead of
+ * silently turning the jump into a passive hop (Phase 7 review P5).
+ */
+export const TAKEOFF_PRESS_WINDOW_M = 12;
+
 interface WindSample {
   x: number; // wind velocity component along track (headwind ⇒ negative vector? see windAt)
   y: number;
@@ -239,7 +247,11 @@ export class Simulation {
     } else if (this.active.crouch === false) {
       this.crouching = false;
     }
-    if (this.active.takeoff && this.pressS === null && this.s > marks.tableEdgeS - 12) {
+    if (
+      this.active.takeoff &&
+      this.pressS === null &&
+      this.s > marks.tableEdgeS - TAKEOFF_PRESS_WINDOW_M
+    ) {
       this.pressS = this.s;
     }
 
@@ -538,6 +550,7 @@ export class Simulation {
       l,
       flewOffEnd,
       this.distanceM > this.hill.def.hsM,
+      Math.hypot(this.vx, this.vy),
     );
 
     const clean = outcome === 'telemark' || outcome === 'landed' || outcome === 'jump-out';

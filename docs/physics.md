@@ -68,7 +68,7 @@ charge. Exit speeds are a calibration gate, not an input.
 (press lead distance → timing error Δt; Gaussian τ = 0.15 s [playtest-calibrated
 2026-12-07], impulse scale floored at 0.4 as the table above promises). A press
 arriving after the edge crossing is graded symmetrically inside a short hold-off
-window — skis still touching the table tip, up to 0.2 s and 0.15 m of surface drop —
+window — skis still touching the table tip, up to 0.2 s and 0.3 m of surface drop —
 so late releases degrade smoothly instead of collapsing (pre-2026-12-07 builds turned
 every post-edge release into a passive −20 m hop: an invisible cliff). Past the window
 (and with no press at all): a weak passive hop — physically honest "no push was
@@ -92,6 +92,19 @@ slope-relative speed v_rel, trajectory-vs-slope angle mismatch, telemark stance 
 (player `telemark` timing window), postural state → outcome ∈ {telemark, jump-out, fall,
 crash} with style deductions fed to scoring. On-surface impulse keeps tangential velocity,
 kills normal component (plus restitution≈0, crash if normal component over threshold).
+
+Outcome rule since Phase 7 (critical review P2/P3, `landing.ts`): a **fall** is an impact
+beyond `fallNormalMs` (8.5 m/s realistic) or a landing so crooked that the trajectory
+mismatch exceeds the angle limit by ≥ 0.06 rad. A _hard_ landing (vn > `telemarkMaxNormalMs`
+or mismatch above the limit) is a two-footed **landed** — with or without a telemark press
+— exactly as real judging treats it (style deduction, never a fall by itself); earlier
+builds turned every hard landing without telemark into a fall, a 100 % fall rate for
+anyone skipping the (unexplained) telemark key. The angle limit is calibrated at 25 m/s
+(`maxMismatchDeg` 12°) and widens at lower impact speed so the implied normal load stays
+constant (vn = v·sin θ), making small hills landable (Rookie Valley lands at ~15 m/s).
+Headless gates (`landing-gates.test.ts`): the ideal runner never falls on any catalog
+hill; a no-input jump and a perfectly-timed takeoff without flight input stand on every
+curated hill. §7 anchors are unaffected (the reference pilot telemarks).
 
 **Outrun** — braking friction + drag; crash state = tumbles with high drag until stop.
 Finish event at speed < 0.5 m/s or outrun end.

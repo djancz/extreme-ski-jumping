@@ -2,6 +2,7 @@ import {
   isCleanRecord,
   isCompetitiveRecord,
   isQuarantined,
+  isRankableRecord,
   type JumpRecordEntry,
 } from './records.ts';
 
@@ -78,7 +79,7 @@ export function summarizeStats(entries: readonly JumpRecordEntry[]): StatsSummar
     s.totalDistanceM += e.distanceM;
     // ADR-0007: records — and therefore the headline stats — are realistic+clean+
     // non-quarantined only.
-    if (!isCompetitiveRecord(e) || e.profileId !== 'realistic') continue;
+    if (!isRankableRecord(e) || e.profileId !== 'realistic') continue;
     if (s.longestRealisticM === null || e.distanceM > s.longestRealisticM)
       s.longestRealisticM = e.distanceM;
     if (s.bestRealisticPoints === null || e.points > s.bestRealisticPoints)
@@ -101,7 +102,7 @@ export function hillMedals(
     for (const p of PROFILE_ORDER) {
       let best: JumpRecordEntry | null = null;
       for (const e of forHill) {
-        if (e.profileId !== p || !isCompetitiveRecord(e)) continue;
+        if (e.profileId !== p || !isRankableRecord(e)) continue;
         if (
           !best ||
           e.points > best.points ||

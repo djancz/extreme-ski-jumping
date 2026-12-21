@@ -1069,7 +1069,7 @@ An independent critical review of playability, graphics, posture and controls (s
 plus a measured gameplay audit and a measured HUD audit) found 21 concrete defects. Work
 lands in packages, each committed green:
 
-- [ ] **WP1 — gameplay correctness:** inrun crouch parity with the bots, takeoff
+- [x] **WP1 — gameplay correctness:** inrun crouch parity with the bots, takeoff
       plumbing (late window reachable, early presses honest, passive hop = "NO PUSH"),
       landing rule (two-footed landing is a style deduction, not a fall; small hills
       landable), records need a standing landing, input hygiene.

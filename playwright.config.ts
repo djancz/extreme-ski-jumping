@@ -11,6 +11,35 @@ import { defineConfig } from '@playwright/test';
  * frames in every engine. Full-jump physics pilots stay Chromium-only —
  * sim determinism is covered headlessly by Vitest, not by browser rendering.
  */
+/**
+ * Web dev-server port. Defaults to the project's 5173; `ESJ_E2E_WEB_PORT`
+ * points the suite at a different instance (e.g. when a long-lived LAN dev
+ * server already owns 5173 and a fresh one is wanted for the run).
+ */
+const WEB_PORT = Number(process.env['ESJ_E2E_WEB_PORT'] ?? 5173);
+const BASE_URL = `http://localhost:${WEB_PORT}`;
+
+/**
+ * Phase 7: the feature suites predate the one-button scheme and script the
+ * CLASSIC controls — hold-and-release takeoff, manual V, direct pitch keys,
+ * no start bar — all still shipped as player options. The default scheme has
+ * its own spec (controls.spec.ts), which starts from empty storage.
+ */
+const CLASSIC_CONTROLS = {
+  cookies: [],
+  origins: [
+    {
+      origin: BASE_URL,
+      localStorage: [
+        { name: 'esj-takeoff', value: 'hold' },
+        { name: 'esj-vstyle', value: 'manual' },
+        { name: 'esj-startbar', value: 'off' },
+        { name: 'esj-flight-control', value: 'keyboard' },
+      ],
+    },
+  ],
+};
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 120_000,
@@ -20,13 +49,14 @@ export default defineConfig({
   workers: 2,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: BASE_URL,
     viewport: { width: 1280, height: 720 },
+    storageState: CLASSIC_CONTROLS,
   },
   webServer: [
     {
-      command: 'pnpm --filter @esj/web dev',
-      url: 'http://localhost:5173',
+      command: `pnpm --filter @esj/web exec vite --port ${WEB_PORT} --strictPort`,
+      url: BASE_URL,
       reuseExistingServer: true,
       timeout: 120_000,
     },

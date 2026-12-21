@@ -11,6 +11,7 @@ import { ghostInfo, ghostRejectReason, GhostRunner } from './ghost.ts';
 import {
   createSimulation,
   PROFILES,
+  TAKEOFF_PRESS_WINDOW_M,
   tuningLabels,
   type AssistLevel,
   type LandingOutcome,
@@ -306,8 +307,12 @@ export interface HudSnapshot {
     qualityPct: number;
     timeS: number;
     errMs: number;
-    verdict: 'perfect' | 'early' | 'late';
+    /** 'passive' = no press reached the sim: the legs never pushed. */
+    verdict: 'perfect' | 'early' | 'late' | 'passive';
   } | null;
+  /** A takeoff press was refused as too early (before the sim's press window);
+   *  the key stays live — the HUD says so instead of a silent passive hop. */
+  earlyPress: boolean;
   landing: { distanceM: number; outcome: LandingOutcome; crashed: boolean; timeS: number } | null;
   /** Projected landing distance if current style is held (flight only). */
   predDistanceM: number | null;
@@ -557,6 +562,10 @@ export class GameEngine {
   private replayError: string | null = null;
   private takeoffT: number | null = null;
   private takeoff: HudSnapshot['takeoff'] = null;
+  /** Did any takeoff press reach the sim this attempt? (no → passive hop) */
+  private takeoffPressed = false;
+  /** Sim time of the last press refused as too early (HUD flash). */
+  private earlyPressT: number | null = null;
   private landing: LandingEvent | null = null;
   private attribution: Attribution | null = null;
   private score: JumpScore | null = null;
@@ -829,6 +838,7 @@ export class GameEngine {
               takeoff: true,
               crouch: false,
             });
+            this.takeoffPressed = true;
           }
         },
         // M23 replay: canonical `esj-replay-v1` JSON of the last finished
@@ -973,6 +983,8 @@ export class GameEngine {
     this.trailSent = 0;
     this.takeoffT = null;
     this.takeoff = null;
+    this.takeoffPressed = false;
+    this.earlyPressT = null;
     this.landing = null;
     this.attribution = null;
     this.score = null;
@@ -1011,6 +1023,13 @@ export class GameEngine {
   private joinInrun(): void {
     const edgeS = this.built().poly.marks.tableEdgeS;
     const lead = this.profile().takeoff.idealLeadM;
+    // Phase 7 parity fix: the skipped approach is ridden in the crouch, exactly
+    // like the headless runner (calibration, bots, tournament field) does from
+    // tick 0. Skipping it upright cost the human 0.34–0.47 m/s of exit speed
+    // against every AI rival. Recorded, so replays and server re-sim agree.
+    const crouch: PlayerCommand = { crouch: true };
+    this.rec?.command(this.sim.tick, crouch);
+    this.sim.pushCommand(this.sim.tick, crouch);
     for (let i = 0; i < 240 * 10; i++) {
       const s = this.sim.getState();
       if (s.phase !== 'inrun') break;
@@ -2010,11 +2029,28 @@ export class GameEngine {
     if (this.curr.phase === 'inrun') {
       cmd.crouch = held.crouchHeld;
       if (this.input.queued.takeoff) {
-        cmd.takeoff = true;
-        cmd.crouch = false;
+        const edgeS = this.built().poly.marks.tableEdgeS;
+        if (this.curr.trackS > edgeS - TAKEOFF_PRESS_WINDOW_M) {
+          cmd.takeoff = true;
+          cmd.crouch = false;
+          this.takeoffPressed = true;
+        } else {
+          // Phase 7 (review P5): the sim ignores presses this early, which
+          // used to turn the jump into a passive hop labelled "late". Refuse
+          // it visibly and keep the jump alive for a proper press.
+          this.earlyPressT = this.curr.timeS;
+        }
       }
       relevant = true;
     } else if (this.curr.phase === 'flight') {
+      // Phase 7 (review P4): past the edge the sim keeps a short graded
+      // hold-off window open (`takeoffPending`) — but it already reports
+      // `flight`, so presses used to be dropped and every slightly-late
+      // release collapsed into the passive hop.
+      if (this.curr.takeoffPending && this.input.queued.takeoff) {
+        cmd.takeoff = true;
+        this.takeoffPressed = true;
+      }
       if (this.flightControl === 'follow') {
         // M18 aim model: pointer height aims relative to the ribbon the
         // player sees; the loop flies the ski attitude to that aim.
@@ -2052,7 +2088,13 @@ export class GameEngine {
           qualityPct: Math.round(e.quality * 100),
           timeS: e.timeS,
           errMs,
-          verdict: e.quality >= 0.9 ? 'perfect' : e.timingErrorS < 0 ? 'early' : 'late',
+          verdict: !this.takeoffPressed
+            ? 'passive'
+            : e.quality >= 0.9
+              ? 'perfect'
+              : e.timingErrorS < 0
+                ? 'early'
+                : 'late',
         };
         this.takeoffExitV = this.curr.speed;
         this.takeoffTimingErrS = e.timingErrorS;
@@ -2347,6 +2389,8 @@ export class GameEngine {
       timeS: s.timeS,
       takeoffAgeS: this.takeoffT === null ? null : s.timeS - this.takeoffT,
       takeoff: this.takeoff,
+      earlyPress:
+        this.earlyPressT !== null && s.phase === 'inrun' && s.timeS - this.earlyPressT < 1.2,
       landing: this.landing,
       predDistanceM: this.curr.phase === 'flight' ? this.predSmoothed : null,
       telemarkLocked: this.teleLockedT !== null && s.timeS - this.teleLockedT < 1.2,

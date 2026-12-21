@@ -947,7 +947,14 @@ function Hud({ engine }: { engine: GameEngine }) {
         <div className={`toast flash-${s.takeoff.verdict}`} data-testid="hud-takeoff-flash">
           {s.takeoff.verdict === 'perfect'
             ? `✓ Perfect takeoff · ${s.takeoff.errMs > 0 ? '+' : '−'}${Math.abs(s.takeoff.errMs)} ms · ${s.takeoff.qualityPct}% push`
-            : `✗ ${s.takeoff.verdict} takeoff · ${s.takeoff.errMs > 0 ? '+' : '−'}${Math.abs(s.takeoff.errMs)} ms · ${s.takeoff.qualityPct}% push`}
+            : s.takeoff.verdict === 'passive'
+              ? `✗ No takeoff push — passive hop · ${s.takeoff.qualityPct}%`
+              : `✗ ${s.takeoff.verdict} takeoff · ${s.takeoff.errMs > 0 ? '+' : '−'}${Math.abs(s.takeoff.errMs)} ms · ${s.takeoff.qualityPct}% push`}
+        </div>
+      )}
+      {s.earlyPress && (
+        <div className="toast flash-early" data-testid="hud-early-press">
+          Too early — wait for the blue gate
         </div>
       )}
 

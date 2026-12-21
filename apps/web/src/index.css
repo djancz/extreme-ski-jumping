@@ -1007,7 +1007,8 @@ b.minus {
    the flight projection panel so the two never collide. */
 .toast.flash-perfect,
 .toast.flash-early,
-.toast.flash-late {
+.toast.flash-late,
+.toast.flash-passive {
   top: 26%;
   white-space: nowrap;
 }
@@ -1015,7 +1016,8 @@ b.minus {
   color: var(--esj-good);
 }
 .toast.flash-early,
-.toast.flash-late {
+.toast.flash-late,
+.toast.flash-passive {
   color: #ff9d95;
 }
 

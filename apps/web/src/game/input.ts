@@ -91,6 +91,10 @@ export class InputController {
   private keydown = (e: KeyboardEvent): void => this.onKeyDown(e);
   private keyup = (e: KeyboardEvent): void => this.onKeyUp(e);
   private pointerUp = (e: PointerEvent): void => this.onPointerUp(e);
+  private windowBlur = (): void => this.releaseAll();
+  private visibility = (): void => {
+    if (document.visibilityState === 'hidden') this.releaseAll();
+  };
 
   constructor(bindings: BindingMap, callbacks: InputBindings) {
     this.callbacks = callbacks;
@@ -107,25 +111,37 @@ export class InputController {
   /** While true the game keyboard is paused for remap capture (rule 6). */
   setCapture(active: boolean): void {
     this.capturing = active;
-    if (active) {
-      // A captured remap must not strand a hold on the old key.
-      this.held.crouchHeld = false;
-      this.held.pitchUp = false;
-      this.held.pitchDown = false;
-      this.held.vOpen = false;
-    }
+    if (active) this.releaseAll(); // a captured remap must not strand a hold on the old key
+  }
+
+  /**
+   * Drop every hold and queued press without firing anything. Called when
+   * the window loses focus or the tab hides (Phase 7 review P10): the keyup
+   * of a key held across an alt-tab never reaches us, so ↑/V/Space used to
+   * stay "held" forever. A release here is NOT a takeoff press.
+   */
+  releaseAll(): void {
+    this.held.crouchHeld = false;
+    this.held.pitchUp = false;
+    this.held.pitchDown = false;
+    this.held.vOpen = false;
+    this.clearQueued();
   }
 
   attach(): void {
     window.addEventListener('keydown', this.keydown);
     window.addEventListener('keyup', this.keyup);
     window.addEventListener('pointerup', this.pointerUp);
+    window.addEventListener('blur', this.windowBlur);
+    document.addEventListener('visibilitychange', this.visibility);
   }
 
   detach(): void {
     window.removeEventListener('keydown', this.keydown);
     window.removeEventListener('keyup', this.keyup);
     window.removeEventListener('pointerup', this.pointerUp);
+    window.removeEventListener('blur', this.windowBlur);
+    document.removeEventListener('visibilitychange', this.visibility);
   }
 
   /** Called by the engine after consuming edge-triggered intents. */

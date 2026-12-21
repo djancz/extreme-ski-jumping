@@ -42,6 +42,24 @@ export function isCompetitiveRecord(e: JumpRecordEntry): boolean {
   return isCleanRecord(e) && !isQuarantined(e);
 }
 
+/** Outcomes where the jumper rode away on their skis. */
+const STANDING_OUTCOMES: readonly string[] = ['telemark', 'landed', 'jump-out'];
+
+/**
+ * Phase 7 (review P1): a record needs a standing landing and a positive
+ * score, as real hill records do. A first-ever jump that FELL for −17 pts
+ * used to flash "★ NEW HILL RECORD" and become the PB — falls stay in the
+ * history, they just never rank.
+ */
+export function isStandingRecord(e: JumpRecordEntry): boolean {
+  return STANDING_OUTCOMES.includes(e.outcome) && e.points > 0;
+}
+
+/** What a records board may rank: competitive AND standing. */
+export function isRankableRecord(e: JumpRecordEntry): boolean {
+  return isCompetitiveRecord(e) && isStandingRecord(e);
+}
+
 export interface RecordStore {
   load(): JumpRecordEntry[];
   add(entry: JumpRecordEntry): void;
@@ -81,7 +99,7 @@ export function bestFor(
   let best: JumpRecordEntry | null = null;
   for (const e of entries) {
     if (e.hillId !== hillId || e.profileId !== profileId) continue;
-    if (!isCompetitiveRecord(e)) continue;
+    if (!isRankableRecord(e)) continue;
     if (
       !best ||
       e.points > best.points ||
@@ -94,7 +112,7 @@ export function bestFor(
 }
 
 export function isRecord(entries: JumpRecordEntry[], candidate: JumpRecordEntry): boolean {
-  if (!isCompetitiveRecord(candidate)) return false; // assisted/quarantined: tagged, never ranked
+  if (!isRankableRecord(candidate)) return false; // assisted/quarantined/fallen: never ranked
   const best = bestFor(entries, candidate.hillId, candidate.profileId);
   return (
     best === null ||
