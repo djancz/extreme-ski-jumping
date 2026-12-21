@@ -5,7 +5,7 @@ import type { EnvironmentPlan } from './environment.ts';
  * Renders an EnvironmentPlan (M19) as instanced meshes so the whole world
  * dressing costs a handful of draw calls: forest (cone + trunk instances),
  * grandstand decks, crowd (one colored box instance per spectator), floodlight
- * masts with emissive panels, and trackside banner planes.
+ * masts with emissive panels, and the fence ad boards along the landing hill.
  */
 
 const TRUNK = 0x5b4636;
@@ -21,6 +21,36 @@ const _color = new THREE.Color();
 function treeColor(tint: number): THREE.Color {
   // Dark spruce → sun-lit fir, matching the alpine forest read.
   return new THREE.Color().setHSL(0.32 - tint * 0.04, 0.42 + tint * 0.14, 0.22 + tint * 0.14);
+}
+
+/**
+ * Generic, brand-free ad board: white face with a colour block and two dark
+ * "lettering" bars. The instance colour tints the white parts, so one texture
+ * gives every sponsor run its own look without any real-world mark.
+ */
+function fenceBoardTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 104;
+  const ctx = cv.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 256, 104);
+    ctx.fillStyle = '#d8dde3';
+    ctx.fillRect(0, 0, 70, 104);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(35, 52, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1b2733';
+    ctx.fillRect(88, 30, 140, 18);
+    ctx.fillRect(88, 58, 96, 12);
+    ctx.fillStyle = '#2b3a4a';
+    ctx.fillRect(0, 98, 256, 6);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
@@ -106,19 +136,34 @@ export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
     group.add(masts, panels);
   }
 
-  // --- Trackside banners: unlit planes facing across the track (side/broadcast).
+  // --- Fence ad boards (Phase 7): grounded on both fence lines, following the
+  // slope; one instanced plane with a brand-free board texture tinted per run.
   if (plan.flags.length > 0) {
-    const geo = new THREE.PlaneGeometry(2.2, 1.15);
-    const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    const geo = new THREE.PlaneGeometry(2.25, 0.92);
+    const mat = new THREE.MeshBasicMaterial({ map: fenceBoardTexture(), side: THREE.DoubleSide });
     const boards = new THREE.InstancedMesh(geo, mat, plan.flags.length);
+    const e = new THREE.Euler();
     plan.flags.forEach((f, i) => {
       _pos.set(f.x, f.y, f.z);
       _scale.setScalar(1);
+      _q.setFromEuler(e.set(0, 0, f.rot));
       _m.compose(_pos, _q, _scale);
       boards.setMatrixAt(i, _m);
       boards.setColorAt(i, _color.setHex(f.color));
     });
+    _q.identity();
+    boards.name = 'fence-boards';
     group.add(boards);
+    // Fence base: a dark kick-plate line under the boards (one LineSegments).
+    const pts: number[] = [];
+    for (const f of plan.flags) {
+      const dx = 1.13 * Math.cos(f.rot);
+      const dy = 1.13 * Math.sin(f.rot);
+      pts.push(f.x - dx, f.y - 0.46 - dy, f.z, f.x + dx, f.y - 0.46 + dy, f.z);
+    }
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    group.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2b3a4a })));
   }
 
   return group;

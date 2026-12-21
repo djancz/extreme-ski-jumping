@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { buildHill, proto100, vikersund240, HILL_CATALOG } from '@esj/hills';
 import {
+  CAMERA_LANE_M,
   CROWD_COLORS,
+  FENCE_OFFSET_M,
   FLAG_COLORS,
   floorY,
   halfWidthAtX,
   planEnvironment,
   type EnvironmentPlan,
 } from './environment.ts';
+import { corridorHalf, terrainFor } from './terrain.ts';
 
 const TIERS = ['low', 'medium', 'high'] as const;
 
@@ -39,18 +42,32 @@ describe('visual identity environment plan (M19)', () => {
         ...plan.stands.flatMap((t) => [t.x, t.y, t.z, t.w, t.d, t.height]),
         ...plan.crowd.flatMap((t) => [t.x, t.y, t.z]),
         ...plan.towers.flatMap((t) => [t.x, t.y, t.z, t.height]),
-        ...plan.flags.flatMap((t) => [t.x, t.y, t.z]),
+        ...plan.flags.flatMap((t) => [t.x, t.y, t.z, t.rot]),
       ];
       for (const n of nums) expect(Number.isFinite(n)).toBe(true);
     }
   });
 
-  it('keeps every tree clear of the track and rooted on the valley floor', () => {
-    const plan = planEnvironment(built, 'high');
-    const fy = floorY(built);
-    for (const t of plan.trees) {
-      expect(t.y).toBe(fy);
-      expect(Math.abs(t.z)).toBeGreaterThanOrEqual(halfWidthAtX(built, t.x) + 7);
+  it('keeps every tree clear of the track corridor and rooted on the terrain', () => {
+    for (const def of [proto100, vikersund240]) {
+      const b = buildHill(def);
+      const t = terrainFor(b);
+      for (const tr of planEnvironment(b, 'high').trees) {
+        expect(tr.y).toBeCloseTo(t.height(tr.x, tr.z) - 0.15, 9);
+        expect(Math.abs(tr.z)).toBeGreaterThanOrEqual(corridorHalf(b, tr.x) + 6);
+      }
+    }
+  });
+
+  it('keeps the broadcast camera lane (+z) free of forest along the hill', () => {
+    for (const def of [proto100, vikersund240]) {
+      const b = buildHill(def);
+      const lane = CAMERA_LANE_M * Math.max(1, def.kM / 90);
+      const endX = b.poly.xs[b.poly.pointCount - 1]!;
+      for (const tr of planEnvironment(b, 'high').trees) {
+        if (tr.z > 0 && tr.x > b.bounds.minX - 60 && tr.x < endX + 60)
+          expect(tr.z).toBeGreaterThanOrEqual(lane);
+      }
     }
   });
 
@@ -77,9 +94,11 @@ describe('visual identity environment plan (M19)', () => {
     expect(JSON.stringify(plans.medium!.stands)).toBe(JSON.stringify(plans.high!.stands));
   });
 
-  it('flanks the track with stands outside the skirt and past the profile end', () => {
+  it('flanks the track with stands outside the corridor and past the profile end', () => {
     const plan = planEnvironment(built, 'medium');
-    expect(plan.stands.length).toBe(4);
+    // Two main stands + one far-side (−z) flanking stand out of the camera lane.
+    expect(plan.stands.length).toBe(3);
+    expect(plan.stands.filter((st) => st.side > 0).length).toBe(1);
     const { endX } = stadium(built);
     for (const st of plan.stands) {
       expect(Math.sign(st.z)).toBe(st.side);
@@ -115,18 +134,24 @@ describe('visual identity environment plan (M19)', () => {
     }
   });
 
-  it('lines banners along the landing hill, inside the track edges', () => {
+  it('stands the fence boards on the snow just outside both track edges (Phase 7)', () => {
     const plan = planEnvironment(built, 'medium');
-    expect(plan.flags.length).toBeGreaterThan(4);
+    expect(plan.flags.length).toBeGreaterThan(40);
     const poly = built.poly;
     const fromX = poly.atS(poly.marks.tableEdgeS).x;
-    const toX = poly.atS(poly.marks.outrunStartS).x;
+    const toX = poly.atS(poly.marks.outrunFlatS + 30).x;
     for (const f of plan.flags) {
       expect(f.x).toBeGreaterThanOrEqual(fromX);
       expect(f.x).toBeLessThanOrEqual(toX);
-      expect(Math.abs(f.z)).toBeLessThanOrEqual(halfWidthAtX(built, f.x) + 0.1);
+      const hw = halfWidthAtX(built, f.x);
+      expect(Math.abs(f.z)).toBeCloseTo(hw + FENCE_OFFSET_M, 6); // outside, never inside
+      const surf = poly.atX(f.x);
+      expect(f.y - surf.y).toBeCloseTo(0.48, 6); // grounded: bottom edge on the snow
+      expect(f.rot).toBeCloseTo(surf.angleRad, 6); // follows the slope
       expect(FLAG_COLORS).toContain(f.color);
     }
+    // Both sides, mirrored.
+    expect(plan.flags.filter((f) => f.z > 0).length).toBe(plan.flags.filter((f) => f.z < 0).length);
   });
 
   it('keeps the fan-POV lane free of crowd and stand boxes', () => {
@@ -134,9 +159,12 @@ describe('visual identity environment plan (M19)', () => {
     // over at its own x may reach into the crowd band in front of the decks.
     const plan = planEnvironment(built, 'high');
     const fy = floorY(built);
-    const deckTop = Math.max(...plan.stands.map((s) => s.y + s.height));
-    expect(deckTop).toBeLessThan(built.bounds.minY + 26); // below the rig floor (+16 + shake)
-    expect(fy).toBeLessThan(built.bounds.minY);
+    // Main (outrun-end) stands stay below the rig floor (+16 + shake); the
+    // flanking stand lives on the far side, where no rig flies.
+    const main = plan.stands.filter((st) => st.side > 0 || st.x > built.bounds.maxX);
+    const deckTop = Math.max(...main.map((s) => s.y + s.height));
+    expect(deckTop).toBeLessThan(built.bounds.minY + 26);
+    expect(fy).toBe(built.bounds.minY);
   });
 });
 
