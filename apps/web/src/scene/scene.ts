@@ -60,6 +60,38 @@ function skyGradientTexture(zenith: string, horizon: string, haze: string): THRE
   return tex;
 }
 
+/** Soft radial blob (alpha only) for the jumper's contact shadow. */
+function contactShadowTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = 64;
+  cv.height = 64;
+  const ctx = cv.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+    g.addColorStop(0, 'rgba(10,18,30,0.85)');
+    g.addColorStop(0.55, 'rgba(10,18,30,0.45)');
+    g.addColorStop(1, 'rgba(10,18,30,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  return new THREE.CanvasTexture(cv);
+}
+
+/**
+ * Contact shadow geometry (pure, Phase 7 WP4): footprint length/width (m) and
+ * opacity for the jumper's height above the slope. The blob grows and fades
+ * with height — the depth cue a broadcast viewer reads instantly.
+ */
+export function contactShadowFor(heightM: number): { len: number; wid: number; opacity: number } {
+  const h = Math.max(0, heightM);
+  const spread = 1 + h * 0.035;
+  return {
+    len: 2.9 * spread,
+    wid: 0.95 * spread,
+    opacity: 0.62 * Math.max(0.12, 1 - h / 45),
+  };
+}
+
 /**
  * Owns the Three.js renderer/world for one hill. The engine drives `update`
  * once per animation frame with the interpolated simulation state; the scene
@@ -74,6 +106,19 @@ export class GameScene {
   private readonly sun = new THREE.DirectionalLight(0xfff2df, 2.6);
   private readonly mount: HTMLElement;
   private readonly jumper = new JumperRig();
+  /** Phase 7: crisp contact shadow under the jumper (the sun map is too coarse). */
+  private readonly contactShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      map: contactShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      fog: true,
+    }),
+  );
   /** M40: translucent phantom rig driven by a recorded flight (visual only). */
   private readonly ghostRig = new JumperRig(true);
   private ghostView: SimState | null = null;
@@ -155,7 +200,9 @@ export class GameScene {
     });
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // PCFSoftShadowMap is gone from three r18x (it fell back with a warning on
+    // every boot); PCF is what actually rendered.
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // M44: shadow-hygiene mode — the shadow map is redrawn only when a
     // shadow caster actually moved (see markShadowDirty + the update gate).
     // The whole hill used to re-render its shadows every frame, static
@@ -200,6 +247,9 @@ export class GameScene {
     this.scene.add(this.sun, this.sun.target);
 
     this.scene.add(this.jumper.group, this.overlay.group);
+    this.contactShadow.name = 'contact-shadow';
+    this.contactShadow.renderOrder = 1;
+    this.scene.add(this.contactShadow);
     this.ghostRig.group.visible = false; // parked until a ghost arms (M40)
     this.scene.add(this.ghostRig.group);
     window.addEventListener('resize', this.onResize);
@@ -889,6 +939,17 @@ export class GameScene {
     const surf = poly.atX(clampedX);
 
     this.jumper.update(view, surf.angleRad, dt);
+    // Contact shadow straight below the jumper, lying on the slope.
+    {
+      const sx = THREE.MathUtils.clamp(view.x, poly.xs[0]!, xMax);
+      const under = poly.atX(sx);
+      const h = Math.max(0, view.y - under.y);
+      const cs = contactShadowFor(h);
+      this.contactShadow.position.set(sx, under.y + 0.03, 0);
+      this.contactShadow.rotation.set(0, 0, under.angleRad);
+      this.contactShadow.scale.set(cs.len, 1, cs.wid);
+      (this.contactShadow.material as THREE.MeshBasicMaterial).opacity = cs.opacity;
+    }
     // Ghost phantom (M40): posed from the recorded view, on the same hill
     // geometry, beside the live jumper. Camera keeps following YOU.
     if (this.ghostView) {
@@ -945,10 +1006,12 @@ export class GameScene {
     this.overlay.update(view, surf.y, overlayOn);
     this.recorder?.seg('snow');
     if (this.snow && this.snow.visible) this.stepSnow(dt);
-    // M44 shadow gate: redraw the map while anything that casts is in motion
-    // (inrun/flight/outrun, theater playback and remote flights all report a
-    // moving phase), plus one frame after any scene mutation flagged dirty.
-    if (this.renderer.shadowMap.enabled && (view.phase !== 'stopped' || this.shadowDirty)) {
+    // M44 shadow gate, Phase 7: nothing that moves casts into the sun map any
+    // more (the jumper and the ghost draw contact shadows; the hill-sized map
+    // was ~0.7 m per texel and never showed them), so the map redraws only
+    // after a scene mutation flagged it dirty — weather, hill, graphics,
+    // phase edges — never per moving frame.
+    if (this.renderer.shadowMap.enabled && this.shadowDirty) {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowRedraws++;
     }

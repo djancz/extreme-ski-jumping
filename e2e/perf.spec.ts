@@ -79,7 +79,7 @@ const BUDGETS: Record<'low' | 'medium' | 'high', { calls: number; triangles: num
 test.describe('performance deep-pass budgets (M44)', () => {
   test.describe.configure({ timeout: 180_000 });
 
-  test('a stopped world stops paying for shadow redraws; a moving one pays', async ({ page }) => {
+  test('the shadow map redraws only after scene changes, never per frame', async ({ page }) => {
     await openGame(page);
     // The boot attempt runs by itself; wait for the crashed outrun to settle.
     await waitPhase(page, 'stopped', 150_000);
@@ -98,15 +98,17 @@ test.describe('performance deep-pass budgets (M44)', () => {
     expect(idle.renderer.calls).toBeLessThanOrEqual(BUDGETS.medium.calls);
     expect(idle.renderer.triangles).toBeLessThanOrEqual(BUDGETS.medium.triangles);
 
-    // While the jumper moves, the gate must redraw every frame it renders.
+    // Phase 7: nothing that moves casts into the sun map any more (the
+    // jumper draws a contact shadow), so a moving jumper costs no redraws
+    // beyond the one-off phase-edge flush.
     await page.evaluate(() => (window as unknown as EsjWindow).__esj?.restart());
     await waitPhase(page, 'inrun', 30_000);
     const moving = await measure(page, 1500);
     expect(moving.frames).toBeGreaterThanOrEqual(1);
     expect(
       moving.renderer.shadowRedraws,
-      'every moving frame redraws the shadow map',
-    ).toBeGreaterThanOrEqual(moving.frames - 1);
+      'a moving jumper does not redraw the shadow map every frame',
+    ).toBeLessThanOrEqual(2);
     expect(moving.renderer.calls).toBeLessThanOrEqual(BUDGETS.medium.calls);
   });
 

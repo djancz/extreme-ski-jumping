@@ -1078,7 +1078,7 @@ lands in packages, each committed green:
       persisted choices.
 - [ ] **WP3 — HUD redesign:** menu drawer, minimal flight HUD, lower-third result band,
       one button/typography system, layout bug fixes.
-- [ ] **WP4 — articulated jumper + contact shadow.**
+- [x] **WP4 — articulated jumper + contact shadow.**
 - [ ] **WP5 — terrain & venue:** terrain heightfield, elevated inrun, grounded fences and
       boards, landing-hill markings.
 - [ ] **WP6 — cameras + lighting.**
