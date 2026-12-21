@@ -154,6 +154,20 @@ import {
   type BindingMap,
 } from './bindings.ts';
 import { FrameRecorder, type SegmentStat } from './perf.ts';
+import {
+  AttitudeHold,
+  autoV,
+  primaryAction,
+  readControlPrefs,
+  TELEMARK_CUE_TTC_S,
+  timeToContactS,
+  TIMING_BAR_LEAD_S,
+  timingBar,
+  writeControlPrefs,
+  AGAIN_AFTER_LANDING_S,
+  type ControlPrefs,
+  type TimingBar,
+} from './controls.ts';
 
 const TICK_HZ = 240;
 const SIM_DT = 1 / TICK_HZ;
@@ -161,7 +175,22 @@ const TEL_EVERY = 8; // sim ticks per telemetry frame → 30 Hz overlay contract
 const SNAPSHOT_EVERY_TICKS = 60; // full-state snapshots in replays (ADR-0006)
 
 export type HudCue =
-  'roll-in' | 'crouch' | 'release' | 'flight' | 'telemark' | 'outrun' | 'crash' | 'finished';
+  'start' | 'roll-in' | 'release' | 'flight' | 'telemark' | 'outrun' | 'crash' | 'again';
+
+/**
+ * Per-frame HUD channel (Phase 7): what timing-critical UI needs every
+ * rendered frame — the React snapshot only refreshes at ~8 Hz.
+ */
+export interface LiveFrame {
+  phase: PhaseId;
+  atStart: boolean;
+  cue: HudCue;
+  timingBar: (TimingBar & { leadS: number; pressed: boolean }) | null;
+  alphaDeg: number;
+  bandDeg: number;
+  /** Attitude-hold target (keyboard 'hold' scheme in flight), else null. */
+  targetDeg: number | null;
+}
 
 /** All game modes. Extreme/Sandbox jumps are quarantined (records.ts). */
 export type GameMode =
@@ -183,6 +212,26 @@ export function isGameMode(v: string): v is GameMode {
  *  modes (meet/comp/tournament/career) and live multiplayer structurally
  *  never see a ghost, exactly like the record-quarantine doctrine. */
 export const GHOST_MODES: readonly GameMode[] = ['quick', 'training', 'extreme', 'sandbox'];
+
+/** Persisted physics profile (Phase 7: player choices survive reloads). */
+function readProfilePref(): ProfileId {
+  try {
+    const v = localStorage.getItem('esj-profile');
+    if (v === 'realistic' || v === 'arcade' || v === 'extreme') return v;
+  } catch {
+    /* private mode */
+  }
+  return 'realistic';
+}
+
+/** localStorage when the page may use it (private mode can throw on access). */
+function safeStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Load the career profile; `fresh` starts a new one instead. The wall clock
@@ -313,6 +362,12 @@ export interface HudSnapshot {
   /** A takeoff press was refused as too early (before the sim's press window);
    *  the key stays live — the HUD says so instead of a silent passive hop. */
   earlyPress: boolean;
+  /** Phase 7: the jumper waits on the start bar for the player's go. */
+  atStart: boolean;
+  /** Phase 7 control scheme (takeoff press/hold, V auto/manual, start bar). */
+  controls: ControlPrefs;
+  /** Attitude-hold target (keyboard 'hold' flight scheme), else null. */
+  attitudeTargetDeg: number | null;
   landing: { distanceM: number; outcome: LandingOutcome; crashed: boolean; timeS: number } | null;
   /** Projected landing distance if current style is held (flight only). */
   predDistanceM: number | null;
@@ -460,6 +515,8 @@ export interface E2eProbe {
    *  provable in a browser test without a millisecond-accurate typist. */
   bindings: BindingMap;
   crouchHeld: boolean;
+  /** Phase 7: parked on the start bar (sim not stepping until go). */
+  atStart: boolean;
   assist: AssistLevel;
   /** Wind factor of the last computed score (M22), for live sheet assertion. */
   windFactor: number | null;
@@ -515,7 +572,7 @@ export class GameEngine {
   private readonly listeners = new Set<() => void>();
 
   private hillId: string;
-  private profileId: ProfileId = 'realistic';
+  private profileId: ProfileId = readProfilePref();
   private jumpIndex = 0;
   private sim: Simulation;
   private prev: SimState;
@@ -564,6 +621,20 @@ export class GameEngine {
   private takeoff: HudSnapshot['takeoff'] = null;
   /** Did any takeoff press reach the sim this attempt? (no → passive hop) */
   private takeoffPressed = false;
+  /** Phase 7 control scheme + start bar state. */
+  private controlPrefs: ControlPrefs = readControlPrefs(null);
+  private atStart = false;
+  private readonly attitude = new AttitudeHold();
+  private readonly liveSubs = new Set<(f: LiveFrame) => void>();
+  private readonly live: LiveFrame = {
+    phase: 'inrun',
+    atStart: false,
+    cue: 'roll-in',
+    timingBar: null,
+    alphaDeg: 0,
+    bandDeg: 0,
+    targetDeg: null,
+  };
   /** Sim time of the last press refused as too early (HUD flash). */
   private earlyPressT: number | null = null;
   private landing: LandingEvent | null = null;
@@ -631,7 +702,7 @@ export class GameEngine {
   private overlayOn = false;
   private cameraMode: CameraMode = 'side';
   // Mouse flight control (M17): pointer state, velocity estimate, guide flag.
-  private flightControl: FlightControlMode = 'keyboard';
+  private flightControl: FlightControlMode = 'hold';
   // Difficulty axes (M20): rival field strength + player assist level.
   private difficulty: DifficultyTier = DEFAULT_DIFFICULTY;
   private assist: AssistLevel = 'off';
@@ -667,8 +738,9 @@ export class GameEngine {
     }
     this.audio = new GameAudio(muted);
     this.bindings = this.readBindings();
+    this.controlPrefs = readControlPrefs(safeStorage());
     this.input = new InputController(this.bindings, {
-      onRestart: () => this.restart(),
+      onRestart: () => this.restart(true),
       onCycleCamera: () => this.cycleCamera(),
       onSetCamera: (i) => this.setCamera(i),
       onToggleOverlay: () => this.toggleOverlay(),
@@ -678,6 +750,7 @@ export class GameEngine {
       // hardcoded KeyM listener outside the input pipeline.
       onToggleMute: () => this.toggleMute(),
     });
+    this.input.setTakeoffScheme(this.controlPrefs.takeoff);
     this.input.attach();
     window.addEventListener('pointermove', this.onPointerMove);
     this.flightControl = this.readFlightControl();
@@ -689,6 +762,9 @@ export class GameEngine {
     this.sim = this.createSim();
     this.newRecorder();
     this.joinInrun();
+    // Phase 7: the first jump waits for the player (review P1) — it used to
+    // start rolling at page load and be lost before the HUD was even read.
+    this.atStart = this.controlPrefs.startBar === 'on';
     this.audio.reset();
     this.curr = this.sim.getState();
     this.prev = this.curr;
@@ -753,7 +829,7 @@ export class GameEngine {
         (this.mpConsumedTurn !== turnKey || (!myCell && this.mpSubmitTurn !== turnKey))
       ) {
         this.mpConsumedTurn = turnKey;
-        this.restartNow(); // system launch at turn start — not a player restart
+        this.restartNow(true); // system launch at turn start — not a player restart
       }
       this.notify();
     });
@@ -813,7 +889,18 @@ export class GameEngine {
         sim: this.sim,
         scene: this.scene,
         probe: () => this.probe(),
-        restart: () => this.restart(),
+        restart: () => this.restart(true),
+        // Phase 7: leave the start bar / change the control scheme.
+        go: () => this.go(),
+        setControls: (patch: Record<string, string>) => {
+          const p: Partial<ControlPrefs> = {};
+          if (patch['takeoff'] === 'press' || patch['takeoff'] === 'hold')
+            p.takeoff = patch['takeoff'];
+          if (patch['v'] === 'auto' || patch['v'] === 'manual') p.v = patch['v'];
+          if (patch['startBar'] === 'on' || patch['startBar'] === 'off')
+            p.startBar = patch['startBar'];
+          this.setControls(p);
+        },
         setProfile: (id: ProfileId) => this.setProfile(id),
         setHill: (id: string) => this.setHill(id),
         tourState: () => this.tourMatrix(),
@@ -953,13 +1040,19 @@ export class GameEngine {
    *  change — they take effect when the round launches. The system launch
    *  path calls `restartNow` directly; it only fires from a stopped pilot
    *  at turn start, never mid-attempt. */
-  restart(): void {
+  restart(go = false): void {
     const match = this.mp.getSnapshot().match;
     if (match && match.phase === 'round') return;
-    this.restartNow();
+    this.restartNow(go);
   }
 
-  restartNow(): void {
+  /**
+   * Phase 7: `go` = a deliberate "again" (R, Space after a jump, system
+   * launches) rides straight into the run — the fast retry stays. Without it
+   * (settings, hill/mode swaps, round advances) the new attempt parks on the
+   * start bar until the player presses go, so a run never starts unseen.
+   */
+  restartNow(go = false): void {
     this.closeTheater(); // a new attempt always takes the scene back from replay
     this.endLiveFollow(); // and from a remote stream: our own view owns the scene
     // M40: the ghost re-arms at this attempt's takeoff; its old readout dies.
@@ -985,6 +1078,10 @@ export class GameEngine {
     this.takeoff = null;
     this.takeoffPressed = false;
     this.earlyPressT = null;
+    this.atStart = !go && this.controlPrefs.startBar === 'on';
+    this.attitude.reset();
+    this.followLoop.reset();
+    this.input.releaseAll();
     this.landing = null;
     this.attribution = null;
     this.score = null;
@@ -1175,8 +1272,22 @@ export class GameEngine {
     this.notify();
   }
 
+  /** Phase 7 control scheme options (persisted; input layer only). */
+  setControls(patch: Partial<ControlPrefs>): void {
+    this.controlPrefs = { ...this.controlPrefs, ...patch };
+    writeControlPrefs(safeStorage(), this.controlPrefs);
+    this.input.setTakeoffScheme(this.controlPrefs.takeoff);
+    if (this.controlPrefs.startBar === 'off' && this.atStart) this.go();
+    this.notify();
+  }
+
   setProfile(id: ProfileId): void {
     this.profileId = id;
+    try {
+      localStorage.setItem('esj-profile', id); // Phase 7: choices survive reloads
+    } catch {
+      /* private mode */
+    }
     this.careerEventClean = false; // M37: a mid-weekend tuning swap tags the weekend
     this.refreshChallenge();
     this.restart();
@@ -1621,7 +1732,7 @@ export class GameEngine {
     } catch {
       /* ignore */
     }
-    return 'keyboard';
+    return 'hold';
   }
 
   setFlightControl(mode: FlightControlMode): void {
@@ -1631,7 +1742,9 @@ export class GameEngine {
     this.followLoop.reset();
     // M18: steering on the pointer pairs with the chase camera — attitude
     // response is visible from behind, the side view reads as nothing moving.
-    if (mode !== 'keyboard' && this.cameraMode === 'side') this.cameraMode = 'chase';
+    if ((mode === 'follow' || mode === 'drag') && this.cameraMode === 'side')
+      this.cameraMode = 'chase';
+    this.attitude.reset();
     try {
       localStorage.setItem('esj-flight-control', mode);
     } catch {
@@ -2022,12 +2135,94 @@ export class GameEngine {
     return 'medium';
   }
 
+  /**
+   * Phase 7 one-button rhythm: the primary key (Space by default) means go ·
+   * jump · land · again depending on where the attempt is (controls.ts).
+   * Runs once per rendered frame, before the sim steps.
+   */
+  private processPrimary(): void {
+    if (!this.input.queued.primary) return;
+    this.input.queued.primary = false;
+    if (this.theater) return; // the theater owns Space (play/pause)
+    const act = primaryAction({
+      phase: this.curr.phase,
+      atStart: this.atStart,
+      takeoffPending: this.curr.takeoffPending,
+      landedAgeS: this.landing ? this.curr.timeS - this.landing.timeS : null,
+      takeoff: this.controlPrefs.takeoff,
+    });
+    switch (act) {
+      case 'go':
+        this.input.consumeHold();
+        this.go();
+        break;
+      case 'again':
+        this.input.consumeHold();
+        this.restart(true);
+        break;
+      case 'takeoff':
+        this.input.queued.takeoff = true;
+        break;
+      case 'telemark':
+        this.input.consumeHold();
+        this.input.queued.telemark = true;
+        break;
+      case 'none':
+        break;
+    }
+  }
+
+  /** Leave the start bar: the run starts now. */
+  go(): void {
+    if (!this.atStart) return;
+    this.atStart = false;
+    // A HUD control clicked while parked must not keep the game keys.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) active.blur();
+    this.acc = 0;
+    this.notify();
+  }
+
+  /** Subscribe to the per-frame HUD channel (returns the unsubscribe). */
+  subscribeLive = (fn: (f: LiveFrame) => void): (() => void) => {
+    this.liveSubs.add(fn);
+    fn(this.live);
+    return () => this.liveSubs.delete(fn);
+  };
+
+  private emitLive(): void {
+    const s = this.curr;
+    const f = this.live;
+    f.phase = s.phase;
+    f.atStart = this.atStart;
+    f.cue = this.cue();
+    f.alphaDeg = (s.alphaRad * 180) / Math.PI;
+    f.bandDeg = s.styleBandDeg;
+    f.targetDeg = s.phase === 'flight' ? this.attitude.target : null;
+    const tk = this.profile().takeoff;
+    const bar =
+      s.phase === 'inrun' && !this.atStart && !this.theater
+        ? timingBar(
+            s.trackS,
+            s.speed,
+            this.built().poly.marks.tableEdgeS,
+            tk.idealLeadM,
+            tk.timingTauS,
+          )
+        : null;
+    f.timingBar = bar ? { ...bar, leadS: TIMING_BAR_LEAD_S, pressed: this.takeoffPressed } : null;
+    for (const fn of this.liveSubs) fn(f);
+  }
+
   private pushIntent(): void {
     const cmd: PlayerCommand = {};
     let relevant = false;
     const held = this.input.held;
     if (this.curr.phase === 'inrun') {
-      cmd.crouch = held.crouchHeld;
+      // Phase 7: the inrun crouch is automatic in every scheme (the classic
+      // hold is now only the release-timing gesture) — the human rides the
+      // same tuck as the bots and the calibration runner.
+      cmd.crouch = true;
       if (this.input.queued.takeoff) {
         const edgeS = this.built().poly.marks.tableEdgeS;
         if (this.curr.trackS > edgeS - TAKEOFF_PRESS_WINDOW_M) {
@@ -2062,10 +2257,37 @@ export class GameEngine {
         );
       } else if (this.flightControl === 'drag') {
         cmd.pitch = dragPitchCmd(this.pointerVel.velocityUpPxS);
+      } else if (this.flightControl === 'hold') {
+        // Phase 7 attitude hold: keys trim a held attitude target and the
+        // delay-safe follow loop flies the skis there (review P8).
+        if (this.curr.takeoffPending) {
+          cmd.pitch = 0;
+        } else {
+          if (this.attitude.target === null) {
+            this.attitude.begin(this.curr.styleBandDeg);
+            this.followLoop.reset();
+          }
+          const stab = this.profile().stability;
+          const target = this.attitude.update(
+            held.pitchUp,
+            held.pitchDown,
+            SIM_DT,
+            stab.stallAlphaDeg,
+          )!;
+          this.followLoop.setPitchRate(stab.pitchRateDegS);
+          cmd.pitch = this.followLoop.update(target, (this.curr.alphaRad * 180) / Math.PI, SIM_DT);
+        }
       } else {
         cmd.pitch = (held.pitchUp ? 1 : 0) + (held.pitchDown ? -1 : 0);
       }
-      cmd.vOpen = held.vOpen ? 1 : 0;
+      // Phase 7: the V opens on its own right after takeoff unless the
+      // player chose manual V (the runner's timing: bots fly the same V).
+      cmd.vOpen =
+        this.controlPrefs.v === 'auto'
+          ? autoV(this.takeoffT === null ? null : this.curr.timeS - this.takeoffT)
+          : held.vOpen
+            ? 1
+            : 0;
       if (this.input.queued.telemark) cmd.telemark = true;
       relevant = true;
     }
@@ -2331,20 +2553,34 @@ export class GameEngine {
 
   private cue(): HudCue {
     const s = this.curr;
+    if (this.atStart) return 'start';
     if (s.phase === 'inrun') {
-      const lead = this.profile().takeoff.idealLeadM;
-      const edgeS = this.built().poly.marks.tableEdgeS;
-      if (s.charge > 0.03) return s.trackS > edgeS - lead - 3 ? 'release' : 'crouch';
-      return 'roll-in';
+      // The release cue rides the timing bar's window (≈1.4 s ahead): early
+      // enough to anticipate, which the old 3 m / 118 ms "RELEASE NOW" never was.
+      const tk = this.profile().takeoff;
+      const bar = timingBar(
+        s.trackS,
+        s.speed,
+        this.built().poly.marks.tableEdgeS,
+        tk.idealLeadM,
+        tk.timingTauS,
+      );
+      return bar ? 'release' : 'roll-in';
     }
     if (s.phase === 'flight') {
-      // Telemark cue only while the gap is actively closing — right after
-      // takeoff the gap is ~0 on the table and rising; that is not a landing.
-      const closing = s.heightAboveSurfaceM < this.prev.heightAboveSurfaceM;
-      return s.heightAboveSurfaceM < 2.6 && s.vy < 0 && closing ? 'telemark' : 'flight';
+      // Telemark cue on time-to-contact (Phase 7, review P9): with a
+      // ~0.2–0.25 s reaction the press lands near the sim's quality peak.
+      // Only while the gap is actively closing — right after takeoff the gap
+      // is ~0 on the table and rising; that is not a landing.
+      const closingMs = (this.prev.heightAboveSurfaceM - s.heightAboveSurfaceM) / SIM_DT;
+      const ttc = s.vy < 0 ? timeToContactS(s.heightAboveSurfaceM, closingMs) : null;
+      return ttc !== null && ttc <= TELEMARK_CUE_TTC_S ? 'telemark' : 'flight';
     }
-    if (s.phase === 'outrun') return s.crashed ? 'crash' : 'outrun';
-    return 'finished';
+    const landedAge = this.landing ? s.timeS - this.landing.timeS : Infinity;
+    if (s.phase === 'outrun' && landedAge < AGAIN_AFTER_LANDING_S) {
+      return s.crashed ? 'crash' : 'outrun';
+    }
+    return 'again';
   }
 
   private buildSnapshot(): HudSnapshot {
@@ -2391,9 +2627,17 @@ export class GameEngine {
       takeoff: this.takeoff,
       earlyPress:
         this.earlyPressT !== null && s.phase === 'inrun' && s.timeS - this.earlyPressT < 1.2,
+      atStart: this.atStart,
+      controls: { ...this.controlPrefs },
+      attitudeTargetDeg: s.phase === 'flight' ? this.attitude.target : null,
       landing: this.landing,
       predDistanceM: this.curr.phase === 'flight' ? this.predSmoothed : null,
-      telemarkLocked: this.teleLockedT !== null && s.timeS - this.teleLockedT < 1.2,
+      // The lock lasts exactly as long as the stance does (it used to linger
+      // 1.2 s after a 0.45 s stance had already expired — review P9).
+      telemarkLocked:
+        this.teleLockedT !== null &&
+        s.timeS - this.teleLockedT < this.profile().landing.telemarkWindowS &&
+        s.phase === 'flight',
       attribution: this.attribution,
       score: this.score,
       pb: this.pbEntry,
@@ -2542,6 +2786,7 @@ export class GameEngine {
       },
       bindings: this.bindings,
       crouchHeld: this.input.held.crouchHeld,
+      atStart: this.atStart,
       difficulty: this.difficulty,
       assist: this.assist,
       windFactor: this.score?.windFactor ?? null,
@@ -2602,6 +2847,7 @@ export class GameEngine {
     this.lastFrameMs = now;
     if (dt > 0) this.fps = this.fps * 0.92 + (1 / dt) * 0.08;
     this.pointerVel.tick(dt);
+    this.processPrimary();
 
     // Replay Theater: the live sim is not touched — recorded states drive the
     // same scene path as live flight (camera, overlay and hill stay in charge).
@@ -2619,6 +2865,7 @@ export class GameEngine {
         this.hudAccum = 0;
         this.notify();
       }
+      this.emitLive();
       this.raf = requestAnimationFrame(this.frame);
       rec?.end();
       return;
@@ -2638,6 +2885,7 @@ export class GameEngine {
           this.hudAccum = 0;
           this.notify();
         }
+        this.emitLive();
         this.raf = requestAnimationFrame(this.frame);
         rec?.end();
         return;
@@ -2647,7 +2895,8 @@ export class GameEngine {
     }
 
     rec?.seg('sim');
-    this.acc += dt;
+    // Phase 7 start bar: the world renders, the sim waits for the go.
+    this.acc = this.atStart ? 0 : this.acc + dt;
     let steps = 0;
     while (this.acc >= SIM_DT && steps < 120) {
       this.pushIntent();
@@ -2743,6 +2992,11 @@ export class GameEngine {
         view.phase === 'inrun'
           ? this.built().poly.marks.tableEdgeS - this.profile().takeoff.idealLeadM - view.trackS
           : null,
+      gateTimeS:
+        view.phase === 'inrun' && !this.atStart
+          ? (this.built().poly.marks.tableEdgeS - this.profile().takeoff.idealLeadM - view.trackS) /
+            Math.max(1, view.speed)
+          : null,
       // M28 audio audit: conditions get voices too — wind, weather, crowd size.
       windAlongMs: wind.alongMs,
       weather: this.weatherId(),
@@ -2759,6 +3013,7 @@ export class GameEngine {
       this.hudAccum = 0;
       this.notify();
     }
+    this.emitLive();
     this.raf = requestAnimationFrame(this.frame);
     rec?.end();
   };

@@ -17,6 +17,9 @@ import { defineConfig } from '@playwright/test';
  * server already owns 5173 and a fresh one is wanted for the run).
  */
 const WEB_PORT = Number(process.env['ESJ_E2E_WEB_PORT'] ?? 5173);
+/** Multiplayer server port (`ESJ_E2E_MP_PORT`, default 8787); the web dev
+ *  server is started with the matching VITE_ESJ_MP_PORT. */
+const MP_PORT = Number(process.env['ESJ_E2E_MP_PORT'] ?? 8787);
 const BASE_URL = `http://localhost:${WEB_PORT}`;
 
 /**
@@ -55,7 +58,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `pnpm --filter @esj/web exec vite --port ${WEB_PORT} --strictPort`,
+      command: `VITE_ESJ_MP_PORT=${MP_PORT} pnpm --filter @esj/web exec vite --port ${WEB_PORT} --strictPort`,
       url: BASE_URL,
       reuseExistingServer: true,
       timeout: 120_000,
@@ -63,8 +66,8 @@ export default defineConfig({
     {
       // M29: the multiplayer specs need the authoritative server; harmless
       // for every other spec (pages without ?room= never open a socket).
-      command: 'pnpm --filter @esj/server start',
-      url: 'http://localhost:8787/healthz',
+      command: `ESJ_PORT=${MP_PORT} pnpm --filter @esj/server start`,
+      url: `http://localhost:${MP_PORT}/healthz`,
       reuseExistingServer: true,
       timeout: 60_000,
     },

@@ -25,6 +25,7 @@
  */
 
 import { boundCodes, flattenBindings, type BindAction, type BindingMap } from './bindings.ts';
+import type { TakeoffScheme } from './controls.ts';
 
 /** Keys released into hold state or a queue, exactly like before. */
 export interface InputHeld {
@@ -35,7 +36,11 @@ export interface InputHeld {
 }
 
 export interface InputQueued {
-  /** Crouch key released during inrun → takeoff press at the release moment. */
+  /** Phase 7: the primary (crouch-bound) key went down — go · jump · land ·
+   *  again; the engine decides which by phase (controls.ts primaryAction). */
+  primary: boolean;
+  /** Takeoff press: queued by the engine from `primary` ('press' scheme) or
+   *  by the release of a real hold ('hold' scheme). */
   takeoff: boolean;
   /** Telemark key pressed during flight → telemark stance. */
   telemark: boolean;
@@ -82,7 +87,8 @@ function controlTarget(t: EventTarget | null): HTMLElement | null {
 
 export class InputController {
   readonly held: InputHeld = { crouchHeld: false, pitchUp: false, pitchDown: false, vOpen: false };
-  readonly queued: InputQueued = { takeoff: false, telemark: false };
+  readonly queued: InputQueued = { primary: false, takeoff: false, telemark: false };
+  private takeoffScheme: TakeoffScheme = 'press';
 
   private readonly callbacks: InputBindings;
   private flat: Record<string, BindAction>;
@@ -106,6 +112,18 @@ export class InputController {
   setBindings(bindings: BindingMap): void {
     this.flat = flattenBindings(bindings);
     this.gameCodes = boundCodes(bindings);
+  }
+
+  /** Phase 7: in 'press' the key-down is the takeoff (via `primary`); in the
+   *  classic 'hold' scheme the RELEASE of a real hold is. */
+  setTakeoffScheme(scheme: TakeoffScheme): void {
+    this.takeoffScheme = scheme;
+  }
+
+  /** The engine consumed this press as go/again/telemark: its release must
+   *  not also become a (classic-scheme) takeoff. */
+  consumeHold(): void {
+    this.held.crouchHeld = false;
   }
 
   /** While true the game keyboard is paused for remap capture (rule 6). */
@@ -146,6 +164,7 @@ export class InputController {
 
   /** Called by the engine after consuming edge-triggered intents. */
   clearQueued(): void {
+    this.queued.primary = false;
     this.queued.takeoff = false;
     this.queued.telemark = false;
   }
@@ -172,6 +191,7 @@ export class InputController {
     switch (action) {
       case 'crouch':
         this.held.crouchHeld = true;
+        this.queued.primary = true;
         break;
       case 'pitchUp':
         this.held.pitchUp = true;
@@ -238,7 +258,7 @@ export class InputController {
         // Only a release of a REAL hold is the extension cue: a Space lifted
         // off a focused button (rule 2 skipped its keydown) must not fire a
         // phantom takeoff mid-inrun — but the hold still clears below.
-        if (this.held.crouchHeld) this.queued.takeoff = true;
+        if (this.held.crouchHeld && this.takeoffScheme === 'hold') this.queued.takeoff = true;
         this.held.crouchHeld = false;
         break;
       case 'pitchUp':

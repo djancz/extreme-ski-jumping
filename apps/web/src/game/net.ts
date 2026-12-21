@@ -205,7 +205,10 @@ export class MpClient {
     // ?mpserver=host:port overrides the default (LAN/compose); ?room= join
     // links are handled by the engine at boot.
     const params = new URLSearchParams(window.location.search);
-    const host = params.get('mpserver') ?? `${window.location.hostname}:8787`;
+    // VITE_ESJ_MP_PORT (dev/E2E) moves the default port, e.g. to a fresh
+    // test server while a long-lived playtest server keeps :8787.
+    const port = (import.meta.env['VITE_ESJ_MP_PORT'] as string | undefined) ?? '8787';
+    const host = params.get('mpserver') ?? `${window.location.hostname}:${port}`;
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
     return `${proto}://${host}/mp${spectate ? '?spectate=1' : ''}`;
   }

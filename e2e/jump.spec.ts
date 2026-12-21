@@ -463,7 +463,8 @@ test.describe('playable prototype — full jump loop', () => {
   });
 
   test('broadcast cameras: number keys and C drive the live rig', async ({ page }) => {
-    test.setTimeout(180_000);
+    // Four full jumps under software rendering: 180 s timed out at load ~20.
+    test.setTimeout(300_000);
     await page.goto('/');
     await waitForRun(page);
 

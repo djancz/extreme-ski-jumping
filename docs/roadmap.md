@@ -1073,7 +1073,7 @@ lands in packages, each committed green:
       plumbing (late window reachable, early presses honest, passive hop = "NO PUSH"),
       landing rule (two-footed landing is a style deduction, not a fall; small hills
       landable), records need a standing landing, input hygiene.
-- [ ] **WP2 — control scheme + flow:** start bar, one-button go · jump · land, takeoff
+- [x] **WP2 — control scheme + flow:** start bar, one-button go · jump · land, takeoff
       timing bar, attitude-hold keyboard flight, auto V, time-to-contact telemark cue,
       persisted choices.
 - [ ] **WP3 — HUD redesign:** menu drawer, minimal flight HUD, lower-third result band,

@@ -55,7 +55,7 @@ export interface HumanKeyboard {
 export const KEYBOARD_HUMAN: HumanKeyboard = {
   reactionMs: 190,
   alphaDeadbandDeg: 1.5,
-  telemarkCueGapM: 2.6, // mirrors the in-game HUD telemark cue
+  telemarkCueGapM: 2.6, // the pre-Phase-7 HUD gap cue (the HUD now cues on time-to-contact)
 };
 
 export interface RunOptions {

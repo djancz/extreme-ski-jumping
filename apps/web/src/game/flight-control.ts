@@ -21,14 +21,16 @@ import { clamp } from '@esj/shared';
  * it (determinism contract unchanged).
  *
  * Modes:
- *  keyboard   keys own pitch (classic bang-bang) — the default
+ *  hold       keys trim a held attitude target; FollowLoop flies there
+ *             (Phase 7 default — see controls.ts AttitudeHold)
+ *  keyboard   keys own pitch rate directly (classic bang-bang, "Keys (direct)")
  *  follow     pointer aims relative to the ribbon; the loop flies there
  *  drag       vertical pointer velocity = pitch rate request (feather input;
  *             still pointer → neutral)
  */
 
-export type FlightControlMode = 'keyboard' | 'follow' | 'drag';
-export const FLIGHT_MODES: readonly FlightControlMode[] = ['keyboard', 'follow', 'drag'];
+export type FlightControlMode = 'hold' | 'keyboard' | 'follow' | 'drag';
+export const FLIGHT_MODES: readonly FlightControlMode[] = ['hold', 'keyboard', 'follow', 'drag'];
 
 /** Half-span of pointer-aim authority around the ribbon line, in deg [~]:
  * ±18° reaches past the band edges (±7°) and the stall edge with headroom. */

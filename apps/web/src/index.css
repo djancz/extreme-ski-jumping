@@ -1178,3 +1178,135 @@ b.minus {
 .hidden-file {
   display: none;
 }
+
+/* ── Phase 7 WP2: one-button scheme surfaces ─────────────────────────────── */
+
+/* Attitude-hold target tick on the α gauge (keyboard 'hold' scheme). */
+.ag-target {
+  position: absolute;
+  left: -8px;
+  width: 10px;
+  height: 0;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-left: 8px solid #e8f1ff;
+  transform: translateY(50%);
+}
+
+/* Start card: what to press, before anything moves. */
+.start-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, 90vw);
+  background: var(--esj-panel);
+  border-radius: 14px;
+  padding: 20px 24px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  text-align: left;
+}
+.start-card h3 {
+  font-size: 20px;
+  margin-bottom: 4px;
+}
+.start-card ul {
+  list-style: none;
+  margin: 14px 0 16px;
+  display: grid;
+  gap: 8px;
+}
+.start-card li {
+  font-size: 15px;
+}
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-bottom-width: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  font:
+    600 12px/1.6 system-ui,
+    sans-serif;
+  text-align: center;
+  color: var(--esj-snow);
+}
+.btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--esj-snow);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font:
+    600 14px system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.btn:hover,
+.btn:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
+}
+.btn-primary {
+  background: var(--esj-accent);
+  border-color: var(--esj-accent);
+}
+.btn-primary:hover,
+.btn-primary:focus-visible {
+  background: #3b82ff;
+}
+
+/* Takeoff timing bar: marker slides into the green zone ending at the ideal point. */
+.timing-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 128px;
+  transform: translateX(-50%);
+  width: min(460px, 70vw);
+  pointer-events: none;
+}
+.tb-track {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: rgba(10, 18, 28, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+.tb-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(60, 220, 130, 0.55);
+}
+.tb-ideal {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 80%;
+  width: 2px;
+  background: #e8f1ff;
+}
+.tb-marker {
+  position: absolute;
+  top: 1px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--esj-warn);
+  box-shadow: 0 0 8px rgba(255, 233, 138, 0.9);
+}
+.timing-bar[data-state='done'] .tb-marker {
+  background: #9fb4c8;
+  box-shadow: none;
+}
+.tb-label {
+  margin-top: 6px;
+  text-align: center;
+  font-size: 13px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}

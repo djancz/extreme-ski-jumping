@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AssistLevel, ProfileId } from '@esj/sim';
 import { DRILLS, type DrillId } from '../game/drills.ts';
-import type { GameEngine, HudCue, HudSnapshot, TourRowView } from '../game/engine.ts';
+import type { GameEngine, HudSnapshot, LiveFrame, TourRowView } from '../game/engine.ts';
 import { isGameMode } from '../game/engine.ts';
 import type { SandboxKey } from '../game/sandbox.ts';
 import { SANDBOX_LIMITS, SANDBOX_PRESETS } from '../game/sandbox.ts';
@@ -14,6 +14,8 @@ import { RENDER_SCALES } from '../game/graphics.ts';
 import { ACTION_LABELS, BIND_ACTIONS, labelList, type BindAction } from '../game/bindings.ts';
 import { THEATER_SPEEDS } from '../game/theater.ts';
 import { WEATHER_IDS, WEATHERS, type WeatherId } from '../game/weather.ts';
+import type { TakeoffScheme, VScheme } from '../game/controls.ts';
+import { LiveCue, TimingBar } from './LiveCue.tsx';
 
 /** M43 option A: the honest small-device notice.
  *  Touch-primary devices learn up front that the jump loop is keyboard-only
@@ -174,26 +176,41 @@ function mpErrorText(err: string, roomCode: string | null, serverNote?: string |
 }
 
 // M42: cue texts name the LIVE keys — remapping cannot make them lie.
-const CUE_TEXT = (cue: HudCue, k: (a: BindAction) => string): string => {
-  switch (cue) {
+// Phase 7: texts follow the one-button scheme (go · jump · land · again).
+function cueText(f: LiveFrame, s: HudSnapshot, k: (a: BindAction) => string): string {
+  const P = k('crouch');
+  const press = s.controls.takeoff === 'press';
+  const mpRoundLive = s.mp.match?.phase === 'round';
+  switch (f.cue) {
+    case 'start':
+      return `Ready on the bar — press ${P} to go`;
     case 'roll-in':
-      return `Hold ${k('crouch')} to crouch and charge the takeoff`;
-    case 'crouch':
-      return `Charge building — release ${k('crouch')} just before the edge`;
+      return press ? `Press ${P} at the blue gate to jump` : `Hold ${P}, release at the blue gate`;
     case 'release':
-      return 'RELEASE NOW';
-    case 'flight':
-      return `Steady the skis: ${k('pitchUp')} ${k('pitchDown')} · ${k('vOpen')} opens the style`;
+      return press ? `JUMP — ${P} at the gate` : `RELEASE ${P} at the gate`;
+    case 'flight': {
+      const v = s.controls.v === 'manual' ? ` · hold ${k('vOpen')} for the V` : '';
+      if (s.flightControl === 'hold')
+        return `${k('pitchUp')} ${k('pitchDown')} trim the skis — follow the rising band${v}`;
+      if (s.flightControl === 'keyboard')
+        return `Steady the skis: ${k('pitchUp')} ${k('pitchDown')}${v}`;
+      return `Steady the skis: ride inside the ribbon${v}`;
+    }
     case 'telemark':
-      return `TELEMARK — press ${k('telemark')}`;
+      return `LAND — ${P} for the telemark`;
     case 'outrun':
-      return 'Outrun — ride it out';
+      return 'Outrun';
     case 'crash':
-      return `Crashed — ${k('restart')} to jump again`;
-    case 'finished':
-      return `${k('restart')} to jump again`;
+      return 'Crashed';
+    case 'again': {
+      if (mpRoundLive) return 'Jump stands — one attempt per round';
+      const R = k('restart');
+      return s.retryHint === `Press ${R} to jump again`
+        ? `${P} / ${R} — jump again`
+        : `${s.retryHint} (or ${P})`;
+    }
   }
-};
+}
 
 const OUTCOME_TEXT: Record<string, string> = {
   telemark: 'TELEMARK',
@@ -485,6 +502,11 @@ function Hud({ engine }: { engine: GameEngine }) {
   const ch = s.challenge; // M27 extreme challenge
   const sb = s.sandbox; // M27 sandbox knobs
   const kb = (a: BindAction): string => labelList(s.bindings, a); // M42 live key labels
+  // The per-frame cue reads the freshest snapshot/labels without re-subscribing.
+  const snapRef = useRef(s);
+  snapRef.current = s;
+  const kbRef = useRef(kb);
+  kbRef.current = kb;
   // M42 remapping capture: while set, the panel owns the keyboard (input.ts
   // rule 6) — a press either rebinds or shows the verbatim refusal, and
   // Escape cancels. Tab stays with the browser (never bound, never captured).
@@ -702,6 +724,39 @@ function Hud({ engine }: { engine: GameEngine }) {
               </span>
             )}
           </summary>
+          <label>
+            Takeoff
+            <select
+              data-testid="hud-takeoff-select"
+              value={s.controls.takeoff}
+              onChange={(e) => engine.setControls({ takeoff: e.target.value as TakeoffScheme })}
+            >
+              <option value="press">Press at the gate</option>
+              <option value="hold">Hold &amp; release (classic)</option>
+            </select>
+          </label>
+          <label>
+            V-style
+            <select
+              data-testid="hud-v-select"
+              value={s.controls.v}
+              onChange={(e) => engine.setControls({ v: e.target.value as VScheme })}
+            >
+              <option value="auto">Opens automatically</option>
+              <option value="manual">Hold the V key</option>
+            </select>
+          </label>
+          <label>
+            Start bar
+            <select
+              data-testid="hud-startbar-select"
+              value={s.controls.startBar}
+              onChange={(e) => engine.setControls({ startBar: e.target.value as 'on' | 'off' })}
+            >
+              <option value="on">Wait for my go</option>
+              <option value="off">Start runs at once</option>
+            </select>
+          </label>
           <div className="bind-list" role="group" aria-label="key bindings">
             {BIND_ACTIONS.map((a) => (
               <div className="bind-row" key={a}>
@@ -804,7 +859,8 @@ function Hud({ engine }: { engine: GameEngine }) {
             value={s.flightControl}
             onChange={(e) => engine.setFlightControl(e.target.value as FlightControlMode)}
           >
-            <option value="keyboard">Keys (pitch keys)</option>
+            <option value="hold">Keys (attitude hold)</option>
+            <option value="keyboard">Keys (direct)</option>
             <option value="follow">Mouse: follow</option>
             <option value="drag">Mouse: drag</option>
           </select>
@@ -865,7 +921,7 @@ function Hud({ engine }: { engine: GameEngine }) {
 
       <div className="panel panel-tr">
         <p data-testid="hud-wind">Wind: {windText(s)}</p>
-        {(s.flightControl === 'keyboard' || s.overlayOn) &&
+        {(s.flightControl === 'keyboard' || s.flightControl === 'hold' || s.overlayOn) &&
           s.phase === 'flight' &&
           (() => {
             // Style corridor gauge (M16): α needle, the rising efficiency
@@ -891,6 +947,13 @@ function Hud({ engine }: { engine: GameEngine }) {
                     }}
                   />
                   <div className="ag-stall" style={{ bottom: at(s.stallDeg) }} />
+                  {s.attitudeTargetDeg !== null && (
+                    <div
+                      className="ag-target"
+                      data-testid="hud-alpha-target"
+                      style={{ bottom: at(s.attitudeTargetDeg) }}
+                    />
+                  )}
                   <div
                     className={`ag-needle ag-${state}`}
                     data-testid="hud-alpha-needle"
@@ -930,18 +993,37 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
-      <div
-        className={`cue ${
-          s.cue === 'telemark' ? 'cue-alert' : s.cue === 'release' ? 'cue-release' : ''
-        }`}
-        data-testid="hud-cue"
-      >
-        {s.cue === 'flight' && s.flightControl !== 'keyboard'
-          ? 'Steady the skis: ride inside the ribbon · V opens the style'
-          : mpRoundLive && (s.cue === 'crash' || s.cue === 'finished')
-            ? 'Jump stands — one attempt per round'
-            : CUE_TEXT(s.cue, kb)}
-      </div>
+      <LiveCue engine={engine} textFor={(f) => cueText(f, snapRef.current, kbRef.current)} />
+      <TimingBar engine={engine} keyLabel={kb('crouch')} />
+
+      {s.atStart && !s.theater && (
+        <div className="start-card" data-testid="hud-start-card">
+          <h3>{s.hillName}</h3>
+          <p className="dim">
+            K {s.kM} is the construction point · HS {s.hsM} the hill size — land near K or beyond
+          </p>
+          <ul>
+            <li>
+              <kbd>{kb('crouch')}</kbd> go
+            </li>
+            <li>
+              <kbd>{kb('crouch')}</kbd>{' '}
+              {s.controls.takeoff === 'press'
+                ? 'at the blue gate — jump'
+                : 'hold, release at the gate'}
+            </li>
+            <li>
+              <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd> trim the skis in flight
+            </li>
+            <li>
+              <kbd>{kb('crouch')}</kbd> just before touchdown — telemark
+            </li>
+          </ul>
+          <button type="button" className="btn btn-primary" onClick={() => engine.go()}>
+            Go ({kb('crouch')})
+          </button>
+        </div>
+      )}
 
       {s.takeoff && fresh(s.takeoff.timeS) && (
         <div className={`toast flash-${s.takeoff.verdict}`} data-testid="hud-takeoff-flash">
@@ -1644,11 +1726,14 @@ function Hud({ engine }: { engine: GameEngine }) {
       )}
 
       <div className="panel panel-br dim" data-testid="hud-keys">
-        {s.flightControl === 'keyboard'
-          ? `${kb('crouch')} crouch/takeoff · ${kb('pitchUp')} ${kb('pitchDown')} pitch · ${kb('vOpen')} style · ${kb('telemark')} telemark · ${kb('restart')} restart · ${kb('cycleCamera')} camera · ${kb('overlay')} debug · ${kb('mute')} sound`
+        {`${kb('crouch')} go · jump · telemark · `}
+        {s.flightControl === 'hold' || s.flightControl === 'keyboard'
+          ? `${kb('pitchUp')} ${kb('pitchDown')} ${s.flightControl === 'hold' ? 'trim' : 'pitch'}`
           : s.flightControl === 'follow'
-            ? `${kb('crouch')} crouch/takeoff · aim the ribbon with the mouse (centre = ride it) · ${kb('vOpen')} style · ${kb('telemark')} telemark · ${kb('restart')}`
-            : `${kb('crouch')} crouch/takeoff · mouse up/down = pitch rate · ${kb('vOpen')} style · ${kb('telemark')} telemark · ${kb('restart')}`}
+            ? 'aim the ribbon with the mouse (centre = ride it)'
+            : 'mouse up/down = pitch rate'}
+        {s.controls.v === 'manual' ? ` · ${kb('vOpen')} style` : ''}
+        {` · ${kb('telemark')} telemark · ${kb('restart')} restart · ${kb('cycleCamera')} camera · ${kb('overlay')} debug · ${kb('mute')} sound`}
         {s.muted ? ' · MUTED' : ''} · {kb('stats')} record book
         {s.replayAvailable ? ` · ${kb('theater')} replay` : ''}
         <br />

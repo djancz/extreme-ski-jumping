@@ -11,7 +11,13 @@ export interface EsjDebug {
   /** GameScene reference for scene-graph debugging (dev only). */
   scene: unknown;
   probe(): E2eProbe;
+  /** Restart and ride straight into the run (never parks on the start bar). */
   restart(): void;
+  /** Phase 7: leave the start bar (no-op when not parked). */
+  go(): void;
+  /** Phase 7: control scheme prefs ({takeoff: 'press'|'hold', v: 'auto'|'manual',
+   *  startBar: 'on'|'off'}); invalid values are ignored. Persisted. */
+  setControls(patch: { takeoff?: string; v?: string; startBar?: string }): void;
   setProfile(id: ProfileId): void;
   setHill(id: string): void;
   /** M36: raw tournament cell matrix — standings must recompute from this
@@ -36,7 +42,7 @@ export interface EsjDebug {
   resetCareer(): void;
   telemetryStream(): TelemetryStream;
   queueTakeoffAt(targetTrackS: number): void;
-  /** M17: switch flight steering ('keyboard' | 'follow' | 'drag'). */
+  /** M17/Phase 7: switch flight steering ('hold' | 'keyboard' | 'follow' | 'drag'). */
   setFlightControl(mode: string): void;
   /** M20: rival field tier ('club' | 'continental' | 'world-cup' | 'legend'). */
   setDifficulty(tier: string): void;

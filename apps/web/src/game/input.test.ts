@@ -50,7 +50,15 @@ describe('input focus-loss hygiene (Phase 7 review P10)', () => {
     delete g['HTMLElement'];
   });
 
-  it('a real hold released by keyup queues the takeoff press', () => {
+  it('press scheme (default): the key-down is the primary action, the release nothing', () => {
+    win.dispatchEvent(keyEvent('keydown', 'Space'));
+    expect(input.queued.primary).toBe(true);
+    win.dispatchEvent(keyEvent('keyup', 'Space'));
+    expect(input.queued.takeoff).toBe(false);
+  });
+
+  it('classic hold scheme: a real hold released by keyup queues the takeoff press', () => {
+    input.setTakeoffScheme('hold');
     win.dispatchEvent(keyEvent('keydown', 'Space'));
     expect(input.held.crouchHeld).toBe(true);
     win.dispatchEvent(keyEvent('keyup', 'Space'));
@@ -58,7 +66,16 @@ describe('input focus-loss hygiene (Phase 7 review P10)', () => {
     expect(input.queued.takeoff).toBe(true);
   });
 
+  it('a hold consumed as go/telemark never becomes a classic takeoff on release', () => {
+    input.setTakeoffScheme('hold');
+    win.dispatchEvent(keyEvent('keydown', 'Space'));
+    input.consumeHold();
+    win.dispatchEvent(keyEvent('keyup', 'Space'));
+    expect(input.queued.takeoff).toBe(false);
+  });
+
   it('window blur drops every hold without firing a takeoff', () => {
+    input.setTakeoffScheme('hold');
     win.dispatchEvent(keyEvent('keydown', 'Space'));
     win.dispatchEvent(keyEvent('keydown', 'ArrowUp'));
     win.dispatchEvent(keyEvent('keydown', 'KeyV'));

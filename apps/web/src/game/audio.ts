@@ -61,6 +61,19 @@ export function gateTone(gateDistM: number): { gain: number; freqHz: number } | 
   return { gain: 0.02 + k * k * 0.1, freqHz: 280 + k * k * 760 };
 }
 
+/**
+ * Phase 7 countdown (review P6): two lead ticks before the release point, so
+ * the gate click at the ideal moment is the third beat of a rhythm the player
+ * can anticipate — reacting to a single click always lands late.
+ */
+export const COUNTDOWN_TICKS_S: readonly number[] = [0.9, 0.45];
+
+/** Countdown ticks crossed between two consecutive time-to-ideal readings. */
+export function crossedTicks(prevToIdealS: number | null, toIdealS: number | null): number[] {
+  if (prevToIdealS === null || toIdealS === null) return [];
+  return COUNTDOWN_TICKS_S.filter((t) => prevToIdealS > t && toIdealS <= t);
+}
+
 /** Takeoff thump parameters from push quality. */
 export function takeoffThump(quality: number): { gain: number; freqHz: number; durS: number } {
   return { gain: 0.1 + quality * 0.22, freqHz: 90 + quality * 90, durS: 0.16 };
@@ -148,6 +161,8 @@ export interface AudioFrame {
   wobble: number;
   /** Distance to the takeoff gate along the track (inrun only). */
   gateDistM: number | null;
+  /** Seconds to the ideal release point (inrun only; drives the countdown). */
+  gateTimeS?: number | null;
   /** Live along-track wind (m/s, + headwind) — M28 ambient bed input. */
   windAlongMs: number;
   /** Active weather id (M28): snowfall muffles the air. */
@@ -161,6 +176,7 @@ export class GameAudio {
   private layers: Layers | null = null;
   private muted = false;
   private gateArmed = true;
+  private lastGateTimeS: number | null = null;
 
   constructor(muted: boolean) {
     this.muted = muted;
@@ -227,6 +243,10 @@ export class GameAudio {
     const tone = f.phase === 'inrun' && f.gateDistM !== null ? gateTone(f.gateDistM) : null;
     L.toneGain.gain.setTargetAtTime(tone ? tone.gain : 0, t, 0.03);
     if (tone) L.toneOsc.frequency.setTargetAtTime(tone.freqHz, t, 0.03);
+    // Countdown ticks lead into the gate click (one rhythm: tick · tick · CLICK).
+    const gt = f.phase === 'inrun' ? (f.gateTimeS ?? null) : null;
+    crossedTicks(this.lastGateTimeS, gt).forEach(() => this.blip(880, 0.09, 0.05));
+    this.lastGateTimeS = gt;
     // The gate click: one short blip the instant the release point passes.
     if (f.phase !== 'inrun') this.gateArmed = true;
     else if (f.gateDistM !== null) {

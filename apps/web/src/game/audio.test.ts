@@ -5,6 +5,8 @@ import {
   crowdGain,
   crowdSizeK,
   gateTone,
+  COUNTDOWN_TICKS_S,
+  crossedTicks,
   landingThump,
   rumbleCutoffHz,
   rumbleGain,
@@ -98,5 +100,25 @@ describe('atmosphere audio maps', () => {
     expect(takeoffWhoosh(1).gain).toBeGreaterThan(takeoffWhoosh(0.3).gain);
     expect(takeoffWhoosh(1).durS).toBeGreaterThan(takeoffWhoosh(0.3).durS);
     expect(takeoffWhoosh(0.5).centerHz).toBeGreaterThan(1000); // air, not mud
+  });
+});
+
+describe('takeoff countdown ticks (Phase 7)', () => {
+  it('two lead ticks fire once each as the jumper approaches the gate', () => {
+    expect(COUNTDOWN_TICKS_S).toEqual([0.9, 0.45]);
+    let prev: number | null = 2;
+    const fired: number[] = [];
+    for (let t = 2; t >= -0.2; t -= 0.017) {
+      fired.push(...crossedTicks(prev, t));
+      prev = t;
+    }
+    expect(fired).toEqual([0.9, 0.45]);
+  });
+
+  it('a long frame crossing both thresholds fires both; nothing outside the inrun', () => {
+    expect(crossedTicks(1.2, 0.1)).toEqual([0.9, 0.45]);
+    expect(crossedTicks(null, 0.1)).toEqual([]);
+    expect(crossedTicks(0.5, null)).toEqual([]);
+    expect(crossedTicks(0.4, 0.3)).toEqual([]);
   });
 });
