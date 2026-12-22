@@ -1083,6 +1083,10 @@ lands in packages, each committed green:
       boards, landing-hill markings.
 - [x] **WP6 — cameras + lighting.**
 - [x] **WP7 — docs, E2E, perf budgets, final pass.**
+- [x] **WP8 — remaining weak spots (2026-12-22):** lag-free camera follow and ground-aware
+      framing (athlete clear of the result band and HUD cue), terraced stands off the
+      flight background, judges' tower, steel inrun, far-fence distance boards, snow grain
+      / groomed hill / snowy spruces / rocky peaks.
 
 ## Continuous re-evaluation
 
@@ -1116,3 +1120,4 @@ recorded as ADRs or dated notes at the bottom of this file.
   needs a roadmap revision.
 - 2026-12-21: **Phase 7 opened — critical quality pass.** An independent review and fixes
   of playability, graphics, posture and controls.
+- 2026-12-22: a screenshot review left a list of remaining weak spots → Phase 7 WP8.

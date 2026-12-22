@@ -75,11 +75,16 @@ const BUDGETS: Record<'low' | 'medium' | 'high', { calls: number; triangles: num
   // shadows no longer redraw per moving frame): measured on proto-100
   // low 28 calls / 30.1 k tris, medium 33–40 / 52.4 k, high 35 / 75.0 k.
   // WP8 (terraced stands + figure crowd, steel truss, three-tier spruces):
-  // low 29 / 37.7 k, medium 33 / 65.4 k, high 33 / 96.7 k — budgets unchanged
-  // (Planica, the largest curated venue: low 41.8 k, medium 79.6 k).
+  // low 29 / 37.7 k, medium 33 / 62.8–65.4 k, high 33 / 96.7 k (Planica, the
+  // largest curated venue: low 41.8 k, medium 79.6 k). `triangles` is the
+  // LAST frame's count, and that frame can be the one-off shadow flush after
+  // a tier switch — caster triangles on top: medium ≈ 21 k, high ≈ 34 k (the
+  // spruces cast; three tiers made that pass ~⅓ larger). Measured flush
+  // frames: medium 86.8 k, high 130.6 k. Re-pinned so a flush frame fits;
+  // the steady-state frame is the medium figure above.
   low: { calls: 40, triangles: 42_000 },
-  medium: { calls: 56, triangles: 82_000 },
-  high: { calls: 56, triangles: 135_000 },
+  medium: { calls: 56, triangles: 92_000 },
+  high: { calls: 56, triangles: 150_000 },
 };
 
 test.describe('performance deep-pass budgets (M44)', () => {

@@ -269,6 +269,15 @@ of 9–10 m × scale; the TV crane sits lower and closer. Every third-person rig
 (unit-tested on every curated hill, including jumper-in-frame checks for side/chase).
 The chosen rig persists.
 
+Phase 7 WP8: tracking rigs (side, chase, cockpit, TV) are carried with the jumper before
+damping, so the damping only softens re-framing — plain exponential smoothing trailed the
+athlete by v/k (≈ 8 m at flight speed) and pushed them under the result band. Side follow
+drops its look toward the slope with the height above it (the hill under a high flyer
+stays in frame); chase keeps the athlete around the middle of the frame and settles lower
+after touchdown; chase/cockpit use the track tangent on the surface. Unit tests pin the
+athlete's head/feet screen position per rig and phase (above the result band, clear of the
+projection chip) on proto, Oberstdorf and Planica.
+
 ## 11. Audio direction (Phase 3)
 
 Procedural WebAudio: wind noise driven by airspeed, inrun carving filtered by speed,
