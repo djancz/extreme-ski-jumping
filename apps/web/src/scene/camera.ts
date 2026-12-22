@@ -75,58 +75,155 @@ export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): C
   return pose.firstPerson ? pose : clampToGround(pose, built);
 }
 
+/**
+ * Rigs that ride with the jumper (Phase 7 WP8). The scene carries the smoothed
+ * camera by the jumper's frame-to-frame motion BEFORE damping toward the rig,
+ * so damping only softens changes of framing — never the follow itself. Plain
+ * exponential smoothing of an absolute pose trails a moving target by v/k:
+ * ≈ 8 m at 28 m/s for the side rig (k 3.2), which pushed the athlete into the
+ * lower third — right under the result band at touchdown. The fan POV and the
+ * overview stay absolute: their laziness IS the shot (a pan, a fixed frame).
+ */
+export function ridesWithJumper(mode: CameraMode): boolean {
+  return mode === 'side' || mode === 'chase' || mode === 'cockpit' || mode === 'broadcast';
+}
+
+/**
+ * One damped follow step (pure; GameScene applies it to its pose vectors):
+ * carry `cur` by `carry` (the anchor's motion this frame, or null), then ease
+ * toward `desired` at rate k. Returns a new vector.
+ */
+export function followStep(
+  cur: Vec3,
+  desired: Vec3,
+  carry: Vec3 | null,
+  k: number,
+  dt: number,
+): Vec3 {
+  const a = Math.min(1, 1 - Math.exp(-k * dt));
+  const x = cur.x + (carry ? carry.x : 0);
+  const y = cur.y + (carry ? carry.y : 0);
+  const z = cur.z + (carry ? carry.z : 0);
+  return { x: x + (desired.x - x) * a, y: y + (desired.y - y) * a, z: z + (desired.z - z) * a };
+}
+
+/**
+ * Where a world point lands on screen for a pose (pure pinhole projection,
+ * y-up world, vertical fov): x/y in 0..1 from the top-left, `ahead` false when
+ * the point is behind the camera. Used by the framing tests (result band,
+ * HUD cue) and kept here so the rig maths and its checks share one model.
+ */
+export function projectToScreen(
+  pose: Pick<CameraPose, 'pos' | 'target' | 'fov'>,
+  p: Vec3,
+  aspect: number,
+): { x: number; y: number; ahead: boolean } {
+  let fx = pose.target.x - pose.pos.x;
+  let fy = pose.target.y - pose.pos.y;
+  let fz = pose.target.z - pose.pos.z;
+  const fl = Math.hypot(fx, fy, fz) || 1;
+  fx /= fl;
+  fy /= fl;
+  fz /= fl;
+  // right = forward × up(0,1,0); up' = right × forward.
+  let rx = -fz;
+  let rz = fx;
+  const rl = Math.hypot(rx, rz) || 1;
+  rx /= rl;
+  rz /= rl;
+  const ux = -rz * fy;
+  const uy = rz * fx - rx * fz;
+  const uz = rx * fy;
+  const dx = p.x - pose.pos.x;
+  const dy = p.y - pose.pos.y;
+  const dz = p.z - pose.pos.z;
+  const depth = dx * fx + dy * fy + dz * fz;
+  const t = Math.tan((pose.fov * Math.PI) / 360);
+  const sx = (dx * rx + dz * rz) / (Math.max(1e-6, Math.abs(depth)) * t * aspect);
+  const sy = (dx * ux + dy * uy + dz * uz) / (Math.max(1e-6, Math.abs(depth)) * t);
+  return { x: 0.5 + sx / 2, y: 0.5 - sy / 2, ahead: depth > 0 };
+}
+
+/**
+ * Travel direction (unit, x/y). The sim's vx/vy are live only in flight: 0 on
+ * the inrun (the chase and cockpit rigs collapsed into a straight-down look
+ * there) and frozen at the touchdown vector through the outrun (both kept
+ * staring down the landing slope while the jumper ran out on the flat) — WP8.
+ * On the surface the track tangent under the skis is the travel direction.
+ */
+export function travelDir(view: SimState, built: BuiltHill): { x: number; y: number } {
+  const speedXY = Math.hypot(view.vx, view.vy);
+  if (view.phase === 'flight' && speedXY >= 0.5) {
+    return { x: view.vx / speedXY, y: view.vy / speedXY };
+  }
+  const s = Number.isFinite(view.trackS) ? view.trackS : 0;
+  const a = built.poly.atS(Math.min(built.poly.marks.endS, Math.max(0, s))).angleRad;
+  return { x: Math.cos(a), y: Math.sin(a) };
+}
+
 function rawRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose {
   const s = rigScale(built);
   // Close rigs scale gently: on a flying hill the jumper is still 1.8 m tall.
   const sq = Math.sqrt(s);
-  const vel = Math.max(1e-3, Math.hypot(view.vx, view.vy));
-  const dirX = view.vx / vel;
-  const dirY = view.vy / vel;
   const px = view.x;
   const py = view.y + EYE_Y;
   const edge = built.tableEdge;
   const b = built.bounds;
 
   switch (mode) {
-    case 'side':
+    case 'side': {
       // Side follow (Phase 7): the broadcast's trackside dolly pulled in to
       // ~20 m so the athlete reads (≈ 12–15 % of frame height — the old 44 m
       // pan left a 6 % blob), slightly behind and above, aimed a little ahead
       // so the landing hill in front stays in frame.
+      // WP8: high above a big hill the slope under the jumper fell out of the
+      // bottom of the frame (a small figure against the far hillside). The
+      // look now drops toward the ground by a share of the gap and the dolly
+      // eases out with it, so the hill under the skis stays in shot; on the
+      // surface (h = 0) the framing is exactly the old one.
+      const h = view.phase === 'flight' ? Math.min(16, Math.max(0, view.heightAboveSurfaceM)) : 0;
       return {
-        pos: { x: px - 2.5 * sq, y: py + 4.2 * sq, z: 19 * sq },
-        target: { x: px + 4.5 * sq, y: py - 1.2, z: 0 },
+        pos: { x: px - 2.5 * sq, y: py + 4.2 * sq - 0.25 * h, z: 19 * sq + 1.1 * h },
+        target: { x: px + 4.5 * sq, y: py - 1.2 - 0.36 * h, z: 0 },
         fov: 40,
         k: 3.2,
         firstPerson: false,
       };
+    }
     case 'chase': {
-      // Rear chase riding the velocity vector; during flight the look is
-      // biased up so the landing hill stays framed, not the drop.
-      // Phase 7: pulled in (was 9–10 m × hill scale) so the jumper is big
-      // enough to read attitude and V from behind.
+      // Rear chase riding the velocity vector. Phase 7: pulled in (was 9–10 m
+      // × hill scale) so the jumper is big enough to read attitude and V.
+      // WP8: the look point sits on the velocity line ahead of the jumper and
+      // a little below it, so the athlete rides in the middle band of the
+      // frame (≈ 60 % down) — it used to sit at ≈ 75 %, under the HUD cue
+      // line and the result band.
+      // After touchdown the camera also settles lower and looks further down,
+      // lifting the athlete clear of the result band in the lower third.
       const d = (view.phase === 'inrun' ? 7.5 : 7) * sq;
-      const target =
-        view.phase === 'flight'
-          ? { x: px + dirX * 14 * sq, y: py + dirY * 7 + 0.6, z: 0 }
-          : { x: px + dirX * 12 * sq, y: py + dirY * 12 - 1.2, z: 0 };
+      const lead = (view.phase === 'flight' ? 14 : 12) * sq;
+      const landed = view.phase === 'outrun' || view.phase === 'stopped';
+      const drop = view.phase === 'flight' ? 2.2 : landed ? 3.4 : 2.1;
+      const up = landed ? 1.9 : 2.6;
+      const dir = travelDir(view, built);
       return {
-        pos: { x: px - dirX * d, y: py - dirY * d + 2.9, z: 3.4 * sq },
-        target,
+        pos: { x: px - dir.x * d, y: py - dir.y * d + up, z: 3.4 * sq },
+        target: { x: px + dir.x * lead, y: py + dir.y * lead - drop, z: 0 },
         fov: 55,
         k: 7,
         firstPerson: false,
       };
     }
-    case 'cockpit':
+    case 'cockpit': {
       // First person: skis-only rig, hard-attached to the point mass.
+      const dir = travelDir(view, built);
       return {
-        pos: { x: px + dirX * 0.15, y: py - 0.15 + dirY * 0.15, z: 0.25 },
-        target: { x: px + dirX * 22, y: py + dirY * 22 - 3, z: 0 },
+        pos: { x: px + dir.x * 0.15, y: py - 0.15 + dir.y * 0.15, z: 0.25 },
+        target: { x: px + dir.x * 22, y: py + dir.y * 22 - 3, z: 0 },
         fov: 78,
         k: 18,
         firstPerson: true,
       };
+    }
     case 'broadcast': {
       // TV crane alongside the landing hill — a broadcast long lens tracking
       // the jumper against the sky; from this height the takeoff tower stays

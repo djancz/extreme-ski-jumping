@@ -3,7 +3,7 @@ import type { SimState } from '@esj/sim';
 import type { BuiltHill } from '@esj/hills';
 import type { FrameRecorder } from '../game/perf.ts';
 import { buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
-import { cameraRig, speedFovK, type CameraMode } from './camera.ts';
+import { cameraRig, followStep, ridesWithJumper, speedFovK, type CameraMode } from './camera.ts';
 import { JumperRig } from './jumper.ts';
 import { DebugOverlay } from './debug-overlay.ts';
 import { Windsock } from './windsock.ts';
@@ -153,6 +153,9 @@ export class GameScene {
   private readonly smoothPos = new THREE.Vector3(40, 60, 140);
   private readonly smoothTarget = new THREE.Vector3(40, 20, 0);
   private readonly desiredPos = new THREE.Vector3();
+  /** WP8: last frame's follow anchor (the jumper), for the rig carry. */
+  private readonly prevAnchor = new THREE.Vector3();
+  private anchorValid = false;
   private readonly desiredTarget = new THREE.Vector3();
   private fovTarget = 50;
   // Presentation-only impact juice: decaying shake + FOV kick on big moments.
@@ -488,6 +491,7 @@ export class GameScene {
     this.smoothPos.set(opening.pos.x, opening.pos.y, opening.pos.z);
     this.smoothTarget.set(opening.target.x, opening.target.y, opening.target.z);
     this.camera.position.copy(this.smoothPos);
+    this.anchorValid = false;
   }
 
   resetVisual(): void {
@@ -985,8 +989,22 @@ export class GameScene {
     }
 
     const a = 1 - Math.exp(-rig.k * dt);
-    this.smoothPos.lerp(this.desiredPos, Math.min(1, a));
-    this.smoothTarget.lerp(this.desiredTarget, Math.min(1, a));
+    // WP8: follow rigs are carried with the jumper before damping, so the
+    // damping softens re-framing only and the athlete sits where the rig
+    // frames them instead of trailing v/k metres ahead (camera.ts). A jump
+    // of the anchor (restart, theater seek) is a cut, not a dolly: no carry.
+    let carry: { x: number; y: number; z: number } | null = null;
+    if (this.anchorValid && ridesWithJumper(cameraMode)) {
+      const cx = view.x - this.prevAnchor.x;
+      const cy = view.y - this.prevAnchor.y;
+      if (cx * cx + cy * cy < 30 * 30) carry = { x: cx, y: cy, z: 0 };
+    }
+    this.prevAnchor.set(view.x, view.y, 0);
+    this.anchorValid = true;
+    const np = followStep(this.smoothPos, this.desiredPos, carry, rig.k, dt);
+    const nt = followStep(this.smoothTarget, this.desiredTarget, carry, rig.k, dt);
+    this.smoothPos.set(np.x, np.y, np.z);
+    this.smoothTarget.set(nt.x, nt.y, nt.z);
     this.camera.position.copy(this.smoothPos);
     // Impact juice: decaying tremble applied straight to the camera (post the
     // rig smoothing, which would otherwise eat the high-frequency kick).

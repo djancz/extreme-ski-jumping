@@ -6,8 +6,12 @@ import {
   CAMERA_LABELS,
   CAMERA_MODES,
   cameraRig,
+  followStep,
+  projectToScreen,
+  ridesWithJumper,
   rigScale,
   speedFovK,
+  travelDir,
 } from './camera.ts';
 import { terrainFor } from './terrain.ts';
 
@@ -170,7 +174,10 @@ describe('Phase 7 camera framing', () => {
           const rig = cameraRig(mode, s, built);
           const jy = s.y + 0.9;
           const d = Math.hypot(rig.pos.x - s.x, rig.pos.y - jy, rig.pos.z);
-          expect(d, `${id} ${mode} ${s.phase} distance`).toBeLessThan(30 * sq);
+          // WP8: the side dolly eases out with the gap so the hill below a
+          // high flyer stays in shot (≤ 1.1 m per metre of height).
+          const ease = mode === 'side' && s.phase === 'flight' ? 1.2 * s.heightAboveSurfaceM : 0;
+          expect(d, `${id} ${mode} ${s.phase} distance`).toBeLessThan(30 * sq + ease);
           // Jumper within the vertical half-fov around the look direction.
           const lx = rig.target.x - rig.pos.x;
           const ly = rig.target.y - rig.pos.y;
@@ -183,6 +190,110 @@ describe('Phase 7 camera framing', () => {
           const angle = (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
           expect(angle, `${id} ${mode} ${s.phase} off-axis`).toBeLessThan(rig.fov / 2);
         }
+      }
+    }
+  });
+});
+
+describe('WP8 follow & framing', () => {
+  it('the follow carry removes the v/k trailing lag of plain damping', () => {
+    const k = 3.2;
+    const dt = 1 / 60;
+    const v = 28;
+    const offset = { x: -2.5, y: 4.2, z: 19 };
+    let carried = { x: offset.x, y: offset.y, z: offset.z };
+    let plain = { ...carried };
+    let jx = 0;
+    for (let i = 0; i < 600; i++) {
+      jx += v * dt;
+      const desired = { x: jx + offset.x, y: offset.y, z: offset.z };
+      carried = followStep(carried, desired, { x: v * dt, y: 0, z: 0 }, k, dt);
+      plain = followStep(plain, desired, null, k, dt);
+    }
+    expect(Math.abs(carried.x - (jx + offset.x))).toBeLessThan(1e-6);
+    // Plain exponential smoothing trails by ≈ v/k (≈ 8.75 m here).
+    expect(jx + offset.x - plain.x).toBeGreaterThan(8);
+  });
+
+  it('the carry still eases a change of framing instead of cutting', () => {
+    const next = followStep(
+      { x: 0, y: 0, z: 0 },
+      { x: 10, y: 0, z: 0 },
+      { x: 0, y: 0, z: 0 },
+      3,
+      1 / 60,
+    );
+    expect(next.x).toBeGreaterThan(0);
+    expect(next.x).toBeLessThan(1);
+  });
+
+  it('only the tracking rigs ride with the jumper; pans and the overview stay absolute', () => {
+    expect(ridesWithJumper('side')).toBe(true);
+    expect(ridesWithJumper('chase')).toBe(true);
+    expect(ridesWithJumper('cockpit')).toBe(true);
+    expect(ridesWithJumper('broadcast')).toBe(true);
+    expect(ridesWithJumper('low')).toBe(false);
+    expect(ridesWithJumper('overview')).toBe(false);
+  });
+
+  it('projection puts the look target at the frame centre', () => {
+    const pose = { pos: { x: 0, y: 5, z: 20 }, target: { x: 3, y: 1, z: 0 }, fov: 40 };
+    const c = projectToScreen(pose, pose.target, 16 / 9);
+    expect(c.x).toBeCloseTo(0.5, 9);
+    expect(c.y).toBeCloseTo(0.5, 9);
+    expect(c.ahead).toBe(true);
+    const above = projectToScreen(pose, { x: 3, y: 3, z: 0 }, 16 / 9);
+    expect(above.y).toBeLessThan(0.5);
+  });
+
+  it('travel direction follows the track on the surface (sim vx/vy are flight-only)', () => {
+    const states = jumpStates('oberstdorf-137');
+    const built = buildHill(HILL_CATALOG['oberstdorf-137']!);
+    const inrun = states.find((s) => s.phase === 'inrun' && s.trackS > 20)!;
+    expect(Math.hypot(inrun.vx, inrun.vy)).toBe(0); // why the helper exists
+    const di = travelDir(inrun, built);
+    expect(di.x).toBeGreaterThan(0.5);
+    expect(di.y).toBeLessThan(-0.3); // down the inrun
+    const late = [...states].reverse().find((s) => s.phase === 'outrun')!;
+    const dl = travelDir(late, built);
+    expect(Math.abs(dl.y)).toBeLessThan(Math.abs(late.vy / Math.hypot(late.vx, late.vy)));
+  });
+
+  it('side and chase keep the athlete above the result band and HUD cue line', () => {
+    // Result band top ≈ 62 % of a 720 px frame; the cue pill sits at ≈ 85 %.
+    for (const id of ['proto-100', 'oberstdorf-137', 'planica-240']) {
+      const built = buildHill(HILL_CATALOG[id]!);
+      for (const s of jumpStates(id)) {
+        if (s.phase === 'inrun' && s.trackS < 5) continue; // parked on the bar
+        for (const mode of ['side', 'chase'] as const) {
+          const rig = cameraRig(mode, s, built);
+          const j = projectToScreen(rig, { x: s.x, y: s.y + 0.9, z: 0 }, 16 / 9);
+          const head = projectToScreen(rig, { x: s.x, y: s.y + 1.7, z: 0 }, 16 / 9);
+          const feet = projectToScreen(rig, { x: s.x, y: s.y, z: 0 }, 16 / 9);
+          const tag = `${id} ${mode} ${s.phase} h=${s.heightAboveSurfaceM.toFixed(1)}`;
+          expect(j.ahead, tag).toBe(true);
+          expect(j.y, tag).toBeLessThan(0.6);
+          // The band shows once the jumper is down: the skis stay above it.
+          if (s.phase === 'outrun' || s.phase === 'stopped') expect(feet.y, tag).toBeLessThan(0.6);
+          // Clear of the projection chip under the top edge (≈ 13–23 %).
+          expect(head.y, tag).toBeGreaterThan(0.25);
+          expect(j.x, `${id} ${mode} ${s.phase}`).toBeGreaterThan(0.2);
+          expect(j.x, `${id} ${mode} ${s.phase}`).toBeLessThan(0.8);
+        }
+      }
+    }
+  });
+
+  it('side follow keeps the hill under a high flyer in frame', () => {
+    for (const id of ['oberstdorf-137', 'planica-240']) {
+      const built = buildHill(HILL_CATALOG[id]!);
+      const xMax = built.poly.xs[built.poly.pointCount - 1]!;
+      for (const s of jumpStates(id)) {
+        if (s.phase !== 'flight' || s.heightAboveSurfaceM < 3) continue;
+        const rig = cameraRig('side', s, built);
+        const under = built.poly.atX(Math.min(xMax, s.x));
+        const g = projectToScreen(rig, { x: s.x, y: under.y, z: 0 }, 16 / 9);
+        expect(g.y, `${id} h=${s.heightAboveSurfaceM.toFixed(1)}`).toBeLessThan(0.85);
       }
     }
   });
