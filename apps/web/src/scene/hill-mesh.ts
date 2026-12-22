@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createRng, hashString } from '@esj/shared';
 import type { BuiltHill } from '@esj/hills';
 import { corridorHalf, halfWidth, terrainFor } from './terrain.ts';
+import { box, boxSpan, partsMesh, type Part } from './mesh-kit.ts';
 
 /**
  * Venue geometry (Phase 7 WP5, critical review L1/L2). Everything derives from
@@ -13,7 +14,7 @@ import { corridorHalf, halfWidth, terrainFor } from './terrain.ts';
  *  - the inrun as an elevated deck: side walls, two ice-track grooves, truss
  *    supports down to the ground, start hut, a visible table lip;
  *  - landing-hill furniture: dye lines every 10 m, red K line, HS line,
- *    numbered distance boards on both fences, K/HS boards, judges' tower.
+ *    numbered distance boards on the far fence, K/HS boards, judges' tower.
  *
  * Fence ad boards are planned in environment.ts (grounded, outside the track).
  */
@@ -22,9 +23,13 @@ export { halfWidth };
 
 const TRACK = 0xf3f7fb;
 const INRUN_TRACK = 0xdbe8f5;
-const STRUCTURE = 0x3c4f63;
-const STRUCTURE_LIGHT = 0x8fa3b6;
 const WALL = 0xe8eef4;
+/** WP8 steel/cladding palette: the inrun read as a dark navy pipe. */
+const CLAD = 0xd6dee6;
+const CLAD_LOW = 0xbac6d1;
+const STEEL = 0x8b9aa9;
+const STEEL_DARK = 0x6f8091;
+const RAIL = 0x9fb1c2;
 
 /** Fill a color attribute range with one rgb. */
 function setColor(cols: number[], i: number, c: THREE.Color): void {
@@ -187,7 +192,7 @@ function buildInrun(built: BuiltHill): THREE.Group {
   const samples = trackSamples(built).filter((q) => q.s <= edgeS + 0.01);
   const w = 1.4;
   const wallH = 0.75;
-  const deckT = 0.9;
+  const deckT = 0.6;
   // Cross-section (z, dy) loop, outside-in: outer wall top → outer base →
   // underside → other side; inner wall faces the track.
   const ring: [number, number][] = [
@@ -200,7 +205,7 @@ function buildInrun(built: BuiltHill): THREE.Group {
     [-w, wallH],
     [-w, 0],
   ];
-  const ringCol = [WALL, WALL, STRUCTURE_LIGHT, STRUCTURE, STRUCTURE, STRUCTURE_LIGHT, WALL, WALL];
+  const ringCol = [WALL, WALL, CLAD, CLAD_LOW, CLAD_LOW, CLAD, WALL, WALL];
   const pos: number[] = [];
   const col: number[] = [];
   const idx: number[] = [];
@@ -237,7 +242,7 @@ function buildInrun(built: BuiltHill): THREE.Group {
     groundY,
     w + 0.25,
   );
-  const cs = new THREE.Color(STRUCTURE);
+  const cs = new THREE.Color(STEEL);
   for (let k = 0; k < 4; k++) col.push(cs.r, cs.g, cs.b);
   idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
   const geo = new THREE.BufferGeometry();
@@ -245,9 +250,16 @@ function buildInrun(built: BuiltHill): THREE.Group {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setIndex(idx);
   geo.computeVertexNormals();
+  // Flat shading (WP8): the ring shares its corner vertices, and smooth
+  // normals averaged across those 90° corners shaded the deck like a pipe.
   const deck = new THREE.Mesh(
     geo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.7,
+      side: THREE.DoubleSide,
+      flatShading: true,
+    }),
   );
   deck.castShadow = true;
   deck.receiveShadow = true;
@@ -264,48 +276,99 @@ function buildInrun(built: BuiltHill): THREE.Group {
   ggeo.setAttribute('position', new THREE.Float32BufferAttribute(gpts, 3));
   g.add(new THREE.LineSegments(ggeo, new THREE.LineBasicMaterial({ color: 0x6d8aa6 })));
 
-  // Truss supports: pairs of legs from the deck underside down to the ground.
-  const legs: { x: number; y: number; z: number; h: number }[] = [];
+  // Handrails along both deck walls: rail + posts as one line set.
+  const rpts: number[] = [];
+  const railY = wallH + 0.45;
+  for (let i = 0; i < samples.length - 1; i++) {
+    const a = samples[i]!;
+    const b = samples[i + 1]!;
+    for (const z of [-(w + 0.12), w + 0.12]) {
+      rpts.push(a.x, a.y + railY, z, b.x, b.y + railY, z);
+      if (i % 5 === 0) rpts.push(a.x, a.y + wallH, z, a.x, a.y + railY, z);
+    }
+  }
+  const rgeo = new THREE.BufferGeometry();
+  rgeo.setAttribute('position', new THREE.Float32BufferAttribute(rpts, 3));
+  const rails = new THREE.LineSegments(rgeo, new THREE.LineBasicMaterial({ color: RAIL }));
+  rails.name = 'inrun-rails';
+  g.add(rails);
+
+  // Steel truss (WP8): slim legs in pairs, a cross beam under the deck at
+  // every station and X-bracing between stations on both sides — one
+  // instanced unit box, scaled and rotated per member.
+  const members: THREE.Matrix4[] = [];
+  const q = new THREE.Quaternion();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  const beam = (x0: number, y0: number, x1: number, y1: number, z: number, t: number): void => {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < 0.2) return;
+    q.setFromAxisAngle(zAxis, Math.atan2(y1 - y0, x1 - x0));
+    members.push(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z),
+        q,
+        new THREE.Vector3(len, t, t),
+      ),
+    );
+  };
+  const stations: { x: number; top: number; ground: number }[] = [];
   const stepS = 9;
   for (let s = 4; s < edgeS - 1; s += stepS) {
     const p = poly.atS(s);
     const top = p.y - deckT;
     const ground = t.height(p.x, 0);
-    const h = top - ground;
-    if (h < 0.4) continue;
-    for (const z of [-(w + 0.05), w + 0.05]) legs.push({ x: p.x, y: ground + h / 2, z, h });
+    if (top - ground < 0.4) continue;
+    stations.push({ x: p.x, top, ground });
   }
-  if (legs.length > 0) {
-    const inst = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.45, 1, 0.45),
-      new THREE.MeshStandardMaterial({ color: STRUCTURE, roughness: 0.6 }),
-      legs.length,
+  const legZ = w + 0.05;
+  stations.forEach((st, i) => {
+    for (const z of [-legZ, legZ]) beam(st.x, st.ground - 0.3, st.x, st.top, z, 0.3);
+    // Cross beam under the deck (unit box along x, rotated to run along z).
+    members.push(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(st.x, st.top - 0.15, 0),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2),
+        new THREE.Vector3(2 * legZ + 0.3, 0.22, 0.22),
+      ),
     );
-    const m = new THREE.Matrix4();
-    legs.forEach((q, i) => {
-      m.makeScale(1, q.h, 1);
-      m.setPosition(q.x, q.y, q.z);
-      inst.setMatrixAt(i, m);
-    });
+    const nx = stations[i + 1];
+    if (!nx || nx.x - st.x > stepS * 1.8) return;
+    for (const z of [-legZ, legZ]) {
+      // One diagonal pair per bay, low on one leg to high on the next.
+      const lo0 = st.ground + (st.top - st.ground) * 0.15;
+      const lo1 = nx.ground + (nx.top - nx.ground) * 0.15;
+      beam(st.x, lo0, nx.x, nx.top - 0.2, z, 0.14);
+      beam(st.x, st.top - 0.2, nx.x, lo1, z, 0.14);
+    }
+  });
+  if (members.length > 0) {
+    const inst = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: STEEL, roughness: 0.55, metalness: 0.15 }),
+      members.length,
+    );
+    members.forEach((m, i) => inst.setMatrixAt(i, m));
+    inst.name = 'inrun-truss';
     inst.castShadow = true;
     g.add(inst);
   }
 
-  // Start hut on the top platform.
+  // Start hut on the top platform: pale walls, a glazed front facing down
+  // the inrun, red roof — one merged mesh.
   const start = poly.atS(0);
-  const hut = new THREE.Mesh(
-    new THREE.BoxGeometry(7, 4.2, 6.5),
-    new THREE.MeshStandardMaterial({ color: STRUCTURE, roughness: 0.6 }),
+  const hx = start.x - 3.2;
+  const hut = partsMesh(
+    [
+      box(7, 4.2, 6.5, hx, start.y + 1.6, 0, 0xdce3ea),
+      box(0.12, 1.3, 5.2, hx + 3.52, start.y + 2.3, 0, 0x2f4a63),
+      box(7.6, 0.35, 7.1, hx, start.y + 3.85, 0, 0xc8352d),
+      boxSpan(7.2, start.y - 6, start.y - 0.5, 6.7, hx, 0, STEEL_DARK),
+    ],
+    'start-hut',
+    0.6,
   );
-  hut.position.set(start.x - 3.2, start.y + 1.6, 0);
   hut.castShadow = true;
   g.add(hut);
-  const roof = new THREE.Mesh(
-    new THREE.BoxGeometry(7.6, 0.35, 7.1),
-    new THREE.MeshStandardMaterial({ color: 0xd0342c, roughness: 0.5 }),
-  );
-  roof.position.set(start.x - 3.2, start.y + 3.85, 0);
-  g.add(roof);
   return g;
 }
 
@@ -389,7 +452,10 @@ function buildMarkings(built: BuiltHill): THREE.Group {
   lines.name = 'dye-lines';
   g.add(lines);
 
-  // Distance boards on both fences + K/HS boards: one atlas, one merged mesh.
+  // Distance boards + K/HS boards on the far fence: one atlas, one merged
+  // mesh. WP8: the near-side copies stood 3–5 m in front of the side rig and
+  // covered the athlete at touchdown; across the track they read as the
+  // backdrop the jumper lands against (the broadcast view).
   const labelStep = Math.max(10, Math.ceil(def.hsM / 26 / 10) * 10);
   const labels: { text: string; fg: string; bg: string; d: number }[] = [];
   for (let d = Math.ceil((def.kM * 0.5) / labelStep) * labelStep; d < def.hsM - 2; d += labelStep) {
@@ -403,8 +469,8 @@ function buildMarkings(built: BuiltHill): THREE.Group {
   const bpos: number[] = [];
   const buv: number[] = [];
   const bidx: number[] = [];
-  const boardW = 2.2;
-  const boardH = 1.1;
+  const boardW = 2.6;
+  const boardH = 1.3;
   used.forEach((l, i) => {
     const s = m.tableEdgeS + l.d;
     const p = poly.atS(s);
@@ -413,15 +479,14 @@ function buildMarkings(built: BuiltHill): THREE.Group {
     const u1 = ((i % 4) * 256 + 252) / 1024;
     const v1 = 1 - (Math.floor(i / 4) * 128 + 4) / 1024;
     const v0 = 1 - (Math.floor(i / 4) * 128 + 124) / 1024;
-    for (const side of [1, -1]) {
+    for (const side of [-1]) {
       const z = side * (hw + 1.6);
       const ground = Math.max(t.height(p.x, z), p.y - 0.4);
       const y0 = ground + 0.9;
       const dx = (boardW / 2) * Math.cos(p.angleRad);
       const dy = (boardW / 2) * Math.sin(p.angleRad);
       const b = bpos.length / 3;
-      // Every board faces +z, where the broadcast rigs stand: far-side boards
-      // read across the track, near-side boards read from the camera lane.
+      // Boards face +z, where the broadcast rigs stand, reading across the track.
       const xa = p.x - dx;
       const ya = p.y - dy;
       const xb = p.x + dx;
@@ -449,20 +514,44 @@ function buildMarkings(built: BuiltHill): THREE.Group {
   const zT = -(halfWidth(built, m.kPointS) + 16 * Math.sqrt(Math.max(1, def.kM / 90)));
   const gT = t.height(k.x, zT);
   const hT = Math.max(9, k.y - gT + 8);
-  const tower = new THREE.Mesh(
-    new THREE.BoxGeometry(9, hT, 6),
-    new THREE.MeshStandardMaterial({ color: 0x5a6f84, roughness: 0.7 }),
-  );
-  tower.position.set(k.x, gT + hT / 2, zT);
+  const tower = partsMesh(judgesTowerParts(k.x, gT, hT, zT, k.angleRad), 'judges-tower', 0.65);
   tower.castShadow = true;
   g.add(tower);
-  const glass = new THREE.Mesh(
-    new THREE.BoxGeometry(8.4, 2.2, 0.2),
-    new THREE.MeshStandardMaterial({ color: 0x1c2b3b, roughness: 0.2, metalness: 0.3 }),
-  );
-  glass.position.set(k.x, gT + hT - 2.2, zT + 3.05);
-  g.add(glass);
   return g;
+}
+
+/**
+ * Judges' tower (WP8; was a plain dark slab): a slim concrete shaft with a
+ * stair core, a wider booth on top whose stepped glazing follows the slope
+ * (five judges' windows, one step each), mullions, and a snow-covered roof
+ * with an overhang. Built at (x, ground gY), cabin top at gY + hT, track on +z.
+ */
+function judgesTowerParts(x: number, gY: number, hT: number, z: number, slopeRad: number): Part[] {
+  const parts: Part[] = [];
+  const cabinH = 3.4;
+  const shaftTop = gY + hT - cabinH;
+  const CONCRETE = 0xc5cdd5;
+  const CABIN = 0xe9edf1;
+  const GLASS = 0x3d5d7c;
+  parts.push(boxSpan(5, gY - 4, shaftTop, 4.2, x, z, CONCRETE));
+  parts.push(boxSpan(2.2, gY - 4, shaftTop + cabinH * 0.6, 2.2, x - 3.8, z - 0.8, 0x9aa7b4));
+  // Booth: five windows stepping down the hill (−x … +x) like the real ones.
+  const bw = 10;
+  const step = Math.min(0.6, Math.max(0.2, Math.tan(Math.abs(slopeRad)) * (bw / 5)));
+  const bwi = bw / 5;
+  for (let i = 0; i < 5; i++) {
+    const cx = x - bw / 2 + bwi * (i + 0.5);
+    const y0 = shaftTop - i * step;
+    const y1 = y0 + cabinH;
+    parts.push(boxSpan(bwi, y0, y1, 6, cx, z, CABIN));
+    parts.push(boxSpan(bwi - 0.24, y0 + 1.0, y0 + 2.7, 0.12, cx, z + 3.04, GLASS));
+    // Each booth carries its own roof step (snow on top) and fascia band.
+    const ext = i === 0 || i === 4 ? 0.6 : 0;
+    const rx = cx + (i === 0 ? -ext / 2 : i === 4 ? ext / 2 : 0);
+    parts.push(boxSpan(bwi + 0.02 + ext, y1, y1 + 0.35, 7.2, rx, z + 0.3, 0xf3f5f8));
+    parts.push(box(bwi + 0.02 + ext, 0.4, 0.12, rx, y1 - 0.15, z + 3.9, 0x2a5caa));
+  }
+  return parts;
 }
 
 // ── Assembly ────────────────────────────────────────────────────────────────

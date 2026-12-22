@@ -1,17 +1,33 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { EnvironmentPlan } from './environment.ts';
+import {
+  STAND_ROOF_GAP,
+  STAND_ROOF_T,
+  TERRACE_STEP_D,
+  TERRACE_STEP_RISE,
+  standTerraces,
+  type EnvironmentPlan,
+  type StandPlacement,
+} from './environment.ts';
+import { boxSpan, mergeParts, openBox, partsMesh, prism, type Part } from './mesh-kit.ts';
 
 /**
  * Renders an EnvironmentPlan (M19) as instanced meshes so the whole world
  * dressing costs a handful of draw calls: forest (cone + trunk instances),
- * grandstand decks, crowd (one colored box instance per spectator), floodlight
+ * terraced grandstands (one merged mesh), crowd (one standing figure instance
+ * per spectator), floodlight
  * masts with emissive panels, and the fence ad boards along the landing hill.
  */
 
 const TRUNK = 0x5b4636;
-const DECK = 0x4a5a6a;
 const MAST = 0x54636f;
+/** Stand palette (WP8): pale concrete terraces, painted steel walls, snow roof. */
+const PLINTH = 0x8e98a2;
+const STEP_A = 0xbcc5ce;
+const STEP_B = 0xb0bac4;
+const STAND_WALL = 0x56708b;
+const STAND_ACCENT = 0x2a5caa;
+const ROOF = 0xf0f3f6;
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -54,6 +70,72 @@ function fenceBoardTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * One stand as coloured parts: plinth into the ground, terrace steps rising
+ * away from the track, sloped side walls, back wall with a rail, the sponsor
+ * barrier at the front and (main stands) a roof on back columns.
+ */
+function standParts(st: StandPlacement): Part[] {
+  const parts: Part[] = [];
+  const { steps, backH } = standTerraces(st);
+  const zf = st.z - st.side * (st.d / 2); // track-facing front edge
+  const zAt = (depth: number): number => zf + st.side * depth;
+  const base = st.y - 5; // footings run into the hillside
+  const top0 = st.y + st.height;
+  parts.push(boxSpan(st.w, base, top0, st.d, st.x, st.z, PLINTH));
+  for (let k = 0; k < steps; k++) {
+    const d0 = k * TERRACE_STEP_D;
+    const d1 = k === steps - 1 ? st.d : d0 + TERRACE_STEP_D;
+    parts.push(
+      boxSpan(
+        st.w,
+        top0 - 0.01,
+        top0 + (k + 1) * TERRACE_STEP_RISE,
+        d1 - d0,
+        st.x,
+        zAt((d0 + d1) / 2),
+        k % 2 ? STEP_B : STEP_A,
+      ),
+    );
+  }
+  const topBack = st.y + backH;
+  // Back wall (with the rail above the last row) and sloped side walls.
+  parts.push(boxSpan(st.w + 0.8, base, topBack + 1.2, 0.4, st.x, zAt(st.d + 0.2), STAND_WALL));
+  for (const sx of [-1, 1]) {
+    parts.push(
+      prism(
+        [
+          [zAt(0), base],
+          [zAt(0), top0 + 1.1],
+          [zAt(st.d + 0.4), topBack + 1.2],
+          [zAt(st.d + 0.4), base],
+        ],
+        0.4,
+        'z',
+        st.x + sx * (st.w / 2 + 0.2),
+        0,
+        STAND_WALL,
+      ),
+    );
+  }
+  // Sponsor barrier along the front.
+  parts.push(boxSpan(st.w + 0.4, top0, top0 + 1.0, 0.3, st.x, zAt(-0.15), STAND_ACCENT));
+  if (st.roof) {
+    const roofD = st.d * 0.72;
+    const y0 = topBack + STAND_ROOF_GAP;
+    const zc = zAt(st.d + 0.6 - roofD / 2);
+    parts.push(boxSpan(st.w + 2, y0, y0 + STAND_ROOF_T, roofD, st.x, zc, ROOF));
+    // Fascia band on the roof's front edge, columns along the back wall.
+    parts.push(boxSpan(st.w + 2, y0 - 0.55, y0, 0.15, st.x, zAt(st.d + 0.6 - roofD), STAND_ACCENT));
+    const cols = Math.max(2, Math.round(st.w / 9));
+    for (let i = 0; i <= cols; i++) {
+      const cx = st.x - st.w / 2 + (st.w * i) / cols;
+      parts.push(boxSpan(0.35, topBack + 1.2, y0, 0.35, cx, zAt(st.d + 0.2), STAND_WALL));
+    }
+  }
+  return parts;
+}
+
 export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
   const group = new THREE.Group();
   group.name = 'environment';
@@ -90,32 +172,35 @@ export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
     group.add(crowns, trunks);
   }
 
-  // --- Grandstands: deck box + blue sponsor barrier along the track edge.
-  const deckMat = new THREE.MeshStandardMaterial({ color: DECK, roughness: 0.85 });
-  const barrierMat = new THREE.MeshBasicMaterial({ color: 0x1f6fff });
-  for (const st of plan.stands) {
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(st.w, st.height, st.d), deckMat);
-    deck.position.set(st.x, st.y + st.height / 2, st.z);
-    deck.castShadow = true;
-    deck.receiveShadow = true;
-    group.add(deck);
-    const front = new THREE.Mesh(new THREE.BoxGeometry(st.w + 0.6, 1.1, 0.5), barrierMat);
-    front.position.set(st.x, st.y + st.height + 0.35, st.z - st.side * (st.d / 2 + 0.3));
-    group.add(front);
+  // --- Grandstands (WP8): terraced concrete stands with steel side and back
+  // walls, a sponsor barrier and — on the main stands — a cantilever roof
+  // under snow. All stands are one merged vertex-coloured mesh (one call).
+  if (plan.stands.length > 0) {
+    const parts: Part[] = [];
+    for (const st of plan.stands) parts.push(...standParts(st));
+    const stands = partsMesh(parts, 'stands', 0.85);
+    stands.castShadow = true;
+    stands.receiveShadow = true;
+    group.add(stands);
   }
 
-  // --- Crowd: one instance per spectator, palette-colored, no shadows.
+  // --- Crowd: one standing figure per spectator (parka + head, 20 open-box
+  // triangles), the jacket colour per instance, no shadows.
   if (plan.crowd.length > 0) {
-    const geo = new THREE.BoxGeometry(0.5, 0.62, 0.34);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 1 });
+    const geo = mergeParts([
+      openBox(0.44, 1.18, 0.3, 0.2, 0xffffff),
+      openBox(0.22, 0.24, 0.22, 1.38, 0xf1d6c0),
+    ]);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     const people = new THREE.InstancedMesh(geo, mat, plan.crowd.length);
     plan.crowd.forEach((c, i) => {
       _pos.set(c.x, c.y, c.z);
-      _scale.setScalar(1);
+      _scale.setScalar(c.s);
       _m.compose(_pos, _q, _scale);
       people.setMatrixAt(i, _m);
       people.setColorAt(i, _color.setHex(c.color));
     });
+    people.name = 'crowd';
     group.add(people);
   }
 

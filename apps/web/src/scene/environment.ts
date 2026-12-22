@@ -31,9 +31,12 @@ export interface StandPlacement {
   w: number;
   /** Depth away from the track (|z|). */
   d: number;
+  /** Front platform height above y; terraces climb from there (WP8). */
   height: number;
   /** Which side of the track (sign of z). */
   side: 1 | -1;
+  /** Cantilever roof over the back rows (main stadium stands). */
+  roof: boolean;
 }
 
 export interface CrowdPlacement {
@@ -41,6 +44,8 @@ export interface CrowdPlacement {
   y: number;
   z: number;
   color: number;
+  /** Figure scale (seeded 0.92–1.06): a crowd, not a regiment. */
+  s: number;
 }
 
 export interface TowerPlacement {
@@ -88,10 +93,38 @@ const DENSITY: Record<
   high: { trees: 1600, crowd: 3600, flags: 44, crowdSpacing: 0.92 },
 };
 
-/** Muted spectator palette — reads as a crowd, not as crayons. */
+/**
+ * Winter-jacket palette, weighted toward dark and navy like a real crowd, with
+ * red/white/yellow accents (WP8: the old even rainbow read as confetti).
+ */
 export const CROWD_COLORS = [
-  0xc94f4f, 0x3f6fb3, 0xe3e7ec, 0x51a05c, 0xe8c04a, 0x8a5fb0, 0x37393d, 0xd98e4a,
+  0x2b3038, 0x2b3038, 0x323b4d, 0x34476b, 0x34476b, 0x9e3a34, 0xb8443b, 0xe4e7eb, 0xd8dde3,
+  0x5f6f84, 0xd2a73f, 0x6d2f35,
 ];
+
+/**
+ * Stand terraces (WP8): fixed step depth/rise from the front platform to the
+ * back wall. The crowd stands ON these steps — the old flat deck had the
+ * spectators floating up to 10 m above it in invisible rows.
+ */
+export const TERRACE_STEP_D = 0.85;
+export const TERRACE_STEP_RISE = 0.34;
+
+/** Terrace steps of a stand and the height of its back edge above st.y. */
+export function standTerraces(st: StandPlacement): { steps: number; backH: number } {
+  const steps = Math.max(1, Math.floor(st.d / TERRACE_STEP_D));
+  return { steps, backH: st.height + steps * TERRACE_STEP_RISE };
+}
+
+/** Roof clearance above the back terrace and slab thickness (m). */
+export const STAND_ROOF_GAP = 3.0;
+export const STAND_ROOF_T = 0.4;
+
+/** Highest point of a stand's structure above st.y (roof slab top or back wall). */
+export function standTopH(st: StandPlacement): number {
+  const { backH } = standTerraces(st);
+  return st.roof ? backH + STAND_ROOF_GAP + STAND_ROOF_T : backH + 1.2;
+}
 
 /** Fence-board palette in sponsor runs: deep brand-like tones plus white and
  *  navy boards, so the fence reads as a broadcast fence, not a crayon box. */
@@ -106,8 +139,9 @@ const TREE_CLEARANCE = 6;
 export const CAMERA_LANE_M = 80;
 
 /**
- * Grandstands: two main stands beside the outrun (the fan-POV end) and two
- * flanking stands beside the lower landing hill, all outside the track skirt.
+ * Grandstands: two roofed main stands beyond the outrun end (the fan-POV end)
+ * and one open flanking stand at the outrun transition, all outside the track
+ * corridor. Terraced (WP8): `height` is the front platform, rows climb back.
  */
 function planStands(built: BuiltHill): StandPlacement[] {
   const poly = built.poly;
@@ -115,6 +149,8 @@ function planStands(built: BuiltHill): StandPlacement[] {
   const outrunW = halfWidth(built, poly.marks.outrunStartS);
   // Stadium scale follows the hill: Kulm deserves bigger terraces than proto.
   const sc = Math.sqrt(Math.min(2, Math.max(1, built.def.kM / 90)));
+  // …and a junior hill gets shallower terraces (fewer rows, lower roof).
+  const small = Math.min(1, Math.max(0.6, built.def.kM / 90));
   const stands: StandPlacement[] = [];
   for (const side of [1, -1] as const) {
     // Main stand: beyond the outrun end, facing back up the hill. Past the
@@ -126,14 +162,18 @@ function planStands(built: BuiltHill): StandPlacement[] {
       y: ground(built, x, z),
       z,
       w: Math.round(34 * sc),
-      d: 20,
-      height: Math.round(10 * sc),
+      d: Math.round(20 * small),
+      height: 2.2,
       side,
+      roof: true,
     });
   }
-  // Flanking stand beside the lower landing hill — far side only (−z), out
-  // of every camera lane; its base sits on the hillside.
-  const s = poly.marks.outrunStartS - 45;
+  // Flanking stand at the outrun transition — far side only (−z), out of
+  // every camera lane; its base sits on the hillside. WP8: it used to stand
+  // beside the lower landing hill near K, exactly where the side and chase
+  // rigs look past a jumper in mid-flight, and the athlete vanished into the
+  // crowd behind. Down here it frames the landing and the run-out instead.
+  const s = Math.min(poly.marks.outrunStartS + 12, poly.marks.endS - 30);
   const p = poly.atS(s);
   const z = -(halfWidth(built, s) + STADIUM_Z_PAD);
   stands.push({
@@ -141,14 +181,15 @@ function planStands(built: BuiltHill): StandPlacement[] {
     y: ground(built, p.x, z),
     z,
     w: Math.round(26 * sc),
-    d: 18,
-    height: 7,
+    d: Math.round(14 * small),
+    height: 1.8,
     side: -1,
+    roof: false,
   });
   return stands;
 }
 
-/** Seeded crowd on each stand deck: rows rise away from the hill. */
+/** Seeded crowd standing on each stand's terraces, front rows first. */
 function planCrowd(
   built: BuiltHill,
   stands: StandPlacement[],
@@ -159,21 +200,24 @@ function planCrowd(
   const per = Math.ceil(budget / stands.length);
   const crowd: CrowdPlacement[] = [];
   for (const st of stands) {
-    const cols = Math.floor(st.w / spacing);
-    const rows = Math.floor(st.d / spacing);
+    const { steps } = standTerraces(st);
+    const cols = Math.floor((st.w - 1) / spacing);
+    const rows = Math.floor((st.d - 0.6) / spacing);
     let placed = 0;
     for (let r = 0; r < rows && placed < per; r++) {
+      // Depth from the track-facing front edge; each row stands on the step
+      // under it (fixed terraces, so every tier's rows sit on real steps).
+      const depth = 0.4 + r * spacing + rng.next() * 0.15;
+      const step = Math.min(steps - 1, Math.floor(depth / TERRACE_STEP_D));
       for (let c = 0; c < cols && placed < per; c++) {
-        const along = (c / Math.max(1, cols - 1) - 0.5) * (st.w - spacing);
-        // Depth runs from the track-facing edge outward, row by row.
-        const depth = -st.d / 2 + r * spacing + rng.next() * 0.3;
-        const jx = (rng.next() - 0.5) * 0.4;
-        const jz = (rng.next() - 0.5) * 0.3;
+        const along = (c / Math.max(1, cols - 1) - 0.5) * (st.w - 1 - spacing * 0.5);
+        const jx = (rng.next() - 0.5) * 0.35;
         crowd.push({
           x: st.x + along + jx,
-          y: st.y + st.height + 0.45 + r * 0.62,
-          z: st.z + st.side * depth + jz,
+          y: st.y + st.height + (step + 1) * TERRACE_STEP_RISE,
+          z: st.z - st.side * (st.d / 2) + st.side * depth,
           color: CROWD_COLORS[Math.floor(rng.next() * CROWD_COLORS.length)]!,
+          s: 0.92 + rng.next() * 0.14,
         });
         placed++;
       }
@@ -243,7 +287,7 @@ function planFlags(built: BuiltHill, perHundred: number): FlagPlacement[] {
  * camera. Inside the stadium zone trees are pushed behind the stands instead
  * of removed, keeping the tier budget exact and the layout deterministic.
  */
-function planTrees(built: BuiltHill, budget: number): TreePlacement[] {
+function planTrees(built: BuiltHill, budget: number, stands: StandPlacement[]): TreePlacement[] {
   const rng = createRng(hashString(built.def.id) ^ 0x7ee5);
   const poly = built.poly;
   const endX = poly.xs[poly.pointCount - 1]!;
@@ -265,6 +309,12 @@ function planTrees(built: BuiltHill, budget: number): TreePlacement[] {
     if (x > stadiumFromX && x < stadiumToX) {
       const clear = outrunW + STADIUM_Z_PAD + 20 + 20;
       z = side * Math.max(Math.abs(z), clear);
+    }
+    // No tree growing through a stand: push it behind the back wall.
+    for (const st of stands) {
+      if (Math.sign(z) !== st.side || Math.abs(x - st.x) > st.w / 2 + 5) continue;
+      const back = Math.abs(st.z) + st.d / 2 + 5;
+      if (Math.abs(z) > Math.abs(st.z) - st.d / 2 - 5 && Math.abs(z) < back) z = st.side * back;
     }
     trees.push({
       x,
@@ -295,7 +345,7 @@ export function planEnvironment(
   );
   const stands = planStands(built);
   return {
-    trees: planTrees(built, treeBudget),
+    trees: planTrees(built, treeBudget, stands),
     stands,
     crowd: planCrowd(built, stands, Math.round(d.crowd * scale), d.crowdSpacing),
     towers: planTowers(built, stands),

@@ -8,6 +8,10 @@ import {
   floorY,
   halfWidthAtX,
   planEnvironment,
+  standTerraces,
+  standTopH,
+  TERRACE_STEP_D,
+  TERRACE_STEP_RISE,
   type EnvironmentPlan,
 } from './environment.ts';
 import { corridorHalf, terrainFor } from './terrain.ts';
@@ -200,5 +204,68 @@ describe('dressing scale (M41 advanced graphics)', () => {
     const plan = planEnvironment(built, 'medium', -1);
     expect(plan.trees).toHaveLength(0);
     expect(plan.flags).toHaveLength(0);
+  });
+});
+
+describe('WP8 terraced stands', () => {
+  const curated = Object.values(HILL_CATALOG).filter((d) => d.category !== 'extreme');
+
+  it('stands every spectator on the terrace step under them', () => {
+    for (const def of curated) {
+      const built = buildHill(def);
+      const plan = planEnvironment(built, 'high');
+      expect(plan.crowd.length).toBeGreaterThan(0);
+      for (const c of plan.crowd) {
+        const st = plan.stands.find(
+          (q) => Math.abs(c.x - q.x) <= q.w / 2 + 0.5 && Math.abs(c.z - q.z) <= q.d / 2 + 0.01,
+        )!;
+        expect(st, `${def.id} crowd ${c.x},${c.z}`).toBeTruthy();
+        const depth = (c.z - (st.z - st.side * (st.d / 2))) * st.side;
+        expect(depth).toBeGreaterThan(0);
+        expect(depth).toBeLessThan(st.d);
+        const { steps } = standTerraces(st);
+        const step = Math.min(steps - 1, Math.floor(depth / TERRACE_STEP_D));
+        expect(c.y).toBeCloseTo(st.y + st.height + (step + 1) * TERRACE_STEP_RISE, 6);
+        expect(c.s).toBeGreaterThanOrEqual(0.92);
+        expect(c.s).toBeLessThanOrEqual(1.06);
+      }
+    }
+  });
+
+  it('keeps the main stands (roof included) under the fan-POV rig floor', () => {
+    for (const def of curated) {
+      const built = buildHill(def);
+      const plan = planEnvironment(built, 'medium');
+      for (const st of plan.stands.filter((q) => q.roof)) {
+        expect(st.y + standTopH(st), def.id).toBeLessThan(built.bounds.minY + 16 - 0.5);
+      }
+    }
+  });
+
+  it('moves the flanking stand off the flight background, past the landing zone', () => {
+    for (const def of curated) {
+      const built = buildHill(def);
+      const poly = built.poly;
+      const plan = planEnvironment(built, 'medium');
+      const flank = plan.stands.find((q) => !q.roof)!;
+      expect(flank.side).toBe(-1);
+      // Its uphill end sits below the HS point: no crowd behind a flying jumper.
+      const hsX = poly.atS(poly.marks.tableEdgeS + def.hsM).x;
+      expect(flank.x - flank.w / 2, def.id).toBeGreaterThan(hsX - def.hsM * 0.1);
+    }
+  });
+
+  it('never grows a tree through a stand', () => {
+    for (const def of curated) {
+      const built = buildHill(def);
+      const plan = planEnvironment(built, 'high');
+      for (const t of plan.trees) {
+        for (const st of plan.stands) {
+          if (Math.sign(t.z) !== st.side || Math.abs(t.x - st.x) > st.w / 2 + 2) continue;
+          const inside = Math.abs(Math.abs(t.z) - Math.abs(st.z)) < st.d / 2 + 2;
+          expect(inside, `${def.id} tree ${t.x.toFixed(0)},${t.z.toFixed(0)}`).toBe(false);
+        }
+      }
+    }
   });
 });
