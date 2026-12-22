@@ -38,6 +38,84 @@ function setColor(cols: number[], i: number, c: THREE.Color): void {
   cols[i * 3 + 2] = c.b;
 }
 
+/**
+ * Seeded snow grain (WP8): broad soft drifts plus fine speckle, tiling. Used
+ * as colour map AND bump map on the terrain, so the snow catches the side
+ * light instead of reading as flat white paper.
+ */
+function snowGrainTexture(rng: () => number): THREE.CanvasTexture {
+  const n = 128;
+  const G = 8;
+  const grid = Array.from({ length: G * G }, () => rng());
+  const at = (i: number, j: number): number => grid[((j + G) % G) * G + ((i + G) % G)]!;
+  const cv = document.createElement('canvas');
+  cv.width = n;
+  cv.height = n;
+  const ctx = cv.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(n, n);
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const gx = (x / n) * G;
+        const gy = (y / n) * G;
+        const i = Math.floor(gx);
+        const j = Math.floor(gy);
+        const fx = gx - i;
+        const fy = gy - j;
+        const sx = fx * fx * (3 - 2 * fx);
+        const sy = fy * fy * (3 - 2 * fy);
+        const v =
+          at(i, j) * (1 - sx) * (1 - sy) +
+          at(i + 1, j) * sx * (1 - sy) +
+          at(i, j + 1) * (1 - sx) * sy +
+          at(i + 1, j + 1) * sx * sy;
+        const sp = rng();
+        const val = Math.min(255, 234 + v * 16 + sp * 6 - (sp > 0.94 ? 14 : 0));
+        const k = (y * n + x) * 4;
+        img.data[k] = val;
+        img.data[k + 1] = val;
+        img.data[k + 2] = Math.min(255, val + 2);
+        img.data[k + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Groomed landing-hill snow (WP8): faint lines along the fall line from the
+ * piste machines, as on any prepared hill. v runs across the track.
+ */
+function groomedTexture(): THREE.CanvasTexture {
+  const n = 64;
+  const cv = document.createElement('canvas');
+  cv.width = n;
+  cv.height = n;
+  const ctx = cv.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#fbfcfd';
+    ctx.fillRect(0, 0, n, n);
+    for (let r = 0; r < n; r += 8) {
+      ctx.fillStyle = '#e9eef3';
+      ctx.fillRect(0, r, n, 2);
+      ctx.fillStyle = '#f2f5f8';
+      ctx.fillRect(0, r + 2, n, 1);
+    }
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 function pickStride(built: BuiltHill): number {
   const n = built.poly.pointCount;
   if (n < 3) return 1;
@@ -84,13 +162,14 @@ function terrainColumns(built: BuiltHill): number[] {
 /** Row offsets beyond the corridor edge (m), mirrored on both sides. */
 const ROW_OFFSETS = [0, 2, 5, 10, 17, 26, 38, 55, 80, 115, 160, 220, 300];
 
-function buildTerrain(built: BuiltHill, rng: () => number): THREE.Mesh {
+function buildTerrain(built: BuiltHill, rng: () => number, grain: THREE.Texture): THREE.Mesh {
   const t = terrainFor(built);
   const scale = Math.max(1, built.def.kM / 90);
   const cols = terrainColumns(built);
   const zMax = t.extent.maxZ;
   const pos: number[] = [];
   const col: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
   const snow = new THREE.Color(0xeaf0f6);
   const shade = new THREE.Color(0xc7d4e2);
@@ -108,6 +187,7 @@ function buildTerrain(built: BuiltHill, rng: () => number): THREE.Mesh {
     for (const z of rowZ) {
       const y = t.height(x, z);
       pos.push(x, y, z);
+      uv.push(x / 9, z / 9);
       // Snow tone: steeper ground and hollows a touch bluer, gentle seeded mottling.
       const ny = t.height(x + 3, z) - y;
       const nz = t.height(x, z + 3) - y;
@@ -128,11 +208,18 @@ function buildTerrain(built: BuiltHill, rng: () => number): THREE.Mesh {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97 }),
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.97,
+      map: grain,
+      bumpMap: grain,
+      bumpScale: 1.6,
+    }),
   );
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
@@ -146,12 +233,14 @@ function buildTrack(built: BuiltHill): THREE.Mesh {
   const edgeS = built.poly.marks.tableEdgeS;
   const pos: number[] = [];
   const col: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
   const cTrack = new THREE.Color(TRACK);
   const cInrun = new THREE.Color(INRUN_TRACK);
   samples.forEach((q, i) => {
     const w = halfWidth(built, q.s);
     pos.push(q.x, q.y, -w, q.x, q.y, w);
+    uv.push(q.s / 6, -w / 4, q.s / 6, w / 4);
     const cc = q.s <= edgeS ? cInrun : cTrack;
     setColor(col, i * 2, cc);
     setColor(col, i * 2 + 1, cc);
@@ -163,14 +252,19 @@ function buildTrack(built: BuiltHill): THREE.Mesh {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
+  const groomed = groomedTexture();
   const mesh = new THREE.Mesh(
     geo,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.82,
       side: THREE.DoubleSide,
+      map: groomed,
+      bumpMap: groomed,
+      bumpScale: 0.8,
     }),
   );
   mesh.name = 'track';
@@ -565,7 +659,10 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   const next = (): number => rng.next();
   const t = terrainFor(built);
 
-  group.add(buildTerrain(built, next));
+  // Texture noise has its own seeded stream, so it never shifts the layout.
+  const texRng = createRng(hashString(built.def.id) ^ 0x5e0);
+  const texNext = (): number => texRng.next();
+  group.add(buildTerrain(built, next, snowGrainTexture(texNext)));
   group.add(buildTrack(built));
   group.add(buildInrun(built));
   group.add(buildMarkings(built));
@@ -583,9 +680,17 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   group.add(floor);
 
   // Distant mountains — deterministic per hill id via the shared seeded RNG.
-  const mountMat = new THREE.MeshStandardMaterial({ color: 0xdfe8f2, roughness: 1 });
-  const range = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 5), mountMat, 11);
+  // WP8: rocky flanks, a ragged snowline and snow caps (vertex colours, flat
+  // shaded) instead of pale paper cones; each peak gets its own yaw.
+  const mountMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1,
+    flatShading: true,
+  });
+  const range = new THREE.InstancedMesh(mountainGeometry(texNext), mountMat, 11);
   const mm = new THREE.Matrix4();
+  const yawQ = new THREE.Quaternion();
+  const yAxis = new THREE.Vector3(0, 1, 0);
   const far = Math.max(900, t.extent.maxZ * 1.6);
   for (let i = 0; i < 11; i++) {
     const r1 = next();
@@ -594,17 +699,47 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
     const r = 220 + r2 * 260;
     const angle = (i / 11) * Math.PI * 2 + r2 * 0.4;
     const rad = far + r1 * 450;
-    mm.makeScale(r, h, r);
-    mm.setPosition(
-      Math.cos(angle) * rad + built.bounds.maxX / 2,
-      yEnd + h / 2 - 12,
-      -Math.abs(Math.sin(angle)) * rad * 0.9 - 200,
+    yawQ.setFromAxisAngle(yAxis, r1 * 6.28);
+    mm.compose(
+      new THREE.Vector3(
+        Math.cos(angle) * rad + built.bounds.maxX / 2,
+        yEnd + h / 2 - 12,
+        -Math.abs(Math.sin(angle)) * rad * 0.9 - 200,
+      ),
+      yawQ,
+      new THREE.Vector3(r, h, r),
     );
     range.setMatrixAt(i, mm);
   }
   group.add(range);
 
   return group;
+}
+
+/** Snow-capped peak: unit cone (y −0.5…0.5) coloured by height with a jittered snowline. */
+export function mountainColor(t: number): number {
+  if (t < 0.3) return 0x7b8c9c; // forested/rocky foot, blue in the haze
+  if (t < 0.55) return 0x99a7b5; // bare rock
+  return 0xeef2f6; // snow
+}
+
+function mountainGeometry(rng: () => number): THREE.BufferGeometry {
+  const g = new THREE.ConeGeometry(1, 1, 7, 4).toNonIndexed();
+  const p = g.getAttribute('position');
+  const cols = new Float32Array(p.count * 3);
+  const c = new THREE.Color();
+  // Colour per triangle (flat shading): jitter its mean height a little.
+  for (let i = 0; i < p.count; i += 3) {
+    const ty = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3 + 0.5;
+    c.setHex(mountainColor(ty + (rng() - 0.5) * 0.14));
+    for (let k = 0; k < 3; k++) {
+      cols[(i + k) * 3] = c.r;
+      cols[(i + k) * 3 + 1] = c.g;
+      cols[(i + k) * 3 + 2] = c.b;
+    }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  return g;
 }
 
 /**
@@ -614,8 +749,9 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
  * label textures leaked because Material.dispose() does not release maps.
  */
 function disposeMaterial(m: THREE.Material): void {
-  const textured = m as THREE.MeshBasicMaterial;
-  if (textured.map) textured.map.dispose(); // labels, sky dome, fence boards
+  const textured = m as THREE.MeshStandardMaterial;
+  if (textured.map) textured.map.dispose(); // labels, sky dome, fence boards, snow
+  if (textured.bumpMap && textured.bumpMap !== textured.map) textured.bumpMap.dispose();
   m.dispose();
 }
 

@@ -35,9 +35,53 @@ const _pos = new THREE.Vector3();
 const _scale = new THREE.Vector3();
 const _color = new THREE.Color();
 
-function treeColor(tint: number): THREE.Color {
-  // Dark spruce → sun-lit fir, matching the alpine forest read.
-  return new THREE.Color().setHSL(0.32 - tint * 0.04, 0.42 + tint * 0.14, 0.22 + tint * 0.14);
+/**
+ * Per-tree instance tint (WP8): near-white, so the crown's vertex colours
+ * (green foliage, snowy tips) carry the look; the tint only varies each
+ * tree's depth and warmth a little — dark spruce next to sun-lit fir.
+ */
+function treeTint(tint: number): THREE.Color {
+  return new THREE.Color().setHSL(0.26 + tint * 0.08, 0.25, 0.84 + tint * 0.16);
+}
+
+const FOLIAGE_DEEP = new THREE.Color(0x1f4a2b);
+const FOLIAGE = new THREE.Color(0x3a7a45);
+const SNOW_TIP = new THREE.Color(0xe8eff2);
+
+/**
+ * Crown tier colour by height within the tier (0 base … 1 tip): deep green
+ * under the branches, foliage green, frosted toward the tip where snow
+ * settles (pure; WP8 — the old flat-green cones read as party hats).
+ */
+export function snowTierColor(t: number, out = new THREE.Color()): THREE.Color {
+  const u = Math.min(1, Math.max(0, t));
+  out.copy(FOLIAGE_DEEP).lerp(FOLIAGE, Math.min(1, u / 0.45));
+  const frost = u <= 0.55 ? 0 : ((u - 0.55) / 0.45) ** 1.4 * 0.8;
+  return out.lerp(SNOW_TIP, frost);
+}
+
+/** One open-ended crown tier with snow-gradient vertex colours. */
+function crownTier(
+  r: number,
+  h: number,
+  base: number,
+  yaw: number,
+  segments: number,
+): THREE.BufferGeometry {
+  const g = new THREE.ConeGeometry(r, h, segments, 1, true);
+  g.rotateY(yaw);
+  g.translate(0, base + h / 2, 0);
+  const p = g.getAttribute('position');
+  const cols = new Float32Array(p.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    snowTierColor((p.getY(i) - base) / h, c);
+    cols[i * 3] = c.r;
+    cols[i * 3 + 1] = c.g;
+    cols[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  return g;
 }
 
 /**
@@ -142,32 +186,41 @@ export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
 
   // --- Forest: one InstancedMesh for crowns, one for trunks.
   if (plan.trees.length > 0) {
-    // Phase 7: two stacked tiers read as a spruce, not a party hat — still
-    // one geometry, one instanced draw call.
-    // Open-ended (the bases face the ground, never a camera): the two tiers
-    // cost exactly the triangles the old single capped cone did.
-    const lower = new THREE.ConeGeometry(1.75, 3.2, 6, 1, true);
-    lower.translate(0, 0.9 + 1.6, 0);
-    const upper = new THREE.ConeGeometry(1.2, 2.9, 6, 1, true);
-    upper.translate(0, 0.9 + 2.6 + 1.45, 0);
-    const crown = mergeGeometries([lower, upper], false) ?? lower;
+    // Phase 7/WP8: three stacked, slightly twisted tiers with snowy tips read
+    // as a winter spruce — still one geometry, one instanced draw call.
+    // Open-ended (the bases face the ground, never a camera): 6 + 5 + 5 = 16
+    // triangles, the upper tiers twisted so their facets never line up.
+    const tiers = [
+      crownTier(1.85, 2.7, 0.8, 0, 6),
+      crownTier(1.42, 2.5, 2.45, 0.5, 5),
+      crownTier(0.98, 2.35, 3.95, 0.2, 5),
+    ];
+    const crown = mergeGeometries(tiers, false) ?? tiers[0]!;
     // M44: openEnded trunk — the caps were eight of the cylinder's sixteen
     // triangles per tree, never visible (the bottom sits flush on the valley
     // floor, the top inside the crown). Halves the trunk triangle budget.
     const trunk = new THREE.CylinderGeometry(0.22, 0.3, 1.1, 4, 1, true);
     trunk.translate(0, 0.55, 0);
-    const crownMat = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });
+    const crownMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.95,
+      flatShading: true,
+    });
     const trunkMat = new THREE.MeshStandardMaterial({ color: TRUNK, roughness: 1 });
     const crowns = new THREE.InstancedMesh(crown, crownMat, plan.trees.length);
     const trunks = new THREE.InstancedMesh(trunk, trunkMat, plan.trees.length);
+    const up = new THREE.Vector3(0, 1, 0);
     plan.trees.forEach((t, i) => {
       _pos.set(t.x, t.y, t.z);
       _scale.setScalar(t.scale);
+      // Seeded yaw from the tint: no two neighbours show the same facets.
+      _q.setFromAxisAngle(up, (t.tint * 37.7) % (Math.PI * 2));
       _m.compose(_pos, _q, _scale);
       crowns.setMatrixAt(i, _m);
       trunks.setMatrixAt(i, _m);
-      crowns.setColorAt(i, treeColor(t.tint));
+      crowns.setColorAt(i, treeTint(t.tint));
     });
+    _q.identity();
     crowns.castShadow = true;
     group.add(crowns, trunks);
   }

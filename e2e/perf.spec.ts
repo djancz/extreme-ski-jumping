@@ -74,6 +74,9 @@ const BUDGETS: Record<'low' | 'medium' | 'high', { calls: number; triangles: num
   // Phase 7 re-pin (venue terrain, deck, markings, fence, articulated jumper;
   // shadows no longer redraw per moving frame): measured on proto-100
   // low 28 calls / 30.1 k tris, medium 33–40 / 52.4 k, high 35 / 75.0 k.
+  // WP8 (terraced stands + figure crowd, steel truss, three-tier spruces):
+  // low 29 / 37.7 k, medium 33 / 65.4 k, high 33 / 96.7 k — budgets unchanged
+  // (Planica, the largest curated venue: low 41.8 k, medium 79.6 k).
   low: { calls: 40, triangles: 42_000 },
   medium: { calls: 56, triangles: 82_000 },
   high: { calls: 56, triangles: 135_000 },
