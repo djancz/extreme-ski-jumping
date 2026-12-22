@@ -3,6 +3,7 @@ import { createRng, hashString } from '@esj/shared';
 import type { BuiltHill } from '@esj/hills';
 import { corridorHalf, halfWidth, terrainFor } from './terrain.ts';
 import { box, boxSpan, partsMesh, type Part } from './mesh-kit.ts';
+import type { QualityTier } from './scene.ts';
 
 /**
  * Venue geometry (Phase 7 WP5, critical review L1/L2). Everything derives from
@@ -86,6 +87,52 @@ function snowGrainTexture(rng: () => number): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
+}
+
+/**
+ * Per-pixel surface detail parked on a mesh (WP8) and switched by quality tier
+ * (`applySurfaceDetail`): from `from` upward the texture is the colour map;
+ * on 'high' it is also the bump map with anisotropic filtering. Measured
+ * under software rendering, the anisotropic texture lookups over the
+ * full-screen snow cost ~1.5× frame time, so 'low' stays texture-free,
+ * 'medium' only grooms the narrow landing-hill strip, 'high' gets it all.
+ */
+interface SurfaceDetail {
+  map: THREE.Texture;
+  from: QualityTier;
+}
+
+const TIER_RANK: Record<QualityTier, number> = { low: 0, medium: 1, high: 2 };
+
+/** What a surface with detail from `from` shows at `tier` (pure; tested). */
+export function surfaceDetailFor(
+  from: QualityTier,
+  tier: QualityTier,
+): { map: boolean; bump: boolean; anisotropy: number } {
+  const on = TIER_RANK[tier] >= TIER_RANK[from];
+  const full = on && tier === 'high';
+  return { map: on, bump: full, anisotropy: full ? 4 : 1 };
+}
+
+/** Switch the terrain/track detail maps of a hill group to a quality tier. */
+export function applySurfaceDetail(group: THREE.Object3D, tier: QualityTier): void {
+  group.traverse((o) => {
+    const d = o.userData['detail'] as SurfaceDetail | undefined;
+    if (!d || !(o instanceof THREE.Mesh)) return;
+    const m = o.material as THREE.MeshStandardMaterial;
+    const want = surfaceDetailFor(d.from, tier);
+    const map = want.map ? d.map : null;
+    const bump = want.bump ? d.map : null;
+    if (d.map.anisotropy !== want.anisotropy) {
+      d.map.anisotropy = want.anisotropy;
+      d.map.needsUpdate = true;
+    }
+    if (m.map !== map || m.bumpMap !== bump) {
+      m.map = map;
+      m.bumpMap = bump;
+      m.needsUpdate = true;
+    }
+  });
 }
 
 /**
@@ -213,15 +260,10 @@ function buildTerrain(built: BuiltHill, rng: () => number, grain: THREE.Texture)
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geo,
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.97,
-      map: grain,
-      bumpMap: grain,
-      bumpScale: 1.6,
-    }),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, bumpScale: 1.6 }),
   );
   mesh.name = 'terrain';
+  mesh.userData['detail'] = { map: grain, from: 'high' } satisfies SurfaceDetail;
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -255,19 +297,17 @@ function buildTrack(built: BuiltHill): THREE.Mesh {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const groomed = groomedTexture();
   const mesh = new THREE.Mesh(
     geo,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.82,
       side: THREE.DoubleSide,
-      map: groomed,
-      bumpMap: groomed,
       bumpScale: 0.8,
     }),
   );
   mesh.name = 'track';
+  mesh.userData['detail'] = { map: groomedTexture(), from: 'medium' } satisfies SurfaceDetail;
   mesh.receiveShadow = true;
   // The track must not self-shadow (its 0.6 m grid quilts the shadow map).
   mesh.castShadow = false;
@@ -757,6 +797,8 @@ function disposeMaterial(m: THREE.Material): void {
 
 export function disposeGroup(group: THREE.Object3D): void {
   group.traverse((o) => {
+    // Parked surface detail (WP8) is disposed even while a tier has it off.
+    (o.userData['detail'] as SurfaceDetail | undefined)?.map.dispose();
     const renderable = o as Partial<THREE.Mesh>;
     if (!renderable.geometry) return; // Mesh, Line, LineSegments, Points…
     renderable.geometry.dispose();

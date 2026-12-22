@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SimState } from '@esj/sim';
 import type { BuiltHill } from '@esj/hills';
 import type { FrameRecorder } from '../game/perf.ts';
-import { buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
+import { applySurfaceDetail, buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
 import { cameraRig, followStep, ridesWithJumper, speedFovK, type CameraMode } from './camera.ts';
 import { JumperRig } from './jumper.ts';
 import { DebugOverlay } from './debug-overlay.ts';
@@ -284,6 +284,9 @@ export class GameScene {
     if (prev.envTier !== g.envTier || prev.dressingScale !== g.dressingScale) {
       this.rebuildEnvironment(); // density follows the tier; layout does not
     }
+    if (prev.envTier !== g.envTier && this.hillGroup) {
+      applySurfaceDetail(this.hillGroup, g.envTier); // snow detail maps (WP8)
+    }
     if (prev.envTier !== g.envTier || prev.snow !== g.snow) {
       this.rebuildSnow(); // flake budget follows the tier too
     }
@@ -453,6 +456,7 @@ export class GameScene {
     this.rebuildEnvironment();
     if (this.gateLeadM !== null) this.setTakeoffGate(this.gateLeadM); // rebuilt hill, same gate
     this.hillGroup = buildHillGroup(built);
+    applySurfaceDetail(this.hillGroup, this.gfx.envTier);
     this.scene.add(this.hillGroup);
 
     // K-point windsock — visual feedback for the wind field (side of track).

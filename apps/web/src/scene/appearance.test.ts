@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { snowTierColor } from './environment-mesh.ts';
-import { mountainColor } from './hill-mesh.ts';
+import { mountainColor, surfaceDetailFor } from './hill-mesh.ts';
 
 const lum = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
@@ -31,5 +31,17 @@ describe('WP8 winter look', () => {
     expect(lum(foot)).toBeLessThan(lum(rock));
     expect(lum(rock)).toBeLessThan(lum(cap));
     expect(lum(cap)).toBeGreaterThan(0.85);
+  });
+
+  it('snow detail maps follow the quality tier (low stays texture-free)', () => {
+    // Terrain grain is a 'high' feature: full-screen anisotropic lookups cost
+    // ~1.5× frame time under software rendering.
+    expect(surfaceDetailFor('high', 'low')).toEqual({ map: false, bump: false, anisotropy: 1 });
+    expect(surfaceDetailFor('high', 'medium')).toEqual({ map: false, bump: false, anisotropy: 1 });
+    expect(surfaceDetailFor('high', 'high')).toEqual({ map: true, bump: true, anisotropy: 4 });
+    // Groomed lines on the narrow track strip from 'medium', bump only on 'high'.
+    expect(surfaceDetailFor('medium', 'low').map).toBe(false);
+    expect(surfaceDetailFor('medium', 'medium')).toEqual({ map: true, bump: false, anisotropy: 1 });
+    expect(surfaceDetailFor('medium', 'high')).toEqual({ map: true, bump: true, anisotropy: 4 });
   });
 });
