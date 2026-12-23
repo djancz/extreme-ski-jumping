@@ -1,6 +1,6 @@
 import { HILL_CATALOG, type HillDefinition } from '@esj/hills';
 import type { ProfileId } from '@esj/sim';
-import { runJumpOnHill, type RunOptions } from './runner.ts';
+import { CASUAL_BALANCE, runJumpOnHill, type RunOptions } from './runner.ts';
 
 /**
  * Sport profile gates (Phase 8, ADR-0017): what the balance game must feel
@@ -69,8 +69,15 @@ export const SPORT_GATE_HILLS: readonly string[] = Object.values(HILL_CATALOG)
   .filter((h) => h.category === 'normal' || h.category === 'large' || h.category === 'flying')
   .map((h) => h.id);
 
+/** Share of jumps that must fall without any input. A settled body holds itself
+ *  (Phase 9), so what tips an idle jumper over is wind and time: always on a
+ *  flying hill, often on a large one, rarely in the short air of a small one. */
+export function idleFallTarget(h: Pick<HillDefinition, 'category' | 'hsM'>): number {
+  return h.category === 'flying' ? 0.8 : h.hsM >= 120 ? 0.4 : 0;
+}
+
 /**
- * Check the Sport targets (Phase 8 plan). `n` jumps per pilot and hill; returns
+ * Check the Sport targets (Phase 8 plan, eased in Phase 9). `n` jumps per pilot and hill; returns
  * one readable line per miss, empty when everything holds.
  */
 export function sportGateFailures(
@@ -84,6 +91,7 @@ export function sportGateFailures(
     if (!ok) out.push(msg);
   };
   const human = { humanKeyboard: {}, skill: { timingSigmaM: 1.2 } };
+  const casual = { ...human, balancePilot: CASUAL_BALANCE };
   const idle = { noPress: true, handsOff: true };
 
   for (const id of hills) {
@@ -91,16 +99,25 @@ export function sportGateFailures(
     const ideal = pilotStats(h, n);
     const none = pilotStats(h, n, idle);
     const hum = pilotStats(h, n, human);
+    const cas = pilotStats(h, n, casual);
     const rel = ideal.medianM / h.hsM - 1;
     log(
       `· sport ${id.padEnd(18)} ideal ${ideal.medianM.toFixed(0)} m (${pc(rel)} of HS), ` +
-        `falls: ideal ${pc(ideal.fallRate)}, no input ${pc(none.fallRate)}, human ${pc(hum.fallRate)}`,
+        `falls: ideal ${pc(ideal.fallRate)}, no input ${pc(none.fallRate)}, human ${pc(hum.fallRate)}, ` +
+        `casual ${pc(cas.fallRate)}`,
     );
     need(ideal.fallRate === 0, `${id}: the ideal pilot fell in ${pc(ideal.fallRate)}`);
     need(rel >= -0.08 && rel <= 0.03, `${id}: ideal median ${pc(rel)} of HS, outside −8…+3 %`);
-    need(none.fallRate >= 0.8, `${id}: no input stands in ${pc(1 - none.fallRate)}, want ≤ 20 %`);
-    const cap = h.category === 'flying' ? 0.25 : 0.1;
+    const idleMin = idleFallTarget(h);
+    need(
+      none.fallRate >= idleMin,
+      `${id}: no input falls in ${pc(none.fallRate)}, want ≥ ${pc(idleMin)}`,
+    );
+    const flying = h.category === 'flying';
+    const cap = flying ? 0.15 : 0.1;
     need(hum.fallRate <= cap, `${id}: human falls ${pc(hum.fallRate)}, want ≤ ${pc(cap)}`);
+    const casCap = flying ? 0.3 : 0.15;
+    need(cas.fallRate <= casCap, `${id}: casual falls ${pc(cas.fallRate)}, want ≤ ${pc(casCap)}`);
     const help = pilotStats(h, n, { handsOff: true, assist: 'beginner' });
     need(help.fallRate === 0, `${id}: Beginner without input falls in ${pc(help.fallRate)}`);
   }

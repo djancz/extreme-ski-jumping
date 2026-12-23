@@ -7,6 +7,7 @@ import {
   CAMERA_MODES,
   cameraRig,
   followStep,
+  impactDip,
   projectToScreen,
   ridesWithJumper,
   rigScale,
@@ -328,5 +329,18 @@ describe('Phase 8 start bar view', () => {
     const rolling = { ...s, trackS: 1, speed: 3 };
     expect(onStartBar(rolling)).toBe(false);
     expect(cameraRig('side', rolling, built).pos.z).toBeGreaterThan(10);
+  });
+});
+
+describe('impact without shaking (Phase 9)', () => {
+  it('the camera gives way once and comes back: one hump, no oscillation', () => {
+    const v = Array.from({ length: 101 }, (_, i) => impactDip(i / 100));
+    expect(v[0]).toBe(0);
+    expect(v[100]).toBe(0);
+    expect(Math.max(...v)).toBeCloseTo(1, 2);
+    expect(Math.min(...v)).toBeGreaterThanOrEqual(0);
+    const peak = v.indexOf(Math.max(...v));
+    for (let i = 1; i <= peak; i++) expect(v[i]!).toBeGreaterThanOrEqual(v[i - 1]!);
+    for (let i = peak + 1; i <= 100; i++) expect(v[i]!).toBeLessThanOrEqual(v[i - 1]!);
   });
 });

@@ -47,11 +47,12 @@ across an abyss. The tension is always the same: _master the flight, survive the
 6. **Landing / crash** — clean telemark, jump-out, or fall; severity depends on
    slope-relative impact velocity and stance quality.
 7. **Result** — distance, style points, telemetry highlights, personal-best check.
-8. **Restart in < 1 s** — the loop's heartbeat. Since M15 the restart also joins
-   the slide mid-inrun (real start-gate shortcut): ~3.5 s to the gate instead of
-   ~7 s of dead track, with the same deterministic physics. Running under all of
-   it since M15: procedural atmosphere audio (ski rumble, speed wind, gate cue,
-   impact + crowd) and camera juice, both driven by sim state, never driving it.
+8. **Restart in < 1 s** — the loop's heartbeat. Since M15 the restart also joins the slide
+   mid-inrun (real start-gate shortcut): ~3.5 s to the gate instead of ~7 s of dead track,
+   with the same deterministic physics. Running under all of it since M15: procedural
+   atmosphere audio (ski rumble, speed wind, gate cue, impact + crowd) and a camera that
+   widens at takeoff and gives way once at touchdown, both driven by sim state, never
+   driving it. The view never shakes.
 
 ## 3. Controls (keyboard + mouse flight, gamepad later)
 
@@ -84,8 +85,9 @@ The timing bar and the action cue update every rendered frame, not at the ~8 Hz 
 refresh. The telemark cue fires on predicted time-to-contact ≤ 0.42 s, so a human reaction
 lands the press near the sim's quality peak.
 
-**Sport, the default since Phase 8, is a balance game** (ADR-0017): the air keeps tipping the
-jumper over and the player leans against it. A gauge rides beside the jumper every frame, its
+**Sport, the default since Phase 8, is a balance game** (ADR-0017): near the middle a
+balanced body holds itself; gusts and a mistimed push throw it out, and from there the air tips
+it over unless the player leans against it. A gauge rides beside the jumper every frame, its
 arrow names the way to lean, and gusts are announced 0.8 s ahead by a chip and by snow
 streaks. Losing balance is a tumble and always a fall; the result says why (late takeoff,
 gust, unsettled landing). Three unassisted falls in a row suggest the Standard assist.

@@ -312,3 +312,12 @@ function rawRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose 
 export function speedFovK(speedMs: number): number {
   return Math.min(4, Math.max(0, (speedMs - 24) * 0.35));
 }
+
+/**
+ * Shape of the camera's give at touchdown, over 0..1 of its duration: down
+ * fast, back up slowly, once. No sign change, so it can never read as a shake.
+ */
+export function impactDip(t: number): number {
+  if (t <= 0 || t >= 1) return 0;
+  return Math.sin(Math.PI * Math.sqrt(t)) ** 2;
+}

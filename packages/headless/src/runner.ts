@@ -79,6 +79,8 @@ export interface BalancePilot {
 
 export const IDEAL_BALANCE: BalancePilot = { reactionMs: 0, leadS: 0.3, deadbandDeg: null };
 export const HUMAN_BALANCE: BalancePilot = { reactionMs: 210, leadS: 0.32, deadbandDeg: 3 };
+/** A casual player: later, less foresight, and only acts on obvious trouble. */
+export const CASUAL_BALANCE: BalancePilot = { reactionMs: 260, leadS: 0.25, deadbandDeg: 5 };
 
 export interface RunOptions {
   /** Balance profiles: override the pilot model derived from skill/keyboard. */

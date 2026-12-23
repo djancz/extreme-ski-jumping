@@ -1,6 +1,6 @@
 # ADR-0017 — Balance dynamics and the Sport profile
 
-- Status: accepted (2026-12-23)
+- Status: accepted (2026-12-23), amended the same day after the first playtest
 - Relates to: ADR-0007 (tuning profiles), ADR-0011 (style corridor), ADR-0013 (control feel),
   ADR-0014 (authoritative multiplayer server)
 
@@ -54,3 +54,26 @@ held the attitude for the player on top of that.
   ≤ 10 % (≤ 25 % on flying hills), Beginner without input never, ±100 ms of takeoff error
   costs 5–15 %.
 - Gates measure difficulty, not fun. Playtests decide the feel.
+
+## Amendment, 2026-12-23 — a settled zone (Phase 9)
+
+The first version was hard to hold in a natural way, and the view shook. Measured cause: there was no
+position in which the body rested, so the player never stopped tapping, and a casual player
+(260 ms, coarse corrections) tumbled in 50–90 % of jumps while a sharp one never did.
+
+1. **Settled zone.** `e` in the feedback term becomes `e·((e/s)² − 1)/((e/s)² + 1)` with
+   s = 4°: near the trim the body holds itself, at 4° it is neutral, beyond that the air takes
+   over as before. What asks for work is what happens _to_ the jumper: gusts and a bad push.
+2. **More damping, less authority** (c 1.2 → 3 /s, A 95 → 75 deg/s²): a tap leans the body
+   instead of throwing it. Gusts push harder in return (G 10 → 18) and a mistimed push leaves
+   more rotation (110 → 180 deg/s per s): 60 ms settles by itself, 100 ms has to be caught.
+3. **The trim follows the steady wind, not the turbulence.** Skis no longer copy every flutter
+   of the air; turbulence still changes the angle of attack.
+4. **Gust torque grows with v, not v²** (a gust turns the airflow by Δv/v). Invisible at
+   26 m/s, a factor of two on the giant hills.
+5. **The view never shakes.** Camera tremble (takeoff, landing, crash, instability) and the
+   sine flutter of skis and arms are gone; touchdown is one soft dip, trouble is a posture.
+
+The old target "no input falls ≥ 80 % from HS90 up" contradicts a body that holds itself in
+calm air. New: ≥ 80 % on flying hills, ≥ 40 % from HS120, none below. In return the gates now
+include the casual player (≤ 15 % falls, ≤ 30 % on flying hills).

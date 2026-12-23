@@ -276,9 +276,9 @@ export function targetPose(view: SimState, ctx: PoseContext): PoseParams {
     case 'flight': {
       if (isTumbling(view)) {
         const p = { ...POSES.tumble };
-        const flail = Math.sin(view.timeS * 17);
+        const flail = Math.sin(view.timeS * 9);
         p.armPitch += flail * 0.7;
-        p.armSpread += Math.cos(view.timeS * 13) * 0.35;
+        p.armSpread += Math.cos(view.timeS * 7) * 0.35;
         p.split += flail * 0.12;
         return p;
       }
@@ -287,18 +287,18 @@ export function targetPose(view: SimState, ctx: PoseContext): PoseParams {
       const ext = smooth(ctx.phaseAgeS / 0.32);
       let p = lerpPose(POSES.tuck, POSES.flight, ext);
       p.vOpen = view.vOpen;
-      // Wobble shakes the arms and torso a little — instability reads in-body.
-      const wob = view.wobble * Math.sin(ctx.phaseAgeS * 13);
-      p.armSpread += wob * 0.25;
-      p.torso += wob * 0.05;
-      if (view.balanceDeg !== undefined) {
+      // Trouble reads as a posture, never as a tremble: the
+      // arms go out and stay out for as long as the flight is unsettled.
+      if (view.balanceDeg === undefined) {
+        p.armSpread += view.wobble * 0.3;
+      } else {
         // Balancing (Phase 8): the body leans the way it is tipping and the
         // arms come out to catch it — the trouble is readable on the jumper.
         const e = Math.max(-1, Math.min(1, view.balanceDeg / 18));
         const strain = smooth((Math.abs(e) - 0.15) / 0.7);
-        p.torso += e * 0.5 * ext;
+        p.torso += e * 0.35 * ext;
         p.hipY += strain * 0.12;
-        p.armSpread += strain * (0.75 + 0.25 * Math.sin(view.timeS * 9));
+        p.armSpread += strain * 0.8;
         p.armPitch += strain * 0.9;
       }
       if (view.telemarkStance) {
@@ -333,6 +333,24 @@ export function blendPose(cur: PoseParams, target: PoseParams, dtS: number, rate
   if (!Number.isFinite(rate)) return { ...target };
   const k = 1 - Math.exp(-rate * Math.max(0, dtS));
   return lerpPose(cur, target, k);
+}
+
+/**
+ * How fast the body follows its target pose (1/s). A settled flight follows
+ * softly, so key taps read as leaning rather than twitching; the takeoff, a
+ * tumble and the landing preparation stay quick.
+ */
+export function poseRate(
+  view: Pick<SimState, 'phase' | 'tumble' | 'chordRad' | 'telemarkStance' | 'heightAboveSurfaceM'>,
+  phaseAgeS: number,
+): number {
+  const calm =
+    view.phase === 'flight' &&
+    phaseAgeS > 0.5 &&
+    !isTumbling(view) &&
+    !view.telemarkStance &&
+    view.heightAboveSurfaceM > 3;
+  return calm ? 6 : 14;
 }
 
 // ── Skeleton solve ──────────────────────────────────────────────────────────

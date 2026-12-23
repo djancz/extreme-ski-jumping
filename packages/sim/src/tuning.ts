@@ -87,6 +87,9 @@ export interface BalanceParams {
   instabilityPerS: number;
   /** c: rotational damping (1/s). */
   dampingPerS: number;
+  /** Settled zone: up to this deviation a balanced body holds itself, beyond
+   *  it the air takes over and the deviation grows (deg). */
+  settledDeg: number;
   /** A: angular acceleration of a full weight shift (deg/s²). */
   authorityDegS2: number;
   /** G: angular acceleration per m/s of gust (deg/s²); headwind gusts lift the tips. */
@@ -111,8 +114,10 @@ export interface BalanceParams {
   frontLengthS: number;
 }
 
-/** Dynamic pressure λ and G are quoted at: 26 m/s in 1.25 kg/m³ air (Pa). */
-export const BALANCE_Q_REF = 0.5 * 1.25 * 26 * 26;
+/** Airspeed λ and G are quoted at (m/s), and its dynamic pressure in
+ *  1.25 kg/m³ air (Pa). */
+export const BALANCE_V_REF = 26;
+export const BALANCE_Q_REF = 0.5 * 1.25 * BALANCE_V_REF * BALANCE_V_REF;
 
 export interface TakeoffParams {
   /** Ideal press point before the table edge (m). */
@@ -311,18 +316,19 @@ export const SPORT: TuningProfile = {
   landing: { ...REALISTIC.landing, telemarkWindowS: 0.4 },
   wind: { ...REALISTIC.wind, gustScale: 1.2 },
   balance: {
-    instabilityPerS: 1.7,
-    dampingPerS: 1.2,
-    authorityDegS2: 95,
-    gustTorqueDegS2: 10,
+    instabilityPerS: 1.8,
+    dampingPerS: 3,
+    settledDeg: 4,
+    authorityDegS2: 75,
+    gustTorqueDegS2: 18,
     riseS: 0.6,
-    takeoffSpinPerS: 110,
+    takeoffSpinPerS: 180,
     forwardLimitDeg: 20,
     backLimitDeg: 17,
     steadyDeg: 7,
     unsteadyFallDeg: 14,
     rateWeightS: 0.15,
-    frontMs: 1.7,
+    frontMs: 2,
     frontPeriodS: 2.4,
     frontLengthS: 0.9,
   },

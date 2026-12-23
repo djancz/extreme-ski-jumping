@@ -24,13 +24,13 @@ export function isBalanceControl(v: unknown): v is BalanceControl {
 /** Two short sentences under the selector; `up`/`down` are live key labels. */
 export function balanceControlHint(c: BalanceControl, up: string, down: string): string {
   return c === 'keys'
-    ? `The air keeps tipping you over. ${down} leans forward, ${up} leans back; short taps work best.`
-    : 'The air keeps tipping you over. Cursor above the middle leans back, below it leans forward.';
+    ? `Near the middle you fly by yourself; gusts push you out. ${down} leans forward, ${up} leans back.`
+    : 'Near the middle you fly by yourself; gusts push you out. Cursor up leans back, down leans forward.';
 }
 
 /** A body takes a moment to move its weight; also what makes a tap a small
  *  correction and a held key a big one (time constant, s). */
-export const KEY_SHIFT_TAU_S = 0.09;
+export const KEY_SHIFT_TAU_S = 0.11;
 
 /** One tick of the keyboard weight shift: ease from `prev` to the held keys. */
 export function keyShift(prev: number, up: boolean, down: boolean, dtS: number): number {

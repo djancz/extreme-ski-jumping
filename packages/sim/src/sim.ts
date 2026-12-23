@@ -16,6 +16,7 @@ import { classifyLanding, steadyOutcome, unsteadinessDeg } from './landing.ts';
 import {
   assistFactors,
   BALANCE_Q_REF,
+  BALANCE_V_REF,
   cloneProfile,
   PROFILES,
   type BalanceParams,
@@ -39,6 +40,9 @@ interface WindSample {
   y: number;
   /** Deviation of the along-track wind from the venue's base (m/s, + = headwind). */
   gust: number;
+  /** The same wind without its turbulence: what a body can lean into. */
+  meanX: number;
+  meanY: number;
 }
 
 class WindField {
@@ -83,7 +87,8 @@ class WindField {
     const bal = this.profile.balance;
     if (bal) gustH += this.front(t, bal) * regime.gustiness * w.gustScale;
     let along = regime.baseHeadwindMs + gustH;
-    let up = gustH * w.verticalFraction * 0.5;
+    const turbUp = gustH * w.verticalFraction * 0.5;
+    let up = turbUp;
     let gust = gustH;
     for (const z of this.zones) {
       if (x <= z.x0 || x >= z.x1) continue;
@@ -93,11 +98,11 @@ class WindField {
       const k = f * f * (3 - 2 * f) * (z.w === 0 ? 1 : Math.sin(z.w * t));
       along += z.along * k;
       up += z.up * k;
-      // Zone air pushes the body like a gust: fully when it swings, half when
-      // it blows steadily (one leans into that), and a little when it rises.
-      gust += z.along * k * (z.w === 0 ? 0.5 : 1) + 0.25 * z.up * k;
+      // Zone air pushes the body like a gust: fully when it swings, only a
+      // little when it blows steadily (one leans into that) or rises.
+      gust += z.along * k * (z.w === 0 ? 0.2 : 1) + 0.25 * z.up * k;
     }
-    return { x: -along, y: up, gust };
+    return { x: -along, y: up, gust, meanX: gustH - along, meanY: up - turbUp };
   }
 
   /**
@@ -528,12 +533,18 @@ export class Simulation {
       this.trimFromDeg = clamp((this.chordRad - airAngle) * RAD2DEG, -5, this.bandCenterDeg);
     const help = this.assist.balanceHelp;
     const qk = (0.5 * this.density * va * va) / BALANCE_Q_REF;
-    // Full help (beginner) turns the unstable equilibrium into a stable one.
-    const lambda2 = b.instabilityPerS ** 2 * qk * (1 - 2 * help);
+    // Settled near the trim, unstable outside: −e at the centre, 0 at the edge
+    // of the settled zone, +e far out. Help mixes in a body that always
+    // rights itself (full help = beginner).
+    const r2 = (this.balDeg / b.settledDeg) ** 2;
+    const own = (this.balDeg * (r2 - 1)) / (r2 + 1);
+    const feed = b.instabilityPerS ** 2 * qk * (own * (1 - help) - this.balDeg * help);
     const damping = b.dampingPerS + 2.5 * help;
     const push = clamp(this.active.pitch ?? 0, -1, 1) * b.authorityDegS2;
-    const torque = b.gustTorqueDegS2 * qk * gust * this.assist.gustScale;
-    this.balRate += (lambda2 * this.balDeg - damping * this.balRate + push + torque) * h;
+    // A gust turns the airflow by Δv/v, so its torque grows with v, not v².
+    const gk = va > 1 ? (qk * BALANCE_V_REF) / va : 0;
+    const torque = b.gustTorqueDegS2 * gk * gust * this.assist.gustScale;
+    this.balRate += (feed - damping * this.balRate + push + torque) * h;
     this.balDeg += this.balRate * h;
     this.rotateAge += h;
     const r = clamp(this.rotateAge / b.riseS, 0, 1);
@@ -569,7 +580,12 @@ export class Simulation {
     const vay = this.vy - wind.y;
     const va = Math.hypot(vax, vay);
     const airAngle = Math.atan2(vay, vax);
-    if (bal) this.balanceSubstep(h, bal, airAngle, va, wind.gust);
+    if (bal) {
+      // A body turns into the wind, not into every flutter of it: the trim
+      // follows the steady air, turbulence only changes the angle of attack.
+      const steady = Math.atan2(this.vy - wind.meanY, this.vx - wind.meanX);
+      this.balanceSubstep(h, bal, steady, va, wind.gust);
+    }
     // Angle of attack = body line above the relative wind (nose-up positive).
     this.alphaRad = clamp(this.chordRad - airAngle, -15 * DEG_TO_RAD, 55 * DEG_TO_RAD);
     const alphaDeg = this.alphaRad * RAD2DEG;

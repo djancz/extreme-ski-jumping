@@ -57,12 +57,43 @@ describe('balance dynamics (ADR-0017)', () => {
     }
   });
 
-  it('a small deviation grows on its own until the jumper tumbles, and stays put when held', () => {
-    const drop = run({ windOverride: calm, hill: getHill('planica-240') }, 1.2);
+  it('outside the settled zone a deviation grows until the jumper tumbles, unless held', () => {
+    // About 100 ms late: enough rotation to leave the settled zone in still air.
+    const drop = run({ windOverride: calm, hill: getHill('planica-240') }, 2.6);
     expect(tumbles(drop.events)).toHaveLength(1);
-    const held = run({ windOverride: calm, hill: getHill('planica-240') }, 1.2, hold);
+    const held = run({ windOverride: calm, hill: getHill('planica-240') }, 2.6, hold);
     expect(tumbles(held.events)).toHaveLength(0);
     expect(Math.abs(held.flight.at(-1)!.balanceDeg!)).toBeLessThan(2);
+  });
+
+  it('near the trim the body holds itself: a nudge fades instead of growing', () => {
+    const r = run({ windOverride: calm, hill: getHill('planica-240') }, 1.2);
+    expect(tumbles(r.events)).toHaveLength(0);
+    const free = r.flight.filter((s) => !s.takeoffPending);
+    const peak = Math.max(...free.map((s) => Math.abs(s.balanceDeg!)));
+    expect(peak).toBeGreaterThan(0.5);
+    expect(peak).toBeLessThan(B.settledDeg);
+    expect(Math.abs(free.at(-1)!.balanceDeg!)).toBeLessThan(peak / 4);
+  });
+
+  it('turbulence does not rattle the skis: the ski line turns smoothly in a settled flight', () => {
+    const f = run({ hill: getHill('planica-240'), windSeed: 3 }, 0, hold).flight;
+    const line = f
+      .filter((s) => !s.takeoffPending)
+      .slice(240)
+      .map((s) => s.chordRad * 57.2958);
+    let turns = 0;
+    let last = 0;
+    let from = line[0]!;
+    for (const v of line) {
+      // Count direction changes bigger than half a degree: visible twitches.
+      if (Math.abs(v - from) < 0.5) continue;
+      const d = Math.sign(v - from);
+      if (d !== last) turns++;
+      last = d;
+      from = v;
+    }
+    expect(turns / (line.length / 240)).toBeLessThan(1.2);
   });
 
   it('an early push throws the jumper forward, a late one back', () => {

@@ -150,28 +150,32 @@ make that possible: `glide` lets the style band settle at the best glide (30°) 
 before the landing, and `windZones` places stretches of steady, swinging, rising or sinking
 air along the hill.
 
-## 6a. Balance (Sport profile) — Phase 8, ADR-0017
+## 6a. Balance (Sport profile) — Phase 8 and 9, ADR-0017
 
-Profiles with a `balance` block replace the kinematic attitude by a body with inertia in an
-unstable equilibrium. With `e` the deviation from the trimmed attitude (deg, + leaning back):
+Profiles with a `balance` block replace the kinematic attitude by a body with inertia. With `e`
+the deviation from the trimmed attitude (deg, + leaning back):
 
-`e″ = λ²(q/q₀)·e − c·e′ + A·pitch + G(q/q₀)·gust`
+`e″ = λ²(q/q₀)·e·((e/s)² − 1)/((e/s)² + 1) − c·e′ + A·pitch + G(q/q₀)(v₀/v)·gust`
 
-λ 1.7 /s, c 1.2 /s, A 95 deg/s², G 10 deg/s² per m/s, q₀ = ½·1.25·26² Pa — all [~→cal]. The
-trim rotates from the table into the style band within 0.6 s and follows the airflow. Balance
-is lost at 20° over the tips or 17° over the back. A push mistimed by 100 ms leaves 11 deg/s
-of rotation (early: forward). At touchdown the unsteadiness `|e + 0.15·e′|` must stay under 7°
-for a telemark and under 14° to stand.
+λ 1.8 /s, s 4°, c 3 /s, A 75 deg/s², G 18 deg/s² per m/s, v₀ 26 m/s, q₀ = ½·1.25·v₀² Pa — all
+[~→cal]. Within ±s the body holds itself, outside it the deviation grows. The trim rotates from
+the table into the style band within 0.6 s and follows the steady part of the wind; turbulence
+changes the angle of attack only. Balance is lost at 20° over the tips or 17° over the back. A
+push mistimed by 100 ms leaves 18 deg/s of rotation (early: forward), enough to leave the
+settled zone. At touchdown the unsteadiness `|e + 0.15·e′|` must stay under 7° for a telemark
+and under 14° to stand.
 
 Gates (`sport-gates.ts`, run by `cli.ts check`, 40 jumps per pilot and hill; all pass):
 
-| Pilot                      | Target                       | Measured           |
-| -------------------------- | ---------------------------- | ------------------ |
-| Ideal                      | never falls, HS −8…+3 %      | 0 % falls, −7…+2 % |
-| No input, HS90 and larger  | falls ≥ 80 %                 | 88–100 %           |
-| Human model (210 ms delay) | falls ≤ 10 % / 25 % (flying) | 0 %                |
-| Beginner assist, no input  | never falls                  | 0 %                |
-| Takeoff ±100 ms            | costs 5–15 %                 | 8 %                |
+| Pilot                          | Target                       | Measured           |
+| ------------------------------ | ---------------------------- | ------------------ |
+| Ideal                          | never falls, HS −8…+3 %      | 0 % falls, −7…+2 % |
+| No input, flying hills         | falls ≥ 80 %                 | 93–95 %            |
+| No input, HS120 and larger     | falls ≥ 40 %                 | 43–83 %            |
+| Human model (210 ms delay)     | falls ≤ 10 % / 15 % (flying) | 0 %                |
+| Casual player (260 ms, coarse) | falls ≤ 15 % / 30 % (flying) | 0–3 % / 0–8 %      |
+| Beginner assist, no input      | never falls                  | 0 %                |
+| Takeoff ±100 ms                | costs 5–15 %                 | 8 %                |
 
 `realistic`, `arcade` and `extreme` have no such block and are pinned bit for bit by
 `profile-freeze.test.ts`.

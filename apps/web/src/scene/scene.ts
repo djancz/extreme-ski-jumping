@@ -3,13 +3,19 @@ import type { SimState } from '@esj/sim';
 import type { BuiltHill } from '@esj/hills';
 import type { FrameRecorder } from '../game/perf.ts';
 import { applySurfaceDetail, buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
-import { cameraRig, followStep, ridesWithJumper, speedFovK, type CameraMode } from './camera.ts';
+import {
+  cameraRig,
+  followStep,
+  impactDip,
+  ridesWithJumper,
+  speedFovK,
+  type CameraMode,
+} from './camera.ts';
 import { JumperRig } from './jumper.ts';
 import { DebugOverlay } from './debug-overlay.ts';
 import { GustStreaks } from './gust-streaks.ts';
 import { SPINNER } from './theme-props.ts';
 import { themeOf } from './themes.ts';
-import { venueScale } from './terrain.ts';
 import { Windsock } from './windsock.ts';
 import { planEnvironment, type EnvironmentPlan } from './environment.ts';
 import { buildEnvironmentGroup } from './environment-mesh.ts';
@@ -169,10 +175,12 @@ export class GameScene {
   private cutNext = false;
   private readonly desiredTarget = new THREE.Vector3();
   private fovTarget = 50;
-  // Presentation-only impact juice: decaying shake + FOV kick on big moments.
-  private juiceT = 0;
-  private juiceDur = 1;
-  private juiceAmp = 0;
+  // Presentation-only impact: one soft dip + FOV kick on big moments. Never a
+  // tremble — the view never shakes (Phase 9).
+  private dipT = 1;
+  private dipDur = 1;
+  private dipAmp = 0;
+  private readonly lookV = new THREE.Vector3();
   private fovKick = 0;
   // M41: resolved presentation settings actually applied to the renderer.
   private gfx: GraphicsSettings = tierSettings('medium');
@@ -859,26 +867,17 @@ export class GameScene {
     this.scene.add(this.targetMarker);
   }
 
-  /** Hills differ in scale; the kick amplitude rides along so proto-100 and
-   * Kulm get the same perceived punch. */
-  private juiceScale(): number {
-    return this.built ? venueScale(this.built) : 1;
-  }
-
   /** Kick for a takeoff push — a subtle pop so flight "starts" physically. */
-  juiceTakeoff(quality: number): void {
-    this.juiceDur = 0.45;
-    this.juiceT = this.juiceDur;
-    this.juiceAmp = 0.1 + quality * 0.16;
+  takeoffKick(quality: number): void {
     this.fovKick = 2 + quality * 1.5;
   }
 
   /** Kick for landing impact, scaled by the slope-normal speed. */
-  juiceLanding(normalMs: number, rough: boolean): void {
+  landingKick(normalMs: number, rough: boolean): void {
     const str = Math.min(1, normalMs / 6);
-    this.juiceDur = rough ? 0.8 : 0.55;
-    this.juiceT = this.juiceDur;
-    this.juiceAmp = 0.12 + str * 0.4 + (rough ? 0.15 : 0);
+    this.dipDur = rough ? 0.9 : 0.6;
+    this.dipT = 0;
+    this.dipAmp = 0.12 + str * 0.25;
     this.fovKick = -1.5 - str * 1.5;
   }
 
@@ -1007,20 +1006,6 @@ export class GameScene {
     const fovStretch =
       cameraMode === 'chase' || cameraMode === 'cockpit' ? speedFovK(view.speed) : 0;
     this.fovTarget = rig.fov + fovStretch + this.fovKick;
-    // Crash camera shake (visual only).
-    if (view.crashed && view.phase === 'outrun') {
-      const s = Math.min(1, view.speed / 10) * 0.35;
-      this.desiredPos.x += Math.sin(view.timeS * 43) * s;
-      this.desiredPos.y += Math.sin(view.timeS * 31 + 2) * s;
-    }
-    // Instability warning shake — subtle camera tremble while wobbling in
-    // flight, so the wobble reads in-scene before the crash actually lands.
-    if (view.phase === 'flight' && view.wobble > 0.65) {
-      const s = Math.min(1, (view.wobble - 0.65) / 0.35) * 0.14;
-      this.desiredPos.x += Math.sin(view.timeS * 27) * s;
-      this.desiredPos.y += Math.sin(view.timeS * 23 + 1.3) * s;
-    }
-
     // A new attempt starts on the bar at the top of the hill: cut there
     // instead of dragging the camera back up through the landing slope.
     if (this.cutNext) {
@@ -1047,16 +1032,18 @@ export class GameScene {
     this.smoothPos.set(np.x, np.y, np.z);
     this.smoothTarget.set(nt.x, nt.y, nt.z);
     this.camera.position.copy(this.smoothPos);
-    // Impact juice: decaying tremble applied straight to the camera (post the
-    // rig smoothing, which would otherwise eat the high-frequency kick).
-    if (this.juiceT > 0) {
-      this.juiceT = Math.max(0, this.juiceT - dt);
-      const env = this.juiceT / this.juiceDur;
-      const s = this.juiceAmp * env * this.juiceScale();
-      this.camera.position.x += Math.sin(view.timeS * 57) * s;
-      this.camera.position.y += Math.sin(view.timeS * 41 + 1.7) * s;
+    // Touchdown: the camera gives way once and comes back up. Applied after
+    // the rig smoothing, which would otherwise swallow it.
+    if (this.dipT < this.dipDur) {
+      this.dipT = Math.min(this.dipDur, this.dipT + dt);
+      const dy = this.dipAmp * impactDip(this.dipT / this.dipDur);
+      this.camera.position.y -= dy;
+      this.lookV.copy(this.smoothTarget);
+      this.lookV.y -= dy;
+      this.camera.lookAt(this.lookV);
+    } else {
+      this.camera.lookAt(this.smoothTarget);
     }
-    this.camera.lookAt(this.smoothTarget);
     if (Math.abs(this.camera.fov - this.fovTarget) > 0.01) {
       this.camera.fov += (this.fovTarget - this.camera.fov) * Math.min(1, a);
       this.camera.updateProjectionMatrix();

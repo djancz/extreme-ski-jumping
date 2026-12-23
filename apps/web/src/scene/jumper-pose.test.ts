@@ -6,6 +6,7 @@ import {
   dist,
   isTumbling,
   onStartBar,
+  poseRate,
   POSES,
   PUSH_OFF_M,
   SKI,
@@ -278,6 +279,33 @@ describe('balance on the body (Phase 8)', () => {
     expect(fly(2).armSpread).toBeCloseTo(fly(0).armSpread, 2);
     expect(fly(14).armSpread).toBeGreaterThan(fly(0).armSpread + 0.4);
     expect(fly(-14).armSpread).toBeGreaterThan(fly(0).armSpread + 0.4);
+  });
+
+  it('trouble is a posture, not a tremble: the same flight state always looks the same', () => {
+    for (const balanceDeg of [0, 6, 14, -14, undefined]) {
+      const at = (timeS: number) =>
+        targetPose(
+          state({
+            phase: 'flight',
+            wobble: 0.8,
+            vy: -5,
+            heightAboveSurfaceM: 9,
+            timeS,
+            ...(balanceDeg === undefined ? {} : { balanceDeg, tumble: 0 }),
+          }),
+          { phaseAgeS: 2 + timeS, outcome: null },
+        );
+      for (const t of [0.05, 0.11, 0.23, 0.4]) expect(at(t)).toEqual(at(0));
+    }
+  });
+
+  it('follows softly in settled flight, quickly at takeoff, landing and in a tumble', () => {
+    const v = { phase: 'flight', heightAboveSurfaceM: 9, tumble: 0 } as const;
+    const calm = poseRate(state(v), 2);
+    expect(poseRate(state(v), 0.2)).toBeGreaterThan(calm);
+    expect(poseRate(state({ ...v, heightAboveSurfaceM: 2 }), 2)).toBeGreaterThan(calm);
+    expect(poseRate(state({ ...v, tumble: 1 }), 2)).toBeGreaterThan(calm);
+    expect(poseRate(state({ phase: 'outrun' }), 2)).toBeGreaterThan(calm);
   });
 
   it('a tumble takes over the pose, also for spectators who only see the ski line', () => {

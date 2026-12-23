@@ -2509,7 +2509,7 @@ export class GameEngine {
         this.takeoffExitV = this.curr.speed;
         this.takeoffTimingErrS = e.timingErrorS;
         this.audio.takeoffEvent(e.quality);
-        this.scene.juiceTakeoff(e.quality);
+        this.scene.takeoffKick(e.quality);
         // Corridor ribbon: the racing line for a quiet corridor ride, drawn
         // once per jump from the actual takeoff state (guide, not promise).
         const takeoffWind = this.sim.sampleWind();
@@ -2566,7 +2566,7 @@ export class GameEngine {
           e.telemarkQuality,
           this.scene.envStats().crowd,
         );
-        this.scene.juiceLanding(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
+        this.scene.landingKick(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
         this.notify();
       } else if (e.kind === 'finish') {
         if (this.rec) {
