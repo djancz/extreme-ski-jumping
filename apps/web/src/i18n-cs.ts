@@ -743,6 +743,11 @@ export const CS: Record<string, string | readonly [string, string, string]> = {
   'Round {i}': '{i}. kolo',
   'Jumpers keep their abilities': 'Skokani mají své schopnosti',
 
+  // Controller
+  'stick ↑': 'páčka ↑',
+  'stick ↓': 'páčka ↓',
+  'Controller: press any button on it. {jump} goes, jumps and lands, the stick keeps your balance, {menu} opens the menu, the cross moves through it.':
+    'Ovladač: stiskni na něm cokoliv. {jump} je start, odraz i telemark, páčka drží rovnováhu, {menu} otevře menu a křížem se v něm pohybuješ.',
   // Broadcast and season
   '{key} — on with the broadcast': '{key} — přenos pokračuje',
   'Slow motion': 'Zpomaleně',

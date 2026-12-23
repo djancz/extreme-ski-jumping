@@ -28,7 +28,8 @@ pnpm dev                   # game client → http://localhost:5173
 **Controls (one button):** `SPACE` = go from the start bar · jump at the blue gate (follow
 the timing bar) · telemark on the LAND cue · jump again · `↑ ↓` trim the skis in flight ·
 `R` restart · `C`/`1`–`6` camera · `Esc` menu · `O` debug overlay. The inrun crouch and
-the V open automatically; the classic hold-and-release takeoff, manual V and direct
+the V open automatically. A game controller works too (`A` = `SPACE`, stick = `↑ ↓`, menu
+button = `Esc`). The classic hold-and-release takeoff, manual V and direct
 pitch keys are options under Controls. Hill, mode and physics profile live in the menu.
 
 ## Everyday commands

@@ -18,6 +18,7 @@ function keyEvent(type: 'keydown' | 'keyup', code: string): Event {
 
 const noop = (): void => {};
 const callbacks = {
+  onKeyboard: () => {},
   onRestart: noop,
   onCycleCamera: noop,
   onSetCamera: noop,

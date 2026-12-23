@@ -1161,6 +1161,15 @@ Scope: see the rivals jump, know what it takes to lead, and jump a whole winter.
 - [x] **WP34 — World Cup season**: twenty events on the real hills, fifty men or forty women, thirty in the
       second round, points for thirty places, the Four Hills counted on their own.
 
+## Phase 15 — Evening competitions, controllers (2026-12-23)
+
+Scope: jump under floodlights, and with a gamepad in hand.
+
+- [x] **WP35 — evening**: the hill in the light of its masts, dark around it, stars, lit windows and
+      towns, floodlit landmarks; eight events of the season are held in the evening.
+- [x] **WP36 — controllers**: the browser's standard layout; one button goes, jumps and lands, the stick
+      balances smoothly, the cross walks the menus; hints name the buttons in hand. No vibration.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

@@ -31,6 +31,8 @@ import {
 } from '../game/balance.ts';
 import { Broadcast, SeasonPanel } from './Broadcast.tsx';
 import { JumperEditor } from './JumperEditor.tsx';
+import { PAD, padButtonName, padLabel } from '../game/gamepad.ts';
+import { padMenu } from './pad-menu.ts';
 import { OUTCOME_TEXT, outcomeWord } from './outcome.ts';
 import { BalanceGauge } from './BalanceGauge.tsx';
 import { LiveCue, TimingBar } from './LiveCue.tsx';
@@ -230,7 +232,7 @@ function cueText(f: LiveFrame, s: HudSnapshot, k: (a: BindAction) => string): st
         s.controls.v === 'manual' ? ` · ${t('hold {key} for the V', { key: k('vOpen') })}` : '';
       if (f.balance?.zone === 'lost') return t('Balance lost!');
       if (s.balanceOn)
-        return s.balanceControl === 'keys'
+        return s.balanceControl === 'keys' || s.pad
           ? t('Keep your balance: {up} lean back · {down} lean forward', { up, down }) + v
           : t('Keep your balance: mouse up leans back, down leans forward') + v;
       if (s.flightControl === 'hold')
@@ -561,10 +563,10 @@ function keyLegend(s: HudSnapshot, kb: (a: BindAction) => string): string {
   const up = kb('pitchUp');
   const down = kb('pitchDown');
   const steer = s.balanceOn
-    ? s.balanceControl === 'keys'
+    ? s.balanceControl === 'keys' || s.pad
       ? t('{up} {down} balance', { up, down })
       : t('mouse up/down = balance')
-    : s.flightControl === 'hold'
+    : s.flightControl === 'hold' || s.pad
       ? t('{up} {down} trim', { up, down })
       : s.flightControl === 'keyboard'
         ? t('{up} {down} pitch', { up, down })
@@ -664,7 +666,8 @@ function Hud({ engine }: { engine: GameEngine }) {
   const th = s.theater; // const: keeps non-null narrowing inside JSX callbacks
   const ch = s.challenge; // M27 extreme challenge
   const sb = s.sandbox; // M27 sandbox knobs
-  const kb = (a: BindAction): string => labelList(s.bindings, a); // M42 live key labels
+  // M42 live key labels; with a controller in hand, its buttons (Phase 15).
+  const kb = (a: BindAction): string => (s.pad && padLabel(a, s.pad)) ?? labelList(s.bindings, a);
   // The per-frame cue reads the freshest snapshot/labels without re-subscribing.
   const snapRef = useRef(s);
   snapRef.current = s;
@@ -710,6 +713,21 @@ function Hud({ engine }: { engine: GameEngine }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // A controller walks through the same menus (Phase 15).
+  useEffect(() => {
+    engine.padMenu = (cmd) => {
+      if (escRef.current.remap) return true; // the panel waits for a key
+      if (cmd === 'menu') {
+        setMenuOpen((o) => !o);
+        return true;
+      }
+      const root = document.querySelector<HTMLElement>('.hud-layer');
+      return root !== null && padMenu(root, cmd);
+    };
+    return () => {
+      engine.padMenu = null;
+    };
+  }, [engine]);
   const [camFlashAt, setCamFlashAt] = useState(0);
   const firstCam = useRef(true);
   useEffect(() => {
@@ -823,7 +841,8 @@ function Hud({ engine }: { engine: GameEngine }) {
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((o) => !o)}
             >
-              {menuOpen ? t('Hide') : t('☰ Menu')} <kbd>Esc</kbd>
+              {menuOpen ? t('Hide') : t('☰ Menu')}{' '}
+              <kbd>{s.pad ? padButtonName(PAD.start, s.pad) : 'Esc'}</kbd>
             </button>
           )}
         </div>
@@ -1055,14 +1074,14 @@ function Hud({ engine }: { engine: GameEngine }) {
                     data-testid={`hud-bind-${a}`}
                     aria-label={t('Rebind {action} — currently {key}', {
                       action: t(ACTION_LABELS[a]),
-                      key: kb(a),
+                      key: labelList(s.bindings, a),
                     })}
                     onClick={() => {
                       setBindError(null);
                       setRemapFor(remapFor === a ? null : a);
                     }}
                   >
-                    {remapFor === a ? t('press key…') : kb(a)}
+                    {remapFor === a ? t('press key…') : labelList(s.bindings, a)}
                   </button>
                 </div>
               ))}
@@ -1087,6 +1106,15 @@ function Hud({ engine }: { engine: GameEngine }) {
             <p className="dim">
               {t(
                 'Pick a control, then press a key. Tab, Escape and browser shortcuts are reserved; theater keys are fixed for now.',
+              )}
+            </p>
+            <p className="dim" data-testid="hud-pad-note">
+              {t(
+                'Controller: press any button on it. {jump} goes, jumps and lands, the stick keeps your balance, {menu} opens the menu, the cross moves through it.',
+                {
+                  jump: padButtonName(PAD.south, s.pad ?? 'xbox'),
+                  menu: padButtonName(PAD.start, s.pad ?? 'xbox'),
+                },
               )}
             </p>
           </details>
@@ -1449,7 +1477,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             )}
             <li>
               {s.balanceOn ? (
-                s.balanceControl === 'keys' ? (
+                s.balanceControl === 'keys' || s.pad ? (
                   <>
                     <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd>{' '}
                     {t('keep your balance in the air')}
@@ -1459,7 +1487,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                     <kbd>{t('Mouse')}</kbd> {t('up and down to keep your balance in the air')}
                   </>
                 )
-              ) : s.flightControl === 'follow' || s.flightControl === 'drag' ? (
+              ) : !s.pad && (s.flightControl === 'follow' || s.flightControl === 'drag') ? (
                 <>
                   <kbd>{t('Mouse')}</kbd>{' '}
                   {s.flightControl === 'follow'

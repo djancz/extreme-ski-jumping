@@ -202,6 +202,9 @@ stronger takeoff, milder gusts), `extreme` (fictional-hill physics with optional
    turn; the menu can cut the show down to the important jumps or switch it off. A bright line on the
    slope marks the distance that takes the lead: the leader's points, a clean landing with marks of 18
    and the wind of the moment.
+   Evening events are jumped under floodlights (Phase 15): real spotlights from the cameras' side, so
+   the jumper is never a silhouette, with masts on both sides of the hill. Night can also be picked
+   as weather anywhere. It changes the picture only, never the physics.
    The **World Cup season** visits all twenty real hills once, in the order of a usual winter rather than
    of one particular year. Fifty men or forty women start, thirty jump a second round, the start order
    is the standing in reverse, places 1–30 earn 100, 80, 60 … 1 points. The Four Hills are ranked on
@@ -373,8 +376,13 @@ the landing outcome announces through a `role=status` region. Implemented (M42):
 **colorblind-safe palette, measured** — contrast ratios are computed against the real
 CSS in unit tests (WCAG AA for all text tokens, worst case = panel over the brightest
 scene pixel), and the semantic good/warn pair stays luminance-distinguishable under
-protanopia/deuteranopia/tritanopia simulation. Open: crowd-cue subtitles, gamepad
-support, and theater transport keys (still fixed).
+protanopia/deuteranopia/tritanopia simulation. Implemented (Phase 15): **game controllers** in
+the browser's standard layout. The bottom button goes, jumps, lands and activates; the stick
+leans the body smoothly, up being the same as `↑`; the right button restarts, the left one
+changes the camera, the top one opens the replay; the menu button opens the menu and the cross
+moves through whatever controls are on screen. Every hint names the buttons of the controller in
+hand and returns to keys with the first key press. Open: crowd-cue subtitles and theater
+transport keys (still fixed).
 
 ## 13. Hill content strategy
 

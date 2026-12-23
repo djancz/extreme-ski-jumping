@@ -40,6 +40,16 @@ import {
 import { computeJumpScore, type JumpScore, type JumpScoreInput } from '@esj/scoring';
 import { hashString } from '@esj/shared';
 import {
+  PAD,
+  PAD_ACTIONS,
+  padLabel,
+  PadReader,
+  stickShift,
+  type PadFamily,
+  type PadFrame,
+} from './gamepad.ts';
+import type { PadCommand } from '../ui/pad-menu.ts';
+import {
   configHashString,
   decodeReplay,
   encodeReplay,
@@ -228,6 +238,7 @@ import {
   decodeBindings,
   encodeBindings,
   isBindAction,
+  type BindAction,
   labelList,
   withBinding,
   type BindingMap,
@@ -301,6 +312,19 @@ export interface LiveFrame {
    *  jumper is on screen (0..1) so the gauge can ride beside them. */
   balance: (BalanceReading & { gust: GustWarning | null; x: number; y: number }) | null;
 }
+
+const padAction = (button: number): BindAction | null =>
+  (Object.entries(PAD_ACTIONS).find(([, b]) => b === button)?.[0] as BindAction | undefined) ??
+  null;
+
+const MENU_COMMANDS: Partial<Record<number, PadCommand>> = {
+  [PAD.up]: 'up',
+  [PAD.down]: 'down',
+  [PAD.left]: 'left',
+  [PAD.right]: 'right',
+  [PAD.south]: 'ok',
+  [PAD.east]: 'back',
+};
 
 /** One jump on the air, as the graphics show it. */
 export interface ShowView {
@@ -679,6 +703,8 @@ export interface HudSnapshot {
   show: ShowView | null;
   /** The broadcast goes on by itself in a moment. */
   showDue: boolean;
+  /** Controller in use: hints name its buttons. */
+  pad: PadFamily | null;
   showLevel: ShowLevel;
   /** Distance that takes the lead with the player's next (or current) jump. */
   leadM: number | null;
@@ -1001,6 +1027,7 @@ export class GameEngine {
     this.bindings = this.readBindings();
     this.controlPrefs = readControlPrefs(safeStorage(), import.meta.env.DEV);
     this.input = new InputController(this.bindings, {
+      onKeyboard: () => this.setPad(null),
       onRestart: () => (this.onAir() ? this.skipShow() : this.restart()),
       onCycleCamera: () => this.cycleCamera(),
       onSetCamera: (i) => this.setCamera(i),
@@ -1016,6 +1043,7 @@ export class GameEngine {
     this.input.setTakeoffScheme(this.controlPrefs.takeoff);
     this.input.attach();
     window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerdown', this.onPointerDown);
     this.flightControl = this.readFlightControl();
     this.difficulty = this.readDifficulty();
     this.assist = this.readAssist();
@@ -1321,6 +1349,7 @@ export class GameEngine {
     cancelAnimationFrame(this.raf);
     this.input.detach();
     window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('keydown', this.onGesture);
     window.removeEventListener('pointerdown', this.onGesture);
     this.audio.dispose();
@@ -2036,7 +2065,7 @@ export class GameEngine {
   /** What pressing R does right now. */
   private retryHint(): string {
     // M42: the hint names the LIVE restart key, never a hardcoded 'R'.
-    const R = labelList(this.bindings, 'restart');
+    const R = this.keyName('restart');
     if (this.mode === 'training') return t('{key} — next attempt', { key: R });
     const tour = this.tour;
     if (this.mode === 'tournament' && tour) {
@@ -3212,6 +3241,86 @@ export class GameEngine {
    * jump · land · again depending on where the attempt is (controls.ts).
    * Runs once per rendered frame, before the sim steps.
    */
+  // ── Controller (Phase 15) ─────────────────────────────────────────────────
+
+  private readonly padReader = new PadReader();
+  /** Controller in the player's hands; null while they use keys or the mouse. */
+  private pad: PadFamily | null = null;
+  private padLift = 0;
+  /** The menu's ear for the controller (Hud): true when it used the command. */
+  padMenu: ((cmd: PadCommand | 'menu') => boolean) | null = null;
+
+  private setPad(pad: PadFamily | null): void {
+    if (this.pad === pad) return;
+    this.pad = pad;
+    if (pad === null) this.padLift = 0;
+    this.notify();
+  }
+
+  private readonly onPointerDown = (): void => this.setPad(null);
+
+  /** Label of an action on whatever the player is holding. */
+  private keyName(action: BindAction): string {
+    return (this.pad && padLabel(action, this.pad)) ?? labelList(this.bindings, action);
+  }
+
+  private readPad(dt: number): void {
+    const f = this.padReader.poll(navigator.getGamepads?.() ?? [], dt);
+    if (!f) return;
+    if (f.touched) this.setPad(f.family);
+    this.padLift = f.lift;
+    for (const b of f.released) {
+      if (b === PAD.up) this.input.release('pitchUp');
+      else if (b === PAD.down) this.input.release('pitchDown');
+      else {
+        const action = padAction(b);
+        if (action) this.input.release(action);
+      }
+    }
+    for (const b of f.pressed) this.padPress(b);
+    for (const b of f.repeated) this.padRepeat(b, f);
+  }
+
+  private riding(): boolean {
+    return (
+      !this.atStart &&
+      !this.onAir() &&
+      (this.curr.phase === 'inrun' || this.curr.phase === 'flight')
+    );
+  }
+
+  private padPress(b: number): void {
+    if (this.theater) {
+      if (b === PAD.south) this.theaterToggle();
+      else if (b === PAD.left || b === PAD.right) this.theaterStep(b === PAD.left ? -24 : 24);
+      else if (b === PAD.east || b === PAD.north) this.closeTheater();
+      else if (b === PAD.west) this.cycleCamera();
+      return;
+    }
+    if (this.riding()) {
+      if (b === PAD.up) this.input.fire('pitchUp');
+      else if (b === PAD.down) this.input.fire('pitchDown');
+    } else {
+      const cmd = MENU_COMMANDS[b];
+      if (cmd && this.padMenu?.(cmd)) return;
+    }
+    if (b === PAD.start) {
+      this.padMenu?.('menu');
+      return;
+    }
+    const action = padAction(b);
+    if (action) this.input.fire(action);
+  }
+
+  /** A direction held down: on through the menu, or through the recording. */
+  private padRepeat(b: number, f: PadFrame): void {
+    if (f.pressed.includes(b)) return;
+    if (this.theater || !this.riding()) {
+      if (this.theater && b !== PAD.left && b !== PAD.right) return;
+      this.padPress(b);
+    }
+  }
+
   private processPrimary(): void {
     if (!this.input.queued.primary) return;
     this.input.queued.primary = false;
@@ -3356,9 +3465,11 @@ export class GameEngine {
           this.weightShift = 0;
         } else {
           this.weightShift =
-            this.balanceControl === 'keys'
-              ? keyShift(this.weightShift, held.pitchUp, held.pitchDown, SIM_DT)
-              : mouseShift(this.pointerNy, this.curr.balanceRateDegS ?? 0);
+            this.pad !== null && !held.pitchUp && !held.pitchDown
+              ? stickShift(this.weightShift, this.padLift, SIM_DT)
+              : this.pad !== null || this.balanceControl === 'keys'
+                ? keyShift(this.weightShift, held.pitchUp, held.pitchDown, SIM_DT)
+                : mouseShift(this.pointerNy, this.curr.balanceRateDegS ?? 0);
         }
         cmd.pitch = this.weightShift;
       } else if (this.flightControl === 'follow') {
@@ -3366,12 +3477,15 @@ export class GameEngine {
         // player sees; the loop flies the ski attitude to that aim.
         this.followLoop.setPitchRate(this.profile().stability.pitchRateDegS);
         cmd.pitch = this.followLoop.update(
-          alphaAimFromPointer(this.pointerNy, this.curr.styleBandDeg),
+          alphaAimFromPointer(
+            this.pad ? 0.5 - this.padLift * 0.25 : this.pointerNy,
+            this.curr.styleBandDeg,
+          ),
           (this.curr.alphaRad * 180) / Math.PI,
           SIM_DT,
         );
       } else if (this.flightControl === 'drag') {
-        cmd.pitch = dragPitchCmd(this.pointerVel.velocityUpPxS);
+        cmd.pitch = this.pad ? this.padLift : dragPitchCmd(this.pointerVel.velocityUpPxS);
       } else if (this.flightControl === 'hold') {
         // Phase 7 attitude hold: keys trim a held attitude target and the
         // delay-safe follow loop flies the skis there (review P8).
@@ -3384,8 +3498,8 @@ export class GameEngine {
           }
           const stab = this.profile().stability;
           const target = this.attitude.update(
-            held.pitchUp,
-            held.pitchDown,
+            held.pitchUp || this.padLift > 0.3,
+            held.pitchDown || this.padLift < -0.3,
             SIM_DT,
             stab.stallAlphaDeg,
           )!;
@@ -3393,7 +3507,7 @@ export class GameEngine {
           cmd.pitch = this.followLoop.update(target, (this.curr.alphaRad * 180) / Math.PI, SIM_DT);
         }
       } else {
-        cmd.pitch = (held.pitchUp ? 1 : 0) + (held.pitchDown ? -1 : 0);
+        cmd.pitch = this.padLift || (held.pitchUp ? 1 : 0) + (held.pitchDown ? -1 : 0);
       }
       // Phase 7: the V opens on its own right after takeoff unless the
       // player chose manual V (the runner's timing: bots fly the same V).
@@ -3956,6 +4070,7 @@ export class GameEngine {
       intro: this.scene.introRunning,
       show: this.showView(),
       showDue: this.showDueMs !== null,
+      pad: this.pad,
       showLevel: this.showLevel,
       leadM: this.leadM,
       season: this.seasonView(),
@@ -4091,6 +4206,7 @@ export class GameEngine {
     this.lastFrameMs = now;
     if (dt > 0) this.fps = this.fps * 0.92 + (1 / dt) * 0.08;
     this.pointerVel.tick(dt);
+    this.readPad(dt);
     this.processPrimary();
 
     // Replay Theater: the live sim is not touched — recorded states drive the
