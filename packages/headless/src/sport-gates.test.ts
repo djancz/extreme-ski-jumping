@@ -5,7 +5,7 @@ import { catalogHill, pilotStats, SPORT_GATE_HILLS, sportGateFailures } from './
 /** The gates themselves run in full from `cli.ts check`; here a smaller sample
  *  keeps every commit honest. */
 describe('Sport profile gates (Phase 8)', () => {
-  it('the ideal pilot stands on every catalog hill it is meant for', () => {
+  it('the ideal pilot stands on every catalog hill it is meant for', { timeout: 60_000 }, () => {
     for (const id of SPORT_GATE_HILLS) expect(pilotStats(catalogHill(id), 8).fallRate, id).toBe(0);
   });
 

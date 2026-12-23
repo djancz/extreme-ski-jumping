@@ -102,7 +102,8 @@ test.describe('extreme & sandbox modes (M27)', () => {
     const quickEntry = await waitEntry(page);
     expect(quickEntry!.mode).toBe('quick');
     expect(quickEntry!.ranked, 'first clean quick jump must rank').toBe(true);
-    expect(quickEntry!.tags).toEqual([]);
+    // Only the physics profile: these suites fly realistic, the default is Sport.
+    expect(quickEntry!.tags).toEqual(['realistic']);
     await page.screenshot({ path: '/tmp/esj/m5-shots/37-sandbox.png' });
   });
 
