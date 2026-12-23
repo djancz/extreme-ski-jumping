@@ -11,6 +11,10 @@ const finite = (s: WeatherSpec): boolean =>
     s.hemiIntensity,
     s.exposure,
     s.snowfall,
+    s.clouds,
+    s.cloudTint,
+    s.sunGlow,
+    s.stars,
   ].every(Number.isFinite);
 
 describe('weather (M26)', () => {

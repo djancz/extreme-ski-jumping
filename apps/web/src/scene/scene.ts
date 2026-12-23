@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SimState } from '@esj/sim';
 import type { BuiltHill } from '@esj/hills';
 import type { FrameRecorder } from '../game/perf.ts';
-import { applySurfaceDetail, buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
+import { buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
 import {
   cameraRig,
   followStep,
@@ -19,6 +19,9 @@ import { themeOf } from './themes.ts';
 import { Windsock } from './windsock.ts';
 import { planEnvironment, type EnvironmentPlan } from './environment.ts';
 import { buildEnvironmentGroup } from './environment-mesh.ts';
+import { newPulse } from './people.ts';
+import { SkyDome } from './sky.ts';
+import { applySnowDetail } from './snow-material.ts';
 import { createRng, hashString } from '@esj/shared';
 import { WEATHERS, type WeatherSpec } from '../game/weather.ts';
 import { tierSettings, type GraphicsSettings } from '../game/graphics.ts';
@@ -38,6 +41,7 @@ export interface WindSample {
 }
 
 const SKY = 0xbdd7ee;
+const _sunDir = new THREE.Vector3();
 
 /** Tile the camera-following snowfall field wraps inside (m). */
 const SNOW_BOX = { x: 220, y: 150, z: 220 };
@@ -49,25 +53,6 @@ function meshTriangles(m: THREE.Mesh): number {
   const idx = m.geometry.getIndex();
   const tris = (idx ? idx.count : pos.count) / 3;
   return tris * (m instanceof THREE.InstancedMesh ? m.count : 1);
-}
-
-/** Vertical gradient sky (zenith → horizon → ground haze), M19 identity pass. */
-function skyGradientTexture(zenith: string, horizon: string, haze: string): THREE.CanvasTexture {
-  const cv = document.createElement('canvas');
-  cv.width = 4;
-  cv.height = 256;
-  const ctx = cv.getContext('2d');
-  if (ctx) {
-    const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, zenith);
-    g.addColorStop(0.52, horizon);
-    g.addColorStop(1, haze);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 4, 256);
-  }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }
 
 /** Soft radial blob (alpha only) for the jumper's contact shadow. */
@@ -100,6 +85,12 @@ export function contactShadowFor(heightM: number): { len: number; wid: number; o
     wid: 0.95 * spread,
     opacity: 0.62 * Math.max(0.12, 1 - h / 45),
   };
+}
+
+/** How a cheer rises and settles over time (s since the landing). */
+export function cheerEnvelope(ageS: number): number {
+  if (!(ageS >= 0) || ageS > 6) return 0;
+  return Math.min(1, ageS / 0.35) * Math.min(1, (6 - ageS) / 2.5);
 }
 
 /**
@@ -152,7 +143,11 @@ export class GameScene {
   private built: BuiltHill | null = null;
   private envGroup: THREE.Group | null = null;
   private envPlan: EnvironmentPlan | null = null;
-  private skyDome: THREE.Mesh | null = null;
+  /** Clock and excitement of everybody at the venue (people.ts). */
+  private readonly pulse = newPulse();
+  private cheerLevel = 0;
+  private cheerAgeS = Number.POSITIVE_INFINITY;
+  private readonly sky = new SkyDome(3400);
   private replayTrail: THREE.Line | null = null;
   private ghostTrail: THREE.Line | null = null;
   // Weather & time-of-day (M26, cosmetic-only): light staging + seeded snow.
@@ -230,27 +225,14 @@ export class GameScene {
     // The whole hill used to re-render its shadows every frame, static
     // overview included.
     this.renderer.shadowMap.autoUpdate = false;
-    // Filmic response curve: soft highlight rolloff so sunlit snow, shaded
-    // skirts and emissive floodlights sit in one believable exposure (M19).
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    // Neutral response: colours stay as painted and only the highlights roll
+    // off. The filmic curve greyed the snow and washed out suits and boards.
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     mount.appendChild(this.renderer.domElement);
 
     this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 260, 2400);
-    // Gradient dome instead of a flat clear color; unlit and unfogged so it
-    // stays the sky no matter how far the fog volume reaches for the hill.
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(3400, 32, 16),
-      new THREE.MeshBasicMaterial({
-        map: skyGradientTexture('#5f92cc', '#bdd7ee', '#dbe6ef'),
-        side: THREE.BackSide,
-        fog: false,
-        depthWrite: false,
-      }),
-    );
-    this.scene.add(dome);
-    this.skyDome = dome;
+    this.scene.add(this.sky.mesh);
     this.camera = new THREE.PerspectiveCamera(
       50,
       mount.clientWidth / Math.max(1, mount.clientHeight),
@@ -304,8 +286,9 @@ export class GameScene {
       this.rebuildEnvironment(); // density follows the tier; layout does not
     }
     if (prev.envTier !== g.envTier && this.hillGroup) {
-      applySurfaceDetail(this.hillGroup, g.envTier); // snow detail maps (WP8)
+      applySnowDetail(this.hillGroup, g.envTier);
     }
+    this.sky.setQuality(g.envTier);
     if (this.ribbon) this.ribbon.visible = g.ribbon;
     if (prev.envTier !== g.envTier || prev.snow !== g.snow) {
       this.rebuildSnow(); // flake budget follows the tier too
@@ -391,7 +374,7 @@ export class GameScene {
       if (o === this.envGroup) return 'environment';
       if (o === this.overlay.group) return 'debug-overlay';
       if (o === this.snow) return 'snowfall';
-      if (o === this.skyDome) return 'sky';
+      if (o === this.sky.mesh) return 'sky';
       return o.name || o.type;
     };
     const rows: { name: string; tris: number; meshes: number }[] = [];
@@ -421,7 +404,12 @@ export class GameScene {
     }
     if (!this.built || this.gfx.dressingScale <= 0) return; // dressing off
     this.envPlan = planEnvironment(this.built, this.gfx.envTier, this.gfx.dressingScale);
-    this.envGroup = buildEnvironmentGroup(this.envPlan, themeOf(this.built.def.theme));
+    this.envGroup = buildEnvironmentGroup(
+      this.envPlan,
+      themeOf(this.built.def.theme),
+      this.gfx.envTier,
+      this.pulse,
+    );
     this.scene.add(this.envGroup);
   }
 
@@ -476,7 +464,7 @@ export class GameScene {
     this.rebuildEnvironment();
     if (this.gateLeadM !== null) this.setTakeoffGate(this.gateLeadM); // rebuilt hill, same gate
     this.hillGroup = buildHillGroup(built);
-    applySurfaceDetail(this.hillGroup, this.gfx.envTier);
+    applySnowDetail(this.hillGroup, this.gfx.envTier);
     this.scene.add(this.hillGroup);
     this.spinners = this.hillGroup.getObjectsByProperty('name', SPINNER);
 
@@ -502,7 +490,6 @@ export class GameScene {
     this.baseFogFar = Math.max(1600, half * 6);
     // Restage light/fog/snow around this hill (weather survives hill swaps).
     this.applyWeather(this.weather);
-    if (this.skyDome) this.skyDome.position.set(cx, cy, 0); // keep the dome around the action
 
     // Opening shot: the established static overview, then the engine's rig
     // takes over from the first update tick.
@@ -618,12 +605,6 @@ export class GameScene {
   applyWeather(w: WeatherSpec): void {
     this.weather = w;
     this.markShadowDirty(); // the sun moved: every cast shadow moved with it
-    const domeMat = this.skyDome ? (this.skyDome.material as THREE.MeshBasicMaterial) : null;
-    if (domeMat) {
-      domeMat.map?.dispose();
-      domeMat.map = skyGradientTexture(w.skyZenith, w.skyHorizon, w.skyHaze);
-      domeMat.needsUpdate = true;
-    }
     const fog = this.scene.fog as THREE.Fog;
     fog.color.set(w.fogColor);
     (this.scene.background as THREE.Color).set(w.fogColor);
@@ -641,6 +622,7 @@ export class GameScene {
     );
     this.sun.target.position.set(this.hillCenter.x, this.hillCenter.y, 0);
     this.sun.target.updateMatrixWorld();
+    this.sky.setWeather(w, _sunDir.subVectors(this.sun.position, this.sun.target.position));
     this.hemi.color.set(w.hemiSky);
     this.hemi.groundColor.set(w.hemiGround);
     this.hemi.intensity = w.hemiIntensity;
@@ -872,6 +854,12 @@ export class GameScene {
     this.fovKick = 2 + quality * 1.5;
   }
 
+  /** The crowd reacts to a jump: 0 nothing … 1 everybody on their feet. */
+  cheer(level: number): void {
+    this.cheerLevel = Math.min(1, Math.max(0, level));
+    this.cheerAgeS = 0;
+  }
+
   /** Kick for landing impact, scaled by the slope-normal speed. */
   landingKick(normalMs: number, rough: boolean): void {
     const str = Math.min(1, normalMs / 6);
@@ -992,6 +980,9 @@ export class GameScene {
       this.ghostRig.update(this.ghostView, poly.atX(gx).angleRad, dt);
     }
     this.updateGatePulse(view, dt);
+    this.pulse.uTime.value = (this.pulse.uTime.value + Math.min(0.1, dt)) % 3600;
+    this.cheerAgeS += dt;
+    this.pulse.uCheer.value = this.cheerLevel * cheerEnvelope(this.cheerAgeS);
     const rig = cameraRig(cameraMode, view, this.built);
     this.jumper.setFirstPerson(rig.firstPerson);
     this.windsock?.setWind(wind.alongMs, wind.verticalMs, dt);
@@ -1049,6 +1040,8 @@ export class GameScene {
       this.camera.updateProjectionMatrix();
     }
 
+    this.sky.mesh.position.copy(this.camera.position);
+    this.sky.tick(this.pulse.uTime.value);
     this.overlay.update(view, surf.y, overlayOn);
     this.recorder?.seg('snow');
     if (this.snow && this.snow.visible) this.stepSnow(dt);
@@ -1090,6 +1083,7 @@ export class GameScene {
       (this.snow.material as THREE.Material).dispose();
       this.snow = null;
     }
+    this.sky.dispose();
     disposeGroup(this.scene);
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.mount) {

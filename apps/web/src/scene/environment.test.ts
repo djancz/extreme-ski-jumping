@@ -233,8 +233,8 @@ describe('WP8 terraced stands', () => {
           depth > 0 &&
           depth < st.d &&
           Math.abs(c.y - y) < 1e-6 &&
-          c.s >= 0.92 &&
-          c.s <= 1.06
+          c.s >= 0.64 && // children
+          c.s <= 1.07
         );
       });
       expect(wrong, def.id).toEqual([]);

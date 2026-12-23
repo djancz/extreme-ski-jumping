@@ -56,6 +56,7 @@ import {
   type FlightControlMode,
 } from './flight-control.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
+import { crowdCheer } from '../scene/people-look.ts';
 import { ReplayTheater, theaterTrailPoints, THEATER_SPEEDS, type TheaterSpeed } from './theater.ts';
 import {
   isWeatherId,
@@ -2699,6 +2700,8 @@ export class GameEngine {
           this.scene.envStats().crowd,
         );
         this.scene.landingKick(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
+        const { kM, hsM } = this.hillDef();
+        this.scene.cheer(crowdCheer(e.outcome, e.distanceM, kM, hsM));
         this.notify();
       } else if (e.kind === 'finish') {
         if (this.rec) {
