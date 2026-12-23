@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { CLASSIC_FULL } from './storage.ts';
+
+test.use({ storageState: CLASSIC_FULL });
 
 /**
  * M41 advanced graphics: granular overrides live on top of the tier preset,

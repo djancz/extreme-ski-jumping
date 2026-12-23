@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { FIRST_VISIT } from './storage.ts';
 
 /**
  * Phase 7 default control scheme, end to end through real key events:
@@ -7,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
  * flies the defaults every new player gets (the feature suites use the
  * classic scheme via the config's storage state).
  */
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: FIRST_VISIT });
 // Sport is the default since Phase 8 and has a spec of its own (balance.spec.ts);
 // these tests cover the scheme with the attitude-hold flight of `realistic`.
 test.beforeEach(async ({ page }) => {

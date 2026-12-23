@@ -90,6 +90,17 @@ function startRig(view: SimState, built: BuiltHill): CameraPose {
   };
 }
 
+/** Look editor: the whole jumper with skis, right of the menu, the fans behind. */
+export function previewRig(at: { x: number; y: number }): CameraPose {
+  return {
+    pos: { x: at.x - 0.3, y: at.y + 1.45, z: 5.4 },
+    target: { x: at.x - 0.75, y: at.y + 0.95, z: 0 },
+    fov: 32,
+    k: 4,
+    firstPerson: false,
+  };
+}
+
 export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose {
   const waiting = mode === 'side' || mode === 'chase' || mode === 'broadcast';
   if (waiting && onStartBar(view)) return startRig(view, built);

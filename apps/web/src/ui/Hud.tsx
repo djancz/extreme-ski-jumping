@@ -29,6 +29,7 @@ import {
   balanceControlHint,
   type BalanceControl,
 } from '../game/balance.ts';
+import { JumperEditor } from './JumperEditor.tsx';
 import { BalanceGauge } from './BalanceGauge.tsx';
 import { LiveCue, TimingBar } from './LiveCue.tsx';
 import { fx, isLang, LANG_LABELS, LANGS, msg, t } from '../i18n.ts';
@@ -910,6 +911,12 @@ function Hud({ engine }: { engine: GameEngine }) {
               <option value="high">{t('high')}</option>
             </select>
           </label>
+          <JumperEditor
+            engine={engine}
+            jumper={s.jumper}
+            open={s.jumperPreview}
+            disabled={mpRoundLive || !!s.theater || (!s.atStart && s.phase !== 'stopped')}
+          />
           <details className="gfx-adv" data-testid="hud-graphics">
             <summary>
               {t('Advanced graphics')}
@@ -1366,7 +1373,7 @@ function Hud({ engine }: { engine: GameEngine }) {
       <TimingBar engine={engine} keyLabel={kb('crouch')} />
       <BalanceGauge engine={engine} upKey={kb('pitchUp')} downKey={kb('pitchDown')} />
 
-      {s.atStart && !s.theater && (
+      {s.atStart && !s.theater && !s.jumperPreview && (
         <div
           className="start-card"
           data-testid="hud-start-card"

@@ -227,6 +227,57 @@ body {
   font-style: italic;
 }
 
+/* My jumper: rows of colour wells, swatches and pattern lists. */
+.je-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+.je-inputs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.je-inputs select {
+  max-width: 128px;
+}
+.je input[type='color'] {
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+.je input[type='text'] {
+  width: 150px;
+}
+.je-swatches {
+  display: flex;
+  gap: 4px;
+}
+.je-swatches button {
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  padding: 0;
+  cursor: pointer;
+}
+.je-swatches button.je-on {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--esj-accent, #79aaff);
+}
+.je-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0;
+}
+
 /* M42: Controls remapping panel — one row per action, keys shown as data. */
 .bind-list {
   display: flex;

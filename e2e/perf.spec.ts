@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { CLASSIC_FULL } from './storage.ts';
+
+test.use({ storageState: CLASSIC_FULL });
 
 /**
  * M44 performance deep-pass: pins the MEASURED workload budgets, dispose
@@ -71,20 +74,13 @@ async function waitPhase(page: Page, want: string, timeoutMs: number): Promise<v
 }
 
 const BUDGETS: Record<'low' | 'medium' | 'high', { calls: number; triangles: number }> = {
-  // Phase 7 re-pin (venue terrain, deck, markings, fence, articulated jumper;
-  // shadows no longer redraw per moving frame): measured on proto-100
-  // low 28 calls / 30.1 k tris, medium 33–40 / 52.4 k, high 35 / 75.0 k.
-  // WP8 (terraced stands + figure crowd, steel truss, three-tier spruces):
-  // low 29 / 37.7 k, medium 33 / 62.8–65.4 k, high 33 / 96.7 k (Planica, the
-  // largest curated venue: low 41.8 k, medium 79.6 k). `triangles` is the
-  // LAST frame's count, and that frame can be the one-off shadow flush after
-  // a tier switch — caster triangles on top: medium ≈ 21 k, high ≈ 34 k (the
-  // spruces cast; three tiers made that pass ~⅓ larger). Measured flush
-  // frames: medium 86.8 k, high 130.6 k. Re-pinned so a flush frame fits;
-  // the steady-state frame is the medium figure above.
-  low: { calls: 40, triangles: 42_000 },
-  medium: { calls: 56, triangles: 92_000 },
-  high: { calls: 56, triangles: 150_000 },
+  // Phase 11 (bodies for the crowd, detailed spruces, the new jumper and a cast
+  // shadow). Drawn per frame, including the one-off shadow flush after a scene
+  // change: low 85 k, medium 300–540 k and up to 101 calls, high up to 1.05 M.
+  // `low` is the tier for weak machines and stays near its old cost.
+  low: { calls: 60, triangles: 110_000 },
+  medium: { calls: 125, triangles: 620_000 },
+  high: { calls: 135, triangles: 1_300_000 },
 };
 
 test.describe('performance deep-pass budgets (M44)', () => {

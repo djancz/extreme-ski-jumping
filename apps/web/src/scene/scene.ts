@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import type { JumperLook } from '@esj/athletes';
 import type { SimState } from '@esj/sim';
 import type { BuiltHill } from '@esj/hills';
 import type { FrameRecorder } from '../game/perf.ts';
 import { buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
 import {
   cameraRig,
+  previewRig,
   followStep,
   impactDip,
   ridesWithJumper,
@@ -19,8 +21,10 @@ import { themeOf } from './themes.ts';
 import { Windsock } from './windsock.ts';
 import { planEnvironment, type EnvironmentPlan } from './environment.ts';
 import { buildEnvironmentGroup } from './environment-mesh.ts';
+import { GroundShadow } from './ground-shadow.ts';
 import { newPulse } from './people.ts';
 import { SkyDome } from './sky.ts';
+import { SkiTracks, SnowSpray, sprayRate } from './snow-effects.ts';
 import { applySnowDetail } from './snow-material.ts';
 import { createRng, hashString } from '@esj/shared';
 import { WEATHERS, type WeatherSpec } from '../game/weather.ts';
@@ -123,6 +127,9 @@ export class GameScene {
   /** M40: translucent phantom rig driven by a recorded flight (visual only). */
   private readonly ghostRig = new JumperRig(true);
   private ghostView: SimState | null = null;
+  private readonly castShadow = new GroundShadow(this.jumper.group);
+  private readonly tracks = new SkiTracks();
+  private readonly spray = new SnowSpray();
   private hillGroup: THREE.Group | null = null;
   private windsock: Windsock | null = null;
   private readonly gusts = new GustStreaks();
@@ -146,6 +153,9 @@ export class GameScene {
   /** Clock and excitement of everybody at the venue (people.ts). */
   private readonly pulse = newPulse();
   private cheerLevel = 0;
+  private landingPuff: { n: number; power: number } | null = null;
+  /** Direction the sunlight travels. */
+  private readonly light = new THREE.Vector3(0, -1, 0);
   private cheerAgeS = Number.POSITIVE_INFINITY;
   private readonly sky = new SkyDome(3400);
   private replayTrail: THREE.Line | null = null;
@@ -213,6 +223,7 @@ export class GameScene {
     // machine has one — a hint, no behavior change on integrated chips.
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
+      stencil: true, // the jumper's shadow (ground-shadow.ts)
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -253,7 +264,7 @@ export class GameScene {
     this.scene.add(this.jumper.group, this.overlay.group, this.gusts.mesh);
     this.contactShadow.name = 'contact-shadow';
     this.contactShadow.renderOrder = 1;
-    this.scene.add(this.contactShadow);
+    this.scene.add(this.contactShadow, this.castShadow.group, this.tracks.mesh, this.spray.mesh);
     this.ghostRig.group.visible = false; // parked until a ghost arms (M40)
     this.scene.add(this.ghostRig.group);
     window.addEventListener('resize', this.onResize);
@@ -474,6 +485,7 @@ export class GameScene {
     this.scene.add(this.windsock.group);
 
     this.jumper.reset();
+    this.clearSnowMarks();
     this.overlay.clearTrail();
     // A hill swap invalidates any ghost (recorded coordinates are hill data) —
     // the engine drops ghosts on hill change; here we just clear the stage.
@@ -515,6 +527,7 @@ export class GameScene {
     this.clearGhost();
     this.windsock?.reset();
     this.gusts.reset();
+    this.clearSnowMarks();
     this.cutNext = true;
   }
 
@@ -622,7 +635,8 @@ export class GameScene {
     );
     this.sun.target.position.set(this.hillCenter.x, this.hillCenter.y, 0);
     this.sun.target.updateMatrixWorld();
-    this.sky.setWeather(w, _sunDir.subVectors(this.sun.position, this.sun.target.position));
+    this.light.subVectors(this.sun.target.position, this.sun.position).normalize();
+    this.sky.setWeather(w, _sunDir.copy(this.light).negate());
     this.hemi.color.set(w.hemiSky);
     this.hemi.groundColor.set(w.hemiGround);
     this.hemi.intensity = w.hemiIntensity;
@@ -854,6 +868,32 @@ export class GameScene {
     this.fovKick = 2 + quality * 1.5;
   }
 
+  private clearSnowMarks(): void {
+    this.tracks.clear();
+    this.spray.clear();
+    this.landingPuff = null;
+  }
+
+  private previewOn = false;
+  private previewT = 0;
+
+  /** Turntable for the look editor: the jumper stands in the run-out. */
+  setJumperPreview(on: boolean): void {
+    if (on === this.previewOn) return;
+    this.previewOn = on;
+    this.previewT = 0;
+    this.cutNext = true;
+  }
+
+  /** Dress the jumper everybody watches. */
+  setJumperLook(look: JumperLook): void {
+    this.jumper.setLook(look);
+  }
+
+  setJumperBib(number: number | null, nation: string): void {
+    this.jumper.setBib(number, nation);
+  }
+
   /** The crowd reacts to a jump: 0 nothing … 1 everybody on their feet. */
   cheer(level: number): void {
     this.cheerLevel = Math.min(1, Math.max(0, level));
@@ -863,6 +903,8 @@ export class GameScene {
   /** Kick for landing impact, scaled by the slope-normal speed. */
   landingKick(normalMs: number, rough: boolean): void {
     const str = Math.min(1, normalMs / 6);
+    if (this.gfx.envTier !== 'low')
+      this.landingPuff = { n: rough ? 160 : 60 + str * 60, power: 2 + str * 2.5 };
     this.dipDur = rough ? 0.9 : 0.6;
     this.dipT = 0;
     this.dipAmp = 0.12 + str * 0.25;
@@ -960,17 +1002,40 @@ export class GameScene {
     const clampedX = THREE.MathUtils.clamp(view.x, poly.xs[0]!, xMax);
     const surf = poly.atX(clampedX);
 
-    this.jumper.update(view, surf.angleRad, dt);
+    let stage: { x: number; y: number; angleRad: number } | null = null;
+    if (this.previewOn) {
+      const p = poly.atS(Math.min(poly.marks.endS - 6, poly.marks.outrunFlatS + 12));
+      stage = { x: p.x, y: p.y, angleRad: p.angleRad };
+      this.previewT += dt;
+      this.jumper.showOff(p.x, p.y, 0.6 - this.previewT * 0.55);
+    } else this.jumper.update(view, surf.angleRad, dt);
     // Contact shadow straight below the jumper, lying on the slope.
     {
-      const sx = THREE.MathUtils.clamp(view.x, poly.xs[0]!, xMax);
+      const sx = stage ? stage.x : THREE.MathUtils.clamp(view.x, poly.xs[0]!, xMax);
       const under = poly.atX(sx);
-      const h = Math.max(0, view.y - under.y);
+      const h = stage ? 0 : Math.max(0, view.y - under.y);
       const cs = contactShadowFor(h);
       this.contactShadow.position.set(sx, under.y + 0.03, 0);
       this.contactShadow.rotation.set(0, 0, under.angleRad);
       this.contactShadow.scale.set(cs.len, 1, cs.wid);
-      (this.contactShadow.material as THREE.MeshBasicMaterial).opacity = cs.opacity;
+      this.castShadow.update(
+        { x: sx, y: under.y, angleRad: under.angleRad },
+        h,
+        this.light,
+        this.sun.intensity,
+      );
+      // On the snow the cast shadow does the work; the blob is the height cue.
+      (this.contactShadow.material as THREE.MeshBasicMaterial).opacity =
+        cs.opacity * (this.castShadow.group.visible ? 0.45 + 0.55 * Math.min(1, h / 3) : 1);
+      const at = { x: sx, y: under.y, angleRad: under.angleRad };
+      if (this.gfx.envTier !== 'low' && !stage) {
+        if (this.landingPuff) {
+          this.spray.burst(at, this.landingPuff.n, view.speed, this.landingPuff.power);
+          this.landingPuff = null;
+        }
+        this.spray.update(at, sprayRate(view.phase, view.speed, view.crashed), view.speed, dt);
+        if (view.phase === 'outrun') this.tracks.extend(at, view.crashed ? 0.3 : 0.12);
+      }
     }
     // Ghost phantom (M40): posed from the recorded view, on the same hill
     // geometry, beside the live jumper. Camera keeps following YOU.
@@ -983,7 +1048,7 @@ export class GameScene {
     this.pulse.uTime.value = (this.pulse.uTime.value + Math.min(0.1, dt)) % 3600;
     this.cheerAgeS += dt;
     this.pulse.uCheer.value = this.cheerLevel * cheerEnvelope(this.cheerAgeS);
-    const rig = cameraRig(cameraMode, view, this.built);
+    const rig = stage ? previewRig(stage) : cameraRig(cameraMode, view, this.built);
     this.jumper.setFirstPerson(rig.firstPerson);
     this.windsock?.setWind(wind.alongMs, wind.verticalMs, dt);
     for (const r of this.spinners) r.rotation.z -= dt * (0.7 + 0.55 * wind.alongMs);
@@ -1011,7 +1076,7 @@ export class GameScene {
     // frames them instead of trailing v/k metres ahead (camera.ts). A jump
     // of the anchor (restart, theater seek) is a cut, not a dolly: no carry.
     let carry: { x: number; y: number; z: number } | null = null;
-    if (this.anchorValid && ridesWithJumper(cameraMode)) {
+    if (this.anchorValid && !stage && ridesWithJumper(cameraMode)) {
       const cx = view.x - this.prevAnchor.x;
       const cy = view.y - this.prevAnchor.y;
       if (cx * cx + cy * cy < 30 * 30) carry = { x: cx, y: cy, z: 0 };
@@ -1084,6 +1149,9 @@ export class GameScene {
       this.snow = null;
     }
     this.sky.dispose();
+    this.castShadow.dispose();
+    this.tracks.dispose();
+    this.spray.dispose();
     disposeGroup(this.scene);
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.mount) {

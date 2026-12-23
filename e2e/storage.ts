@@ -37,5 +37,19 @@ function storage(items: Record<string, string>) {
   return { cookies: [], origins: [{ origin: ORIGIN, localStorage }] };
 }
 
-export const CLASSIC_CONTROLS = storage(CLASSIC);
+/**
+ * What the other specs draw with: the low tier at half resolution, with stands,
+ * trees and snowfall in place. Software rendering of the full picture is several
+ * times slower; the specs about the picture itself (graphics, perf) use
+ * `CLASSIC_FULL`.
+ */
+const TEST_GRAPHICS: Record<string, string> = {
+  'esj-quality': 'low',
+  'esj-graphics': '{"renderScale":"0.5"}',
+};
+
+export const CLASSIC_CONTROLS = storage({ ...CLASSIC, ...TEST_GRAPHICS });
+export const CLASSIC_FULL = storage(CLASSIC);
 export const CLASSIC_LIGHT = storage({ ...CLASSIC, ...LIGHT_GRAPHICS });
+/** A first visit, except that it draws with the low tier. */
+export const FIRST_VISIT = storage({ 'esj-quality': 'low' });

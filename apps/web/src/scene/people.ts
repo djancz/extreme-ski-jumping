@@ -349,8 +349,11 @@ export function peopleMesh(
   return mesh;
 }
 
-/** All flags on one canvas, a cell each. */
+let atlas: THREE.CanvasTexture | null = null;
+
+/** All flags on one canvas, a cell each; one texture for the whole game. */
 function flagAtlas(): THREE.CanvasTexture {
+  if (atlas) return atlas;
   const w = 96;
   const h = 64;
   const cv = document.createElement('canvas');
@@ -363,6 +366,7 @@ function flagAtlas(): THREE.CanvasTexture {
     );
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
+  atlas = tex;
   return tex;
 }
 

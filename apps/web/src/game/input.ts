@@ -59,7 +59,8 @@ export interface InputBindings {
 
 /** Keys a focused control must keep for its own operation (M42 rule 2–3). */
 function controlOwnedKey(target: HTMLElement, code: string): boolean {
-  if (target.matches('button, summary, a[href]')) return code === 'Space' || code === 'Enter';
+  if (target.matches('button, summary, a[href], input[type="color"]'))
+    return code === 'Space' || code === 'Enter';
   if (target.matches('select'))
     return code === 'Enter' || code === 'ArrowUp' || code === 'ArrowDown'; // Space stays GAME
   if (target.matches('input[type="range"]'))
@@ -81,7 +82,7 @@ function isTextEntry(t: EventTarget | null): boolean {
 
 function controlTarget(t: EventTarget | null): HTMLElement | null {
   return t instanceof HTMLElement &&
-    t.matches('button, select, summary, a[href], input[type="range"]')
+    t.matches('button, select, summary, a[href], input[type="range"], input[type="color"]')
     ? t
     : null;
 }

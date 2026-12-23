@@ -56,7 +56,16 @@ import {
   type FlightControlMode,
 } from './flight-control.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
+import { seededLook } from '@esj/athletes';
 import { crowdCheer } from '../scene/people-look.ts';
+import {
+  cleanName,
+  decodeJumper,
+  DEFAULT_JUMPER,
+  encodeJumper,
+  JUMPER_KEY,
+  type MyJumper,
+} from './my-jumper.ts';
 import { ReplayTheater, theaterTrailPoints, THEATER_SPEEDS, type TheaterSpeed } from './theater.ts';
 import {
   isWeatherId,
@@ -543,6 +552,9 @@ export interface HudSnapshot {
   /** M42: live key map (action → codes) and the honest remap summary. */
   bindings: BindingMap;
   controlsCustom: string[];
+  /** The player's jumper, and whether the scene is showing them off. */
+  jumper: MyJumper;
+  jumperPreview: boolean;
   /** Difficulty axis (M20): rival field strength for meet/competition modes. */
   difficulty: DifficultyTier;
   /** Player assist level (M20); anything but 'off' tags records (ADR-0007). */
@@ -881,6 +893,8 @@ export class GameEngine {
     this.assist = this.readAssist();
     this.weatherPref = this.readWeatherPref();
     this.saveCareer(); // M37: persist the profile on boot (fresh or loaded)
+    this.jumper = decodeJumper(safeStorage()?.getItem(JUMPER_KEY) ?? null);
+    this.dressJumper();
     this.scene.applyWeather(this.weatherSpec());
     this.sim = this.createSim();
     this.newRecorder();
@@ -1026,6 +1040,8 @@ export class GameEngine {
           this.setControls(p);
         },
         setProfile: (id: ProfileId) => this.setProfile(id),
+        setJumper: (patch: Partial<MyJumper>) => this.setJumper(patch),
+        jumperState: () => ({ ...this.jumper, preview: this.jumperPreview }),
         setHill: (id: string) => this.setHill(id),
         tourState: () => this.tourMatrix(),
         // M37: the raw stored profile — panel numbers must recompute from it.
@@ -2368,6 +2384,50 @@ export class GameEngine {
   }
 
   /** Keys live only while the theater is open (T itself stays global). */
+  // ── My jumper ─────────────────────────────────────────────────────────────
+
+  private jumper: MyJumper = DEFAULT_JUMPER;
+  private jumperPreview = false;
+
+  setJumper(patch: Partial<MyJumper>): void {
+    this.jumper = {
+      ...this.jumper,
+      ...patch,
+      ...(patch.name === undefined ? {} : { name: cleanName(patch.name) }),
+    };
+    try {
+      localStorage.setItem(JUMPER_KEY, encodeJumper(this.jumper));
+    } catch {
+      /* private mode: the look lasts for this tab */
+    }
+    this.dressJumper();
+    this.notify();
+  }
+
+  /** A made-up jumper in the colours of the chosen nation. */
+  randomJumperLook(): void {
+    const { nation, look } = this.jumper;
+    const women = look.hair === 'braid' || look.hair === 'long';
+    this.setJumper({ look: seededLook(nation, Math.round(performance.now() * 1000), women) });
+  }
+
+  resetJumperLook(): void {
+    this.setJumper({ look: DEFAULT_JUMPER.look });
+  }
+
+  /** Show the jumper on a turntable in the run-out while the player dresses them. */
+  setJumperPreview(on: boolean): void {
+    const free = this.atStart || this.curr.phase === 'stopped';
+    this.jumperPreview = on && free && !this.theater;
+    this.scene.setJumperPreview(this.jumperPreview);
+    this.notify();
+  }
+
+  private dressJumper(): void {
+    this.scene.setJumperLook(this.jumper.look);
+    this.scene.setJumperBib(null, this.jumper.nation);
+  }
+
   private readonly onTheaterKey = (e: KeyboardEvent): void => {
     const t = this.theater;
     if (!t) return;
@@ -2442,6 +2502,7 @@ export class GameEngine {
 
   /** Leave the start bar: the run starts now. */
   go(): void {
+    if (this.jumperPreview) this.setJumperPreview(false);
     if (!this.atStart) return;
     this.atStart = false;
     if (this.balanceDrillOn()) {
@@ -3107,6 +3168,8 @@ export class GameEngine {
       graphicsCustom: resolveGraphics(this.quality, this.tweaks).deviations,
       bindings: this.bindings,
       controlsCustom: customSummary(this.bindings),
+      jumper: this.jumper,
+      jumperPreview: this.jumperPreview,
       difficulty: this.difficulty,
       assist: this.assist,
       weather: this.weatherPref,

@@ -59,6 +59,9 @@ export interface EsjDebug {
   setBinding(action: string, code: string): string | null;
   /** M42: restore the full default key scheme. */
   resetBindings(): void;
+  /** Change the player's jumper; read them back with the preview flag. */
+  setJumper(patch: Partial<import('./game/my-jumper.ts').MyJumper>): void;
+  jumperState(): import('./game/my-jumper.ts').MyJumper & { preview: boolean };
   /** M27: switch game mode ('quick'|'meet'|'comp'|'tournament'|'training'|'extreme'|'sandbox'). */
   setMode(v: string): void;
   /** M27: patch sandbox knobs (clamped, persisted; applies on the next run). */
