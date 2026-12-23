@@ -10,6 +10,7 @@ import {
   configHashString,
   decodeReplay,
   encodeReplay,
+  quantizeCommand,
   ReplayRecorder,
   type ReplayFile,
 } from '@esj/replay';
@@ -34,8 +35,9 @@ export function genuineJump(
     seed?: number;
     /** 'sine' flies actively (safe margins); 'hold' lands borderline;
      *  'saw' is a determined human keyboard: full pitch reversals ~4×/s
-     *  with pulsing V — the flight the Phase-4 gate refusal was about. */
-    policy?: 'sine' | 'hold' | 'saw';
+     *  with pulsing V — the flight the Phase-4 gate refusal was about;
+     *  'balance' holds a Sport flight with an analogue (mouse) weight shift. */
+    policy?: 'sine' | 'hold' | 'saw' | 'balance';
   } = {},
 ): GenuineJump {
   const hillId = opts.hillId ?? 'proto-100';
@@ -65,7 +67,7 @@ export function genuineJump(
   const flight: ScoreClaim['flight'] = [];
   for (let tick = 1; tick <= 60 * 240; tick++) {
     const pre = sim.getState();
-    const cmd: PlayerCommand = {
+    let cmd: PlayerCommand = {
       crouch: !launched && pre.phase === 'inrun',
       pitch: 0,
       vOpen: 0,
@@ -84,11 +86,24 @@ export function genuineJump(
               ? 1
               : -1
             : 0;
-      cmd.vOpen = policy === 'sine' ? 1 : policy === 'saw' ? (tick % 48 < 24 ? 1 : 0) : 0.4;
+      if (policy === 'balance')
+        cmd.pitch = Math.max(
+          -1,
+          Math.min(1, -((pre.balanceDeg ?? 0) + 0.3 * (pre.balanceRateDegS ?? 0)) / 6),
+        );
+      cmd.vOpen =
+        policy === 'sine' || policy === 'balance'
+          ? 1
+          : policy === 'saw'
+            ? tick % 48 < 24
+              ? 1
+              : 0
+            : 0.4;
       cmd.telemark = pre.heightAboveSurfaceM < 3;
       if (tick % 4 === 0)
         flight.push({ alphaDeg: pre.alphaRad * RAD_TO_DEG, wobble: pre.wobble, vOpen: pre.vOpen });
     }
+    cmd = quantizeCommand(cmd);
     rec.command(tick, cmd);
     sim.pushCommand(tick, cmd);
     sim.step(1);

@@ -1,3 +1,4 @@
+import type { ProfileId } from '@esj/sim';
 import { describe, expect, it } from 'vitest';
 import {
   ACHIEVEMENTS,
@@ -94,7 +95,7 @@ function fixture(o: {
 
 const cond = (
   over: Partial<{
-    profileId: 'realistic' | 'arcade' | 'extreme';
+    profileId: ProfileId;
     assist: CareerAssist;
     mixed: boolean;
     ghostBestPoints: number | null;

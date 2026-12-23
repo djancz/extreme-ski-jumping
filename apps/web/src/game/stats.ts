@@ -1,3 +1,4 @@
+import { isRankedProfile, PROFILE_IDS } from '@esj/sim';
 import {
   isCleanRecord,
   isCompetitiveRecord,
@@ -26,8 +27,8 @@ export interface StatsSummary {
   falls: number; // fall + crash
   totalDistanceM: number;
   /** Records rank only realistic + clean jumps (ADR-0007), so these do too. */
-  longestRealisticM: number | null;
-  bestRealisticPoints: number | null;
+  longestRankedM: number | null;
+  bestRankedPoints: number | null;
   hillsVisited: number;
 }
 
@@ -51,7 +52,7 @@ export interface StatsView {
   recent: RecentRow[];
 }
 
-const PROFILE_ORDER = ['realistic', 'arcade', 'extreme'] as const;
+const PROFILE_ORDER = PROFILE_IDS;
 
 export function summarizeStats(entries: readonly JumpRecordEntry[]): StatsSummary {
   const s: StatsSummary = {
@@ -64,8 +65,8 @@ export function summarizeStats(entries: readonly JumpRecordEntry[]): StatsSummar
     jumpOuts: 0,
     falls: 0,
     totalDistanceM: 0,
-    longestRealisticM: null,
-    bestRealisticPoints: null,
+    longestRankedM: null,
+    bestRankedPoints: null,
     hillsVisited: new Set(entries.map((e) => e.hillId)).size,
   };
   for (const e of entries) {
@@ -77,13 +78,11 @@ export function summarizeStats(entries: readonly JumpRecordEntry[]): StatsSummar
     else if (e.outcome === 'jump-out') s.jumpOuts++;
     else s.falls++;
     s.totalDistanceM += e.distanceM;
-    // ADR-0007: records — and therefore the headline stats — are realistic+clean+
-    // non-quarantined only.
-    if (!isRankableRecord(e) || e.profileId !== 'realistic') continue;
-    if (s.longestRealisticM === null || e.distanceM > s.longestRealisticM)
-      s.longestRealisticM = e.distanceM;
-    if (s.bestRealisticPoints === null || e.points > s.bestRealisticPoints)
-      s.bestRealisticPoints = e.points;
+    // ADR-0007: records — and therefore the headline stats — are clean, non-quarantined
+    // jumps on a ranked profile (Sport or realistic) only.
+    if (!isRankableRecord(e) || !isRankedProfile(e.profileId)) continue;
+    if (s.longestRankedM === null || e.distanceM > s.longestRankedM) s.longestRankedM = e.distanceM;
+    if (s.bestRankedPoints === null || e.points > s.bestRankedPoints) s.bestRankedPoints = e.points;
   }
   return s;
 }
@@ -127,10 +126,10 @@ export function recentJumps(entries: readonly JumpRecordEntry[], limit: number):
   return [...entries].sort((a, b) => b.tsMs - a.tsMs).slice(0, limit);
 }
 
-/** Honest deviation tags for one entry: 'realistic' is the norm, so it stays quiet. */
+/** Honest tags for one entry: 'sport' is the default game, so it stays quiet. */
 export function recordTags(e: JumpRecordEntry): string[] {
   const tags: string[] = [];
-  if (e.profileId !== 'realistic') tags.push(e.profileId);
+  if (e.profileId !== 'sport') tags.push(e.profileId);
   if ((e.assist ?? 'off') !== 'off') tags.push(`assist ${e.assist}`);
   if (isQuarantined(e)) tags.push(e.mode!); // 'extreme' | 'sandbox' — never ranked
   return tags;

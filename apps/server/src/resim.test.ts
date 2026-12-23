@@ -47,6 +47,20 @@ describe('re-sim validation (M31)', () => {
     );
   });
 
+  it('Sport flights re-simulate exactly: analogue balancing on a flying hill, and a tumble (Phase 8)', () => {
+    for (const [hillId, policy, down] of [
+      ['planica-240', 'balance', false],
+      ['proto-100', 'balance', false],
+      ['planica-240', 'sine', true],
+    ] as const) {
+      const j = genuineJump({ hillId, profileId: 'sport', policy, seed: 3 });
+      const tumbled = j.file.events.some((e) => e.kind === 'tumble');
+      expect(tumbled, `${hillId} ${policy}`).toBe(down);
+      const res = resimValidate(j.file, j.claim, { assist: j.assist });
+      expect(res.ok, `${hillId} ${policy}: ${res.ok ? '' : res.detail}`).toBe(true);
+    }
+  });
+
   it('generated-hill ids are refused — procedural hills cannot compete (M39)', () => {
     // `proc:<seed>` resolves on any client (the seed IS the hill), so the
     // server must structurally reject it: only curated catalog hills exist

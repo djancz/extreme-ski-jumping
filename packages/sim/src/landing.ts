@@ -1,5 +1,5 @@
 import { DEG_TO_RAD } from '@esj/shared';
-import type { LandingParams } from './tuning.ts';
+import type { BalanceParams, LandingParams } from './tuning.ts';
 import type { LandingOutcome } from './types.ts';
 
 /**
@@ -64,4 +64,28 @@ export function classifyLanding(
   if (beyondHs) return telemarkOk || !hardLanding ? 'jump-out' : 'fall';
   if (hardLanding) return 'landed';
   return telemarkOk ? 'telemark' : 'landed';
+}
+
+/**
+ * How unsettled the body is at touchdown, in degrees: the deviation from trim
+ * plus what the remaining rotation is about to add (ADR-0017).
+ */
+export function unsteadinessDeg(devDeg: number, rateDegS: number, b: BalanceParams): number {
+  return Math.abs(devDeg + rateDegS * b.rateWeightS);
+}
+
+/**
+ * Balance verdict on top of the impact verdict: a settled body keeps the
+ * outcome, an unsettled one stumbles out of the telemark, a badly unsettled
+ * one goes down however soft the contact was.
+ */
+export function steadyOutcome(
+  outcome: LandingOutcome,
+  unsteadyDeg: number,
+  b: BalanceParams,
+): LandingOutcome {
+  if (outcome === 'crash' || outcome === 'fall') return outcome;
+  if (unsteadyDeg >= b.unsteadyFallDeg) return 'fall';
+  if (outcome === 'telemark' && unsteadyDeg > b.steadyDeg) return 'landed';
+  return outcome;
 }

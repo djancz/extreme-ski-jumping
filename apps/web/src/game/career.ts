@@ -1,3 +1,4 @@
+import { isProfileId, isRankedProfile } from '@esj/sim';
 import type { DifficultyTier } from './difficulty.ts';
 import {
   humanIdx,
@@ -23,8 +24,8 @@ import {
  *   you cannot select it — only genuine finishes move you up. No relegation
  *   in v1 (stated, not hidden).
  * - Honesty (ADR-0015 "competitive profile", ADR-0007 quarantine pattern): a
- *   weekend counts toward promotion only if it was flown clean — realistic
- *   physics profile, no assists, no mid-weekend profile/assist swap. Tagged
+ *   weekend counts toward promotion only if it was flown clean — a ranked
+ *   physics profile (Sport or realistic), no assists, no mid-weekend profile/assist swap. Tagged
  *   weekends stay in the history as honest history, never as unlocks.
  * - A weekend books the MOMENT its event decides (final or did-not-qualify):
  *   a true finish cannot be discarded by switching modes; abandoning an
@@ -278,7 +279,7 @@ export function weekendResult(
     cupFinish = pos + 1;
     for (let st = 1; st < t.cells.length; st++) cupPoints += t.cells[st]?.[you]?.points ?? 0;
   }
-  const ranked = !cond.mixed && cond.profileId === 'realistic' && cond.assist === 'off';
+  const ranked = !cond.mixed && isRankedProfile(cond.profileId) && cond.assist === 'off';
   return {
     seed: ev.seed,
     seasonNum: ev.seasonNum,
@@ -344,10 +345,10 @@ function isWeekend(w: CareerWeekend): boolean {
     typeof w.ranked === 'boolean' &&
     w.ranked ===
       (!w.mixed &&
-        w.profileId === 'realistic' &&
+        isRankedProfile(w.profileId) &&
         w.assist === 'off' &&
         w.seasonPts === placingPoints(w.cupFinish)) &&
-    (['realistic', 'arcade', 'extreme'] as string[]).includes(w.profileId) &&
+    isProfileId(w.profileId) &&
     (['off', 'standard', 'beginner'] as string[]).includes(w.assist) &&
     board(w.board) &&
     (w.beatGhost === null || typeof w.beatGhost === 'boolean')

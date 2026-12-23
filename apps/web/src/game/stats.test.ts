@@ -38,8 +38,8 @@ describe('record book (M21)', () => {
     expect(s.falls).toBe(2);
     expect(s.totalDistanceM).toBeCloseTo(95 + 92 + 88 + 60 + 30 + 99 + 105);
     // neither monster (assisted, arcade) becomes a headline stat (ADR-0007)
-    expect(s.longestRealisticM).toBe(95);
-    expect(s.bestRealisticPoints).toBe(130);
+    expect(s.longestRankedM).toBe(95);
+    expect(s.bestRankedPoints).toBe(130);
     expect(s.hillsVisited).toBe(1);
   });
 
@@ -71,14 +71,16 @@ describe('record book (M21)', () => {
     const s = summarizeStats(entries);
     expect(s.quarantinedJumps).toBe(2);
     expect(s.cleanJumps).toBe(1);
-    expect(s.longestRealisticM).toBe(90); // quarantined monsters never headline
+    expect(s.longestRankedM).toBe(90); // quarantined monsters never headline
     const rows = hillMedals(entries, HILLS);
     expect(rows[0]!.bests.length).toBe(1);
     expect(rows[0]!.historyBest!.points).toBe(900);
-    expect(recordTags(entries[1]!)).toEqual(['extreme']);
-    expect(recordTags(entries[2]!)).toEqual(['sandbox']);
-    expect(recordTags(e({ mode: 'quick' }))).toEqual([]); // ordinary modes stay quiet
-    expect(recordTags(e({ mode: 'meet', assist: 'standard' }))).toEqual(['assist standard']);
+    expect(recordTags(entries[1]!)).toEqual(['realistic', 'extreme']);
+    expect(recordTags(entries[2]!)).toEqual(['realistic', 'sandbox']);
+    expect(recordTags(e({ profileId: 'sport', mode: 'quick' }))).toEqual([]); // ordinary modes stay quiet
+    expect(recordTags(e({ profileId: 'sport', mode: 'meet', assist: 'standard' }))).toEqual([
+      'assist standard',
+    ]);
   });
 
   it('recent jumps come newest first, capped', () => {
@@ -87,10 +89,22 @@ describe('record book (M21)', () => {
     expect(recentJumps([], 5)).toEqual([]);
   });
 
-  it('tags stay quiet for clean realistic jumps, honest otherwise', () => {
-    expect(recordTags(e({}))).toEqual([]);
+  it('headline and medals take both ranked profiles, each on its own board (Phase 8)', () => {
+    const entries = [
+      e({ profileId: 'sport', distanceM: 97, points: 131 }),
+      e({ profileId: 'realistic', distanceM: 94, points: 128 }),
+      e({ profileId: 'arcade', distanceM: 110, points: 170 }),
+    ];
+    expect(summarizeStats(entries).longestRankedM).toBe(97);
+    const row = hillMedals(entries, HILLS)[0]!;
+    expect(row.bests.map((b) => b.profileId)).toEqual(['sport', 'realistic', 'arcade']);
+  });
+
+  it('tags stay quiet for clean Sport jumps, honest otherwise', () => {
+    expect(recordTags(e({ profileId: 'sport' }))).toEqual([]);
+    expect(recordTags(e({ profileId: 'realistic' }))).toEqual(['realistic']);
     expect(recordTags(e({ profileId: 'arcade' }))).toEqual(['arcade']);
-    expect(recordTags(e({ assist: 'beginner' }))).toEqual(['assist beginner']);
+    expect(recordTags(e({ profileId: 'sport', assist: 'beginner' }))).toEqual(['assist beginner']);
     expect(recordTags(e({ profileId: 'extreme', assist: 'standard' }))).toEqual([
       'extreme',
       'assist standard',

@@ -193,6 +193,22 @@ describe('@esj/replay esj-replay-v1 (ADR-0006)', () => {
     expect(json3, firstDiff(json, json3)).toBe(json);
   });
 
+  it('balance fields travel with Sport states only (Phase 8)', () => {
+    const file = (over: Partial<SimState>): ReplayFile => {
+      const rec = new ReplayRecorder({ ...baseHeader, profileId: 'sport' });
+      for (let t = 0; t <= 120; t += 60) rec.tick(mkState(t, 'inrun', over));
+      return rec.finish({ distanceM: 0, outcome: 'fall' });
+    };
+    const plain = encodeReplay(file({}));
+    expect(plain).not.toContain('balanceDeg');
+    const sport = encodeReplay(file({ balanceDeg: -3.5, balanceRateDegS: 12, tumble: -1 }));
+    const back = decodeReplay(sport);
+    expect(back.snapshots[1]).toMatchObject({ balanceDeg: -3.5, balanceRateDegS: 12, tumble: -1 });
+    expect(encodeReplay(back)).toBe(sport);
+    expect(stateAtTick(back, 90).tumble).toBe(-1);
+    expect(() => encodeReplay(file({ balanceDeg: Number.NaN }))).toThrow(/balanceDeg/);
+  });
+
   it('playback: exact at snapshots, interpolated inside same-phase gaps', () => {
     const { file } = recordPilotJump();
     for (const snap of file.snapshots) {

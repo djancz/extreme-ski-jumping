@@ -70,6 +70,50 @@ export interface StabilityParams {
   stallAlphaDeg: number;
 }
 
+/**
+ * Balance dynamics (ADR-0017, Phase 8). Without this block a profile flies the
+ * older kinematic attitude: `pitch` sets a rotation RATE and the style damps
+ * itself. With it the body has inertia and the flight position is an unstable
+ * equilibrium, as it is for a real jumper:
+ *
+ *   e″ = λ²(q/q₀)·e − c·e′ + A·pitch + G(q/q₀)·gust
+ *
+ * where e is the deviation from the trimmed attitude (deg, + = leaning back).
+ * The trim itself rotates up from the table into the style band and follows
+ * the airflow; the player's job is to keep e near zero.
+ */
+export interface BalanceParams {
+  /** λ: how fast a deviation feeds itself at the reference airspeed (1/s). */
+  instabilityPerS: number;
+  /** c: rotational damping (1/s). */
+  dampingPerS: number;
+  /** A: angular acceleration of a full weight shift (deg/s²). */
+  authorityDegS2: number;
+  /** G: angular acceleration per m/s of gust (deg/s²); headwind gusts lift the tips. */
+  gustTorqueDegS2: number;
+  /** Time to rotate from the table into the trimmed flight position (s). */
+  riseS: number;
+  /** Rotation a mistimed push leaves in the body: deg/s per second of timing
+   *  error. Early pushes throw the jumper forward, late ones back. */
+  takeoffSpinPerS: number;
+  /** Deviation beyond which balance is lost, over the tips / over the back (deg). */
+  forwardLimitDeg: number;
+  backLimitDeg: number;
+  /** Landing steadiness: deviation that still allows a telemark, and the
+   *  deviation at which the landing goes down (deg). */
+  steadyDeg: number;
+  unsteadyFallDeg: number;
+  /** Rotation rate counted as that many degrees of unsteadiness per deg/s. */
+  rateWeightS: number;
+  /** Gust fronts: peak (m/s at gustiness 1), spacing and length (s). */
+  frontMs: number;
+  frontPeriodS: number;
+  frontLengthS: number;
+}
+
+/** Dynamic pressure λ and G are quoted at: 26 m/s in 1.25 kg/m³ air (Pa). */
+export const BALANCE_Q_REF = 0.5 * 1.25 * 26 * 26;
+
 export interface TakeoffParams {
   /** Ideal press point before the table edge (m). */
   idealLeadM: number;
@@ -138,6 +182,8 @@ export interface TuningProfile {
   landing: LandingParams;
   inrun: InrunParams;
   wind: WindParams;
+  /** Balance dynamics; absent = the kinematic attitude of the older profiles. */
+  balance?: BalanceParams;
   /** Global scale switches (extreme/sandbox); 1.0 = honest physics. */
   gravityScale: number;
   airDensityScale: number;
@@ -251,14 +297,62 @@ export const EXTREME: TuningProfile = {
   id: 'extreme',
 };
 
-export const PROFILES: Record<'realistic' | 'arcade' | 'extreme', TuningProfile> = {
+/**
+ * Sport (Phase 8, ADR-0017) — the default game: between realistic and arcade,
+ * plus balance. Realistic aerodynamics with a slightly stronger push and a
+ * longer final float, a livelier wind, and a landing that asks for timing AND
+ * a settled body. Every number is [~→cal Phase 8], tuned against the Sport
+ * gates in `packages/headless/src/sport-gates.ts`.
+ */
+export const SPORT: TuningProfile = {
+  ...REALISTIC,
+  id: 'sport',
+  takeoff: { ...REALISTIC.takeoff, timingTauS: 0.16, impulseMs: 3.3 },
+  landing: { ...REALISTIC.landing, telemarkWindowS: 0.4 },
+  wind: { ...REALISTIC.wind, gustScale: 1.2 },
+  balance: {
+    instabilityPerS: 1.7,
+    dampingPerS: 1.2,
+    authorityDegS2: 95,
+    gustTorqueDegS2: 10,
+    riseS: 0.6,
+    takeoffSpinPerS: 110,
+    forwardLimitDeg: 20,
+    backLimitDeg: 17,
+    steadyDeg: 7,
+    unsteadyFallDeg: 14,
+    rateWeightS: 0.15,
+    frontMs: 1.7,
+    frontPeriodS: 2.4,
+    frontLengthS: 0.9,
+  },
+};
+
+/** Selectable tuning profile ids (single source of truth for UI + configs). */
+export type ProfileId = 'sport' | 'realistic' | 'arcade' | 'extreme';
+
+export const PROFILES: Record<ProfileId, TuningProfile> = {
+  sport: SPORT,
   realistic: REALISTIC,
   arcade: ARCADE,
   extreme: EXTREME,
 };
 
-/** Selectable tuning profile ids (single source of truth for UI + configs). */
-export type ProfileId = keyof typeof PROFILES;
+export const PROFILE_IDS = Object.keys(PROFILES) as ProfileId[];
+
+export function isProfileId(v: unknown): v is ProfileId {
+  return (PROFILE_IDS as readonly string[]).includes(String(v));
+}
+
+/**
+ * Profiles whose clean jumps count for records headlines and the career: the
+ * default game and the calibrated reference. Each keeps its own boards.
+ */
+export const RANKED_PROFILES: readonly ProfileId[] = ['sport', 'realistic'];
+
+export function isRankedProfile(v: unknown): boolean {
+  return (RANKED_PROFILES as readonly string[]).includes(String(v));
+}
 
 /**
  * Deep copy of a profile (profiles are plain JSON data). Used instead of
@@ -275,13 +369,8 @@ export interface PhysicsDeviationConfig {
   airDensityScale?: number;
 }
 
-/**
- * Human-readable tuning labels for config/UI output (ADR-0007 honesty rule):
- * every deviation from the calibrated `realistic` baseline — profile knobs
- * and explicit per-run/per-hill physics switches — must be named. An empty
- * list means honest physics, record-legal.
- */
-export function tuningLabels(profile: TuningProfile, dev: PhysicsDeviationConfig = {}): string[] {
+/** Named differences of a profile from the calibrated `realistic` baseline. */
+function profileLabels(profile: TuningProfile): string[] {
   const out: string[] = [];
   if (profile.liftScale !== REALISTIC.liftScale)
     out.push(`lift ×${(profile.liftScale / REALISTIC.liftScale).toFixed(2)} vs realistic`);
@@ -295,6 +384,19 @@ export function tuningLabels(profile: TuningProfile, dev: PhysicsDeviationConfig
     out.push(`wider takeoff window (τ ${profile.takeoff.timingTauS} s vs realistic)`);
   if (profile.landing.fallNormalMs !== REALISTIC.landing.fallNormalMs)
     out.push(`landing forgiveness ↑ (fall at ${profile.landing.fallNormalMs} m/s normal)`);
+  return out;
+}
+
+/**
+ * Human-readable tuning labels for config/UI output (ADR-0007 honesty rule):
+ * every deviation from the calibrated `realistic` baseline — profile knobs
+ * and explicit per-run/per-hill physics switches — must be named. An empty
+ * list means honest physics, record-legal.
+ */
+export function tuningLabels(profile: TuningProfile, dev: PhysicsDeviationConfig = {}): string[] {
+  const out: string[] = [];
+  // Sport is a reference of its own (ADR-0017), not a deviation to warn about.
+  if (profile.id !== 'sport') out.push(...profileLabels(profile));
   const label = (what: string, v: number) =>
     `${what} ×${v.toFixed(2)} — LABELED deviation, not record-legal`;
   if (dev.gravityScale !== undefined && dev.gravityScale !== 1)
@@ -308,13 +410,15 @@ export function tuningLabels(profile: TuningProfile, dev: PhysicsDeviationConfig
 export function assistFactors(assist: 'off' | 'standard' | 'beginner'): {
   gustScale: number;
   dampingBonusPerS: number;
+  /** Share of the balancing done for the player (balance profiles only). */
+  balanceHelp: number;
 } {
   switch (assist) {
     case 'beginner':
-      return { gustScale: 0.5, dampingBonusPerS: 0.8 };
+      return { gustScale: 0.5, dampingBonusPerS: 0.8, balanceHelp: 1 };
     case 'standard':
-      return { gustScale: 0.8, dampingBonusPerS: 0.25 };
+      return { gustScale: 0.8, dampingBonusPerS: 0.25, balanceHelp: 0.5 };
     case 'off':
-      return { gustScale: 1, dampingBonusPerS: 0 };
+      return { gustScale: 1, dampingBonusPerS: 0, balanceHelp: 0 };
   }
 }

@@ -1,5 +1,6 @@
 import { runJumpOnHill, type JumpResult } from '@esj/headless';
 import type { HillDefinition } from '@esj/hills';
+import type { ProfileId } from '@esj/sim';
 import { computeJumpScore, type JumpScore, type ScoredOutcome } from '@esj/scoring';
 import { scaleBots, type DifficultyTier } from './difficulty.ts';
 
@@ -100,7 +101,7 @@ export function scoreJumpResult(hill: HillDefinition, r: JumpResult, judgeSeed: 
  *  are untouched, so a weaker field fails in exactly the measured ways. */
 export function buildMeet(
   hill: HillDefinition,
-  profileId: 'realistic' | 'arcade' | 'extreme',
+  profileId: ProfileId,
   jumpIndex: number,
   difficulty: DifficultyTier,
 ): MeetResult[] {
@@ -192,7 +193,7 @@ export function newMeetState(rounds: number): MeetState {
 /** Deterministic field for one round: same hill/profile/jumpIndex → same rivals. */
 export function jumpRound(
   hill: HillDefinition,
-  profileId: 'realistic' | 'arcade' | 'extreme',
+  profileId: ProfileId,
   jumpIndex: number,
   roundIdx: number,
   difficulty: DifficultyTier,

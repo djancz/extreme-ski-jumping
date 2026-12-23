@@ -10,9 +10,10 @@
 import { writeFileSync } from 'node:fs';
 import { generateHill, HILL_CATALOG, getHill } from '@esj/hills';
 import { createRng } from '@esj/shared';
-import { cloneProfile, PROFILES, tuningLabels, type TuningProfile } from '@esj/sim';
+import { cloneProfile, PROFILES, tuningLabels, type ProfileId, type TuningProfile } from '@esj/sim';
 import { calibrateGeneratedHill } from './generate.ts';
 import { runJump, runJumpOnHill, telemetryToCsv, type JumpResult } from './runner.ts';
+import { sportGateFailures } from './sport-gates.ts';
 
 function arg(name: string, fallback?: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -46,8 +47,7 @@ const CALIB_TARGETS = {
 
 function cmdJump(): void {
   const hillId = arg('hill', 'proto-100')!;
-  const profileId = (arg('profile', 'realistic') ?? 'realistic') as
-    'realistic' | 'arcade' | 'extreme';
+  const profileId = (arg('profile', 'realistic') ?? 'realistic') as ProfileId;
   const gravity = arg('gravity') ? Number(arg('gravity')) : undefined;
   const res = runJump({ hillId, profileId, gravityScale: gravity });
   const labels = tuningLabels(PROFILES[profileId]!, { gravityScale: gravity });
@@ -120,6 +120,9 @@ function cmdCheck(): void {
     `· timing sensitivity: early ${early.toFixed(1)} late ${late.toFixed(1)} rel ${sens.toFixed(3)}`,
   );
   if (sens < 0.02) failures.push(`timing sensitivity ${sens.toFixed(3)} < 0.02`);
+
+  // Sport profile (Phase 8): balance, distance and timing targets.
+  failures.push(...sportGateFailures(40, console.log));
 
   if (failures.length) {
     console.error('\nCALIBRATION GATES FAILED:');

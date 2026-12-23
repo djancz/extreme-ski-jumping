@@ -1683,11 +1683,11 @@ function Hud({ engine }: { engine: GameEngine }) {
             {Math.round(s.stats.summary.totalDistanceM)} m flown · {s.stats.summary.hillsVisited}{' '}
             hills
           </p>
-          {s.stats.summary.longestRealisticM !== null && (
+          {s.stats.summary.longestRankedM !== null && (
             <p className="stats-best">
-              ★ Longest realistic {s.stats.summary.longestRealisticM.toFixed(1)} m
-              {s.stats.summary.bestRealisticPoints !== null &&
-                ` · best ${s.stats.summary.bestRealisticPoints.toFixed(1)} pts`}
+              ★ Longest jump {s.stats.summary.longestRankedM.toFixed(1)} m
+              {s.stats.summary.bestRankedPoints !== null &&
+                ` · best ${s.stats.summary.bestRankedPoints.toFixed(1)} pts`}
             </p>
           )}
           {s.stats.summary.assistedJumps > 0 && (

@@ -108,6 +108,14 @@ const STATE_KEYS = [
   'distanceM',
 ] as const satisfies readonly (keyof SimState)[];
 
+/** Written only when the state carries them (profiles with balance dynamics),
+ *  so files of the other profiles keep their exact bytes. */
+const OPTIONAL_STATE_KEYS = [
+  'balanceDeg',
+  'balanceRateDegS',
+  'tumble',
+] as const satisfies readonly (keyof SimState)[];
+
 const NUMERIC_STATE_KEYS = STATE_KEYS.filter(
   (k) => k !== 'phase' && k !== 'takeoffPending' && k !== 'telemarkStance' && k !== 'crashed',
 ) as readonly (keyof SimState)[];
@@ -123,7 +131,13 @@ const NUMERIC_STATE_KEYS = STATE_KEYS.filter(
  */
 const STATE_Q = 1e6;
 
-function quantizeCommand(cmd: PlayerCommand): PlayerCommand {
+/**
+ * The command exactly as a replay stores it. Feed the simulation THIS, not the
+ * raw input: balance dynamics (ADR-0017) are unstable, so a 1e-6 difference
+ * between the flown and the recorded command grows ~10⁵× over a ski-flying
+ * jump and the server's re-simulation would land somewhere else.
+ */
+export function quantizeCommand(cmd: PlayerCommand): PlayerCommand {
   const out: Record<string, unknown> = {};
   for (const k of CMD_KEYS) {
     const v = cmd[k];
@@ -138,6 +152,10 @@ function quantizeState(s: SimState): SimState {
     const v = s[k];
     out[k] = typeof v === 'number' ? Math.round(v * STATE_Q) / STATE_Q : v;
   }
+  for (const k of OPTIONAL_STATE_KEYS) {
+    const v = s[k];
+    if (v !== undefined) out[k] = Math.round(v * STATE_Q) / STATE_Q;
+  }
   return out as unknown as SimState;
 }
 
@@ -150,6 +168,10 @@ function canonicalEvent(e: SimEvent): SimEvent {
 function assertFiniteState(s: SimState, where: string): void {
   for (const k of NUMERIC_STATE_KEYS) {
     if (!Number.isFinite(s[k] as number)) throw new Error(`replay: non-finite ${k} in ${where}`);
+  }
+  for (const k of OPTIONAL_STATE_KEYS) {
+    if (s[k] !== undefined && !Number.isFinite(s[k]))
+      throw new Error(`replay: non-finite ${k} in ${where}`);
   }
 }
 
@@ -380,6 +402,11 @@ export function stateAtTick(file: ReplayFile, tick: number): SimState {
       typeof pv === 'number' && typeof nv === 'number' && k !== 'tick'
         ? Math.round(lerp(pv, nv, t) * STATE_Q) / STATE_Q
         : pv;
+  }
+  for (const k of OPTIONAL_STATE_KEYS) {
+    const pv = prev[k];
+    const nv = next[k];
+    if (pv !== undefined) out[k] = nv === undefined || k === 'tumble' ? pv : lerp(pv, nv, t);
   }
   out.tick = clamped;
   return out as unknown as SimState;

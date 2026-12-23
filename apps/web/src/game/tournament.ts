@@ -1,3 +1,4 @@
+import type { ProfileId } from '@esj/sim';
 import { runJumpOnHill } from '@esj/headless';
 import { getHill } from '@esj/hills';
 import { createRng, type Rng } from '@esj/shared';
@@ -25,7 +26,7 @@ import { BOTS, scoreJumpResult } from './meet.ts';
  * M9 meet roster; difficulty tiers scale the whole field via difficulty.ts.
  */
 
-export type TournamentProfile = 'realistic' | 'arcade' | 'extreme';
+export type TournamentProfile = ProfileId;
 
 export interface TournamentFormat {
   id: string;

@@ -441,8 +441,9 @@ test.describe('playable prototype — full jump loop', () => {
     await expect(book).toContainText(
       /\d+\.\d m · \d+\.\d pts · (telemark|landed|jump-out|fall|crash)/,
     );
-    // A clean jump shows no deviation tags.
-    await expect(book.locator('.stats-tag')).toHaveCount(0);
+    // A clean jump carries no deviation tag — only its physics profile, since
+    // these specs fly realistic and the default game is Sport (Phase 8).
+    for (const t of await book.locator('.stats-tag').allInnerTexts()) expect(t).toBe('realistic');
     await page.screenshot({ path: '/tmp/esj/m5-shots/30-m21-record-book.png' });
 
     // P closes the book.

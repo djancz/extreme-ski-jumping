@@ -14,7 +14,7 @@
 import { buildHill, getHill, HILL_CATALOG } from '@esj/hills';
 import { hashString } from '@esj/shared';
 import { configHashString, decodeReplay, encodeReplay, ReplayRecorder } from '@esj/replay';
-import { createSimulation, type PlayerCommand, type ProfileId } from '@esj/sim';
+import { createSimulation, PROFILE_IDS, type PlayerCommand, type ProfileId } from '@esj/sim';
 import { runResim } from './resim.ts';
 
 const HELIUM: PlayerCommand = { crouch: false, pitch: 0, vOpen: 0, telemark: false };
@@ -91,7 +91,7 @@ let max = {
 let runs = 0;
 let failures = 0;
 let verdictFlips = 0; // borderline discrete calls — legal per verdict authority
-const profiles: ProfileId[] = ['realistic', 'arcade', 'extreme'];
+const profiles: readonly ProfileId[] = PROFILE_IDS;
 const assists = ['off', 'standard', 'beginner'];
 const policies = ['sine', 'hold', 'late'] as const;
 for (const hillId of Object.keys(HILL_CATALOG)) {

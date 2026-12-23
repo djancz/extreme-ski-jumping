@@ -3,6 +3,7 @@ import { clamp, createRng, type Rng } from '@esj/shared';
 import {
   createSimulation,
   PROFILES,
+  type ProfileId,
   type SimEvent,
   type SimState,
   type TuningProfile,
@@ -58,9 +59,34 @@ export const KEYBOARD_HUMAN: HumanKeyboard = {
   telemarkCueGapM: 2.6, // the pre-Phase-7 HUD gap cue (the HUD now cues on time-to-contact)
 };
 
+/** Lean the balance pilots aim for (deg over trim) — the measured sweet spot. */
+export const BALANCE_LEAN_DEG = 0;
+
+/**
+ * How a pilot balances a profile with balance dynamics (ADR-0017). The ideal
+ * pilot is a smooth, immediate controller; AI rivals get slower and lean
+ * wrongly with their skill σ; a keyboard human is binary, delayed and guesses
+ * ahead from what the body was doing.
+ */
+export interface BalancePilot {
+  /** Perception→input delay (ms). */
+  reactionMs: number;
+  /** How far ahead the pilot extrapolates the rotation they saw (s). */
+  leadS: number;
+  /** Binary keys: ignore deviations smaller than this (deg); null = smooth. */
+  deadbandDeg: number | null;
+}
+
+export const IDEAL_BALANCE: BalancePilot = { reactionMs: 0, leadS: 0.3, deadbandDeg: null };
+export const HUMAN_BALANCE: BalancePilot = { reactionMs: 210, leadS: 0.32, deadbandDeg: 3 };
+
 export interface RunOptions {
+  /** Balance profiles: override the pilot model derived from skill/keyboard. */
+  balancePilot?: Partial<BalancePilot>;
+  /** Balance profiles: no flight input at all after the takeoff press. */
+  handsOff?: boolean;
   hillId: string;
-  profileId?: 'realistic' | 'arcade' | 'extreme';
+  profileId?: ProfileId;
   /** Full profile object for calibration/sandbox runs. */
   profile?: TuningProfile;
   windSeed?: number;
@@ -71,6 +97,8 @@ export interface RunOptions {
   skill?: Partial<PolicySkill>;
   /** Emulate a binary-keyboard human (reaction delay, deadband) for tuning gates. */
   humanKeyboard?: Partial<HumanKeyboard>;
+  /** Never press the takeoff key (passive hop). */
+  noPress?: boolean;
   /** Deterministic takeoff press offset (m, + = late); for sensitivity gates. */
   timingOffsetM?: number;
   seed?: number;
@@ -93,6 +121,8 @@ export interface TelemetryRow {
   wobble: number;
   vOpen: number;
   gap: number;
+  /** Balance profiles only: deviation from trim (deg). */
+  balanceDeg?: number;
 }
 
 export interface JumpResult {
@@ -163,7 +193,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
   const telEvery = opts.telemetryEvery ?? 8;
   const maxTicks = Math.round((opts.maxTimeS ?? 120) * 240);
 
-  let pressSent = false;
+  let pressSent = opts.noPress === true;
   let teleSent = false;
   let teleArmed = false; // telemark may only be pressed after the gap has opened
   const hk = opts.humanKeyboard ? { ...KEYBOARD_HUMAN, ...opts.humanKeyboard } : null;
@@ -173,6 +203,19 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
   const desHist: number[] = [];
   const gapHist: number[] = [];
   const vyHist: number[] = [];
+  // Balance pilot (ADR-0017). Rivals: reaction and a slowly wandering lean
+  // error grow with their skill sigma.
+  const bp: BalancePilot = {
+    ...(hk
+      ? HUMAN_BALANCE
+      : { ...IDEAL_BALANCE, reactionMs: Math.min(150, skill.alphaSigmaDeg * 32) }),
+    ...opts.balancePilot,
+  };
+  const bpDelay = Math.round((bp.reactionMs * 240) / 1000);
+  const leanSeed = createRng((opts.seed ?? 1) ^ 0x6ba1);
+  const leanPhase = leanSeed.next() * 6.28;
+  const leanRate = 1.1 + leanSeed.next() * 0.9;
+  const balHist: { e: number; w: number }[] = [];
   let takeoffT: number | null = null;
   let landingT: number | null = null;
   let exitSpeed: number | null = null;
@@ -253,6 +296,24 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
         }
         pitch = clamp((alphaDes - alphaDeg) / 8, -1, 1);
       }
+      if (s.balanceDeg !== undefined) {
+        // Hold the lean, not an angle of attack: the trim follows the band.
+        const wander = 1.3 * skill.alphaSigmaDeg * Math.sin(leanPhase + leanRate * s.timeS);
+        balHist.push({ e: s.balanceDeg - BALANCE_LEAN_DEG - wander, w: s.balanceRateDegS ?? 0 });
+        const seen = balHist[balHist.length - 1 - bpDelay];
+        if (opts.handsOff || !seen) pitch = 0;
+        else {
+          const p = seen.e + seen.w * bp.leadS;
+          pitch =
+            bp.deadbandDeg === null
+              ? clamp(-p / 6, -1, 1)
+              : p > bp.deadbandDeg
+                ? -1
+                : p < -bp.deadbandDeg
+                  ? 1
+                  : 0;
+        }
+      }
       sim.pushCommand(sim.tick, {
         pitch,
         vOpen: s.timeS > (takeoffT ?? 0) + 0.3 ? 1 : 0,
@@ -288,6 +349,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
         wobble: st.wobble,
         vOpen: st.vOpen,
         gap: st.heightAboveSurfaceM,
+        ...(st.balanceDeg !== undefined ? { balanceDeg: st.balanceDeg } : {}),
       });
     }
     if (finish) break;

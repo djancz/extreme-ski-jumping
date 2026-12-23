@@ -25,5 +25,8 @@ export function interpSimState(a: SimState, b: SimState, t: number): SimState {
     charge: lerp(a.charge, b.charge),
     trackS: lerp(a.trackS, b.trackS),
     heightAboveSurfaceM: lerp(a.heightAboveSurfaceM, b.heightAboveSurfaceM),
+    ...(a.balanceDeg !== undefined && b.balanceDeg !== undefined
+      ? { balanceDeg: lerp(a.balanceDeg, b.balanceDeg) }
+      : {}),
   };
 }

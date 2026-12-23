@@ -29,13 +29,19 @@
 import { getHill } from '@esj/hills';
 import { hashString } from '@esj/shared';
 import { configHashString, type ReplayFile } from '@esj/replay';
-import { createSimulation, type SimConfig, type SimEvent, type SimState } from '@esj/sim';
+import {
+  createSimulation,
+  PROFILE_IDS,
+  type SimConfig,
+  type SimEvent,
+  type SimState,
+} from '@esj/sim';
 import type { MpErrorCode, ScoreClaim } from '@esj/net';
 
 /** Assist levels a submission may declare (mirrors sim AssistLevel). */
 export const RESIM_ASSISTS: readonly string[] = ['off', 'standard', 'beginner'];
 /** Profiles the standard-config hash can be reconstructed for. */
-const RESIM_PROFILES: readonly string[] = ['realistic', 'arcade', 'extreme'];
+const RESIM_PROFILES: readonly string[] = PROFILE_IDS;
 
 export interface ResimObservation {
   distanceM: number;

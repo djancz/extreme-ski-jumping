@@ -1,5 +1,5 @@
 import type { HillDefinition, WindRegime } from '@esj/hills';
-import type { TuningProfile } from './tuning.ts';
+import type { ProfileId, TuningProfile } from './tuning.ts';
 
 export type PhaseId = 'inrun' | 'flight' | 'outrun' | 'stopped';
 
@@ -28,7 +28,7 @@ export type AssistLevel = 'off' | 'standard' | 'beginner';
 
 export interface SimConfig {
   hill: HillDefinition;
-  profileId?: 'realistic' | 'arcade' | 'extreme';
+  profileId?: ProfileId;
   /** Full profile object (calibration/sandbox); overrides profileId when present. */
   profile?: TuningProfile;
   /** Extra labeled physics deviations (extreme hills / sandbox). */
@@ -74,6 +74,17 @@ export interface SimState {
   telemarkStance: boolean;
   crashed: boolean;
   distanceM: number; // meaningful after landing
+  /**
+   * Balance (ADR-0017) — present only when the profile has balance dynamics,
+   * so states, replays and hashes of the other profiles stay byte-identical.
+   * Deviation from the trimmed flight attitude in degrees: + leans back (tips
+   * up), − pitches forward.
+   */
+  balanceDeg?: number;
+  /** Rotation rate of that deviation (deg/s). */
+  balanceRateDegS?: number;
+  /** 0 = in control, −1 = tumbling forward, +1 = tumbling backward. */
+  tumble?: number;
 }
 
 export type SimEvent =
@@ -101,4 +112,13 @@ export type SimEvent =
       contactS: number;
     }
   | { kind: 'finish'; tick: number; timeS: number; distanceM: number; outcome: LandingOutcome }
-  | { kind: 'instability'; tick: number; timeS: number; severity: number };
+  | { kind: 'instability'; tick: number; timeS: number; severity: number }
+  | {
+      /** Balance lost in the air (ADR-0017): no control from here to the snow. */
+      kind: 'tumble';
+      tick: number;
+      timeS: number;
+      /** −1 over the tips, +1 over the back. */
+      direction: number;
+      gapM: number;
+    };

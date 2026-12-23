@@ -3,6 +3,7 @@ import {
   assertFinite,
   clamp,
   createNoise1D,
+  createRng,
   DEG_TO_RAD,
   fractal,
   GRAVITY,
@@ -10,8 +11,15 @@ import {
 } from '@esj/shared';
 import { buildHill, type BuiltHill } from '@esj/hills';
 import { aeroAreas } from './aero.ts';
-import { classifyLanding } from './landing.ts';
-import { assistFactors, cloneProfile, PROFILES, type TuningProfile } from './tuning.ts';
+import { classifyLanding, steadyOutcome, unsteadinessDeg } from './landing.ts';
+import {
+  assistFactors,
+  BALANCE_Q_REF,
+  cloneProfile,
+  PROFILES,
+  type BalanceParams,
+  type TuningProfile,
+} from './tuning.ts';
 import type { LandingOutcome, PlayerCommand, SimConfig, SimEvent, SimState } from './types.ts';
 
 const RAD2DEG = 180 / Math.PI;
@@ -28,6 +36,8 @@ export const TAKEOFF_PRESS_WINDOW_M = 12;
 interface WindSample {
   x: number; // wind velocity component along track (headwind ⇒ negative vector? see windAt)
   y: number;
+  /** Deviation of the along-track wind from the venue's base (m/s, + = headwind). */
+  gust: number;
 }
 
 class WindField {
@@ -36,6 +46,9 @@ class WindField {
   private readonly cfg: SimConfig;
   private readonly profile: TuningProfile;
   private readonly gustAmpBase: number;
+  private slot = -1;
+  private slotStart = 0;
+  private slotPeak = 0;
 
   constructor(cfg: SimConfig, profile: TuningProfile, gustAmpBase: number) {
     this.cfg = cfg;
@@ -52,11 +65,32 @@ class WindField {
       ? { ...this.cfg.hill.environment.defaultWind, ...this.cfg.windOverride }
       : this.cfg.hill.environment.defaultWind;
     const amp = this.gustAmpBase * regime.gustiness * w.gustScale;
-    const gustH =
+    let gustH =
       fractal(this.space, x * w.spatialFreq + 31.7, 3) * amp +
       this.time.sample(t * w.timeFreq) * amp * 0.6;
+    const bal = this.profile.balance;
+    if (bal) gustH += this.front(t, bal) * regime.gustiness * w.gustScale;
     const along = regime.baseHeadwindMs + gustH;
-    return { x: -along, y: gustH * w.verticalFraction * 0.5 };
+    return { x: -along, y: gustH * w.verticalFraction * 0.5, gust: gustH };
+  }
+
+  /**
+   * Gust fronts (ADR-0017): one smooth puff per period at a seeded moment,
+   * strength and direction. A pure function of time, so the HUD can look
+   * ahead and warn about the very gust that will arrive.
+   */
+  private front(t: number, b: BalanceParams): number {
+    const slot = Math.floor(t / b.frontPeriodS);
+    if (slot !== this.slot) {
+      const rng = createRng((this.cfg.windSeed ^ Math.imul(slot + 1, 0x9e3779b1)) >>> 0);
+      this.slot = slot;
+      this.slotStart = rng.next() * Math.max(0, b.frontPeriodS - b.frontLengthS);
+      const u = rng.next() * 2 - 1;
+      this.slotPeak = Math.sign(u) * (0.35 + 0.65 * Math.abs(u)) * b.frontMs;
+    }
+    const p = (t - slot * b.frontPeriodS - this.slotStart) / b.frontLengthS;
+    if (p <= 0 || p >= 1) return 0;
+    return this.slotPeak * Math.sin(Math.PI * p) ** 2;
   }
 }
 
@@ -74,7 +108,7 @@ export class Simulation {
   private gravity: number;
   private mass: number;
   private dt: number;
-  private assist: { gustScale: number; dampingBonusPerS: number };
+  private assist: ReturnType<typeof assistFactors>;
 
   tick = 0;
   timeS = 0;
@@ -93,6 +127,12 @@ export class Simulation {
   private bandFullX = 1;
   private vOpen = 0;
   private wobble = 0;
+  // Balance dynamics (ADR-0017): deviation from trim and its rate, deg.
+  private balDeg = 0;
+  private balRate = 0;
+  private trimFromDeg: number | null = null;
+  private rotateAge = 0;
+  private tumble = 0;
   private charge = 0;
   private crouching = false;
   private pressS: number | null = null;
@@ -188,6 +228,9 @@ export class Simulation {
         this.timeS - this.telemarkPressT <= this.profile.landing.telemarkWindowS,
       crashed: this.crashed,
       distanceM: this.distanceM,
+      ...(this.profile.balance
+        ? { balanceDeg: this.balDeg, balanceRateDegS: this.balRate, tumble: this.tumble }
+        : {}),
     };
   }
 
@@ -204,6 +247,16 @@ export class Simulation {
   sampleWind(): { alongMs: number; verticalMs: number } {
     const w = this.wind.at(this.x, this.timeS);
     return { alongMs: -w.x, verticalMs: w.y };
+  }
+
+  /**
+   * The wind the jumper is about to meet `aheadS` seconds from now on the
+   * current course — the field is a pure function of place and time. Feeds the
+   * gust warning; never perturbs the simulation.
+   */
+  sampleGustAhead(aheadS: number): number {
+    const w = this.wind.at(this.x + this.vx * aheadS, this.timeS + aheadS);
+    return w.gust;
   }
 
   private stepOne(): void {
@@ -351,6 +404,12 @@ export class Simulation {
     const impulse = tk.impulseMs * scale;
     this.vx += (tx * (1 - tk.normalBlend) + nx * tk.normalBlend) * impulse;
     this.vy += (ty * (1 - tk.normalBlend) + ny * tk.normalBlend) * impulse;
+    const bal = this.profile.balance;
+    if (bal && kind !== 'passive') {
+      // A mistimed push leaves rotation in the body: early over the tips, late
+      // onto the back. Without a push there is nothing to turn the jumper.
+      this.balRate = clamp(timingErrorS, -0.25, 0.25) * bal.takeoffSpinPerS;
+    }
     this.wobble = clamp(
       Math.abs(timingErrorS) * 2.2 + (kind === 'passive' ? 0.4 : 0) + 0.02,
       0,
@@ -422,13 +481,69 @@ export class Simulation {
     }
   }
 
+  /**
+   * Attitude with inertia (ADR-0017). Returns the chord angle for this
+   * substep; the deviation from trim is an unstable equilibrium the player
+   * holds with `pitch` (a weight shift, not a rotation rate).
+   */
+  private balanceSubstep(
+    h: number,
+    b: BalanceParams,
+    airAngle: number,
+    va: number,
+    gust: number,
+  ): void {
+    if (this.tumble !== 0) {
+      this.balDeg += this.balRate * h;
+      this.chordRad += this.balRate * DEG_TO_RAD * h;
+      return;
+    }
+    if (this.trimFromDeg === null)
+      this.trimFromDeg = clamp((this.chordRad - airAngle) * RAD2DEG, -5, this.bandCenterDeg);
+    const help = this.assist.balanceHelp;
+    const qk = (0.5 * this.density * va * va) / BALANCE_Q_REF;
+    // Full help (beginner) turns the unstable equilibrium into a stable one.
+    const lambda2 = b.instabilityPerS ** 2 * qk * (1 - 2 * help);
+    const damping = b.dampingPerS + 2.5 * help;
+    const push = clamp(this.active.pitch ?? 0, -1, 1) * b.authorityDegS2;
+    const torque = b.gustTorqueDegS2 * qk * gust * this.assist.gustScale;
+    this.balRate += (lambda2 * this.balDeg - damping * this.balRate + push + torque) * h;
+    this.balDeg += this.balRate * h;
+    this.rotateAge += h;
+    const r = clamp(this.rotateAge / b.riseS, 0, 1);
+    const rise = r * r * (3 - 2 * r);
+    const trimDeg = this.trimFromDeg + (this.bandCenterDeg - this.trimFromDeg) * rise;
+    this.chordRad = airAngle + (trimDeg + this.balDeg) * DEG_TO_RAD;
+
+    // Wobble shows (and costs) how far the body is from settled.
+    const limit = this.balDeg < 0 ? b.forwardLimitDeg : b.backLimitDeg;
+    const strain = clamp((Math.abs(this.balDeg) - 2) / (limit - 2), 0, 1);
+    this.wobble += (strain - this.wobble) * Math.min(1, 6 * h);
+
+    if (Math.abs(this.balDeg) >= limit) {
+      this.tumble = this.balDeg < 0 ? -1 : 1;
+      // The airflow takes over: keep turning the way the body was going.
+      this.balRate = this.tumble * Math.max(170, Math.abs(this.balRate) * 1.5);
+      this.wobble = 1;
+      this.events.push({
+        kind: 'tumble',
+        tick: this.tick,
+        timeS: this.timeS,
+        direction: this.tumble,
+        gapM: Math.max(0, this.y - this.hill.poly.atX(this.x).y),
+      });
+    }
+  }
+
   private flightSubstep(h: number): void {
     const st = this.profile.stability;
+    const bal = this.profile.balance;
     const wind = this.wind.at(this.x, this.timeS);
     const vax = this.vx - wind.x;
     const vay = this.vy - wind.y;
     const va = Math.hypot(vax, vay);
     const airAngle = Math.atan2(vay, vax);
+    if (bal) this.balanceSubstep(h, bal, airAngle, va, wind.gust);
     // Angle of attack = body line above the relative wind (nose-up positive).
     this.alphaRad = clamp(this.chordRad - airAngle, -15 * DEG_TO_RAD, 55 * DEG_TO_RAD);
     const alphaDeg = this.alphaRad * RAD2DEG;
@@ -449,12 +564,14 @@ export class Simulation {
     const bandMin = this.bandCenterDeg - st.comfortHalfWidthDeg;
     const excessHigh = Math.max(0, alphaDeg - bandMax) / 10;
     const excessLow = Math.max(0, bandMin - alphaDeg) / 10;
-    let dw = st.growthPerS * (excessHigh + 0.35 * excessLow) - st.decayPerS * this.wobble;
-    if (excessHigh === 0 && excessLow === 0)
-      dw -= (st.dampActivePerS + this.assist.dampingBonusPerS) * this.wobble;
-    if (alphaDeg > st.stallAlphaDeg) dw += 0.8;
-    if (this.flightAge < 0.25 && this.vOpen > 0.6) dw += (this.vOpen - 0.6) * 0.8;
-    this.wobble = clamp(this.wobble + dw * h, 0, 1.2);
+    if (!bal) {
+      let dw = st.growthPerS * (excessHigh + 0.35 * excessLow) - st.decayPerS * this.wobble;
+      if (excessHigh === 0 && excessLow === 0)
+        dw -= (st.dampActivePerS + this.assist.dampingBonusPerS) * this.wobble;
+      if (alphaDeg > st.stallAlphaDeg) dw += 0.8;
+      if (this.flightAge < 0.25 && this.vOpen > 0.6) dw += (this.vOpen - 0.6) * 0.8;
+      this.wobble = clamp(this.wobble + dw * h, 0, 1.2);
+    }
     if (!this.instabilityNotified && this.wobble > 0.7) {
       this.instabilityNotified = true;
       this.events.push({
@@ -474,11 +591,13 @@ export class Simulation {
     // set style within ~1 s, slow enough that binary-key overshoot stays
     // inside the style corridor (M16). Real landings fly tips above
     // horizontal, hence the wide top clamp.
-    this.chordRad = clamp(
-      this.chordRad + pitchCmd * st.pitchRateDegS * DEG_TO_RAD * h,
-      -45 * DEG_TO_RAD,
-      12 * DEG_TO_RAD,
-    );
+    if (!bal) {
+      this.chordRad = clamp(
+        this.chordRad + pitchCmd * st.pitchRateDegS * DEG_TO_RAD * h,
+        -45 * DEG_TO_RAD,
+        12 * DEG_TO_RAD,
+      );
+    }
 
     const areas = aeroAreas(this.profile.aero, this.alphaRad, this.vOpen, this.wobble, {
       liftLoss: st.liftLoss,
@@ -498,8 +617,13 @@ export class Simulation {
       1 +
       this.profile.aero.groundEffectGain *
         Math.exp(-gapNow / this.profile.aero.groundEffectScaleHeightM);
-    const lift = q * areas.liftArea * groundMult * (1 - st.bandLiftLoss * excessLow);
-    const drag = q * areas.dragArea * (1 + st.bandDragGain * excessHigh);
+    let lift = q * areas.liftArea * groundMult * (1 - st.bandLiftLoss * excessLow);
+    let drag = q * areas.dragArea * (1 + st.bandDragGain * excessHigh);
+    if (this.tumble !== 0) {
+      // A tumbling body flies like a dummy: next to no lift, a lot of drag.
+      lift = q * 0.06;
+      drag = q * 0.85;
+    }
     // Lift ⟂ relative wind, rotated "up"; drag opposes relative wind.
     const lx = -vay / va;
     const ly = vax / va;
@@ -545,7 +669,7 @@ export class Simulation {
     const teleQuality = teleOk ? 1 - Math.abs(pressDelta - 0.15) / l.telemarkWindowS : 0;
 
     this.distanceM = Math.max(0, surf.s - this.hill.poly.marks.tableEdgeS);
-    const outcome = classifyLanding(
+    let outcome = classifyLanding(
       vn,
       mismatch,
       teleOk,
@@ -554,6 +678,14 @@ export class Simulation {
       this.distanceM > this.hill.def.hsM,
       Math.hypot(this.vx, this.vy),
     );
+    const bal = this.profile.balance;
+    let settled = 1;
+    if (bal) {
+      const unsteady = unsteadinessDeg(this.balDeg, this.balRate, bal);
+      settled = clamp(1 - (0.6 * unsteady) / bal.steadyDeg, 0.4, 1);
+      outcome =
+        this.tumble !== 0 && outcome !== 'crash' ? 'fall' : steadyOutcome(outcome, unsteady, bal);
+    }
 
     const clean = outcome === 'telemark' || outcome === 'landed' || outcome === 'jump-out';
     this.crashed = !clean;
@@ -573,7 +705,7 @@ export class Simulation {
       normalImpactMs: vn,
       tangentialMs: vt,
       angleMismatchRad: mismatch,
-      telemarkQuality: clamp(teleQuality, 0, 1),
+      telemarkQuality: clamp(teleQuality, 0, 1) * settled,
       outcome,
       contactS: surf.s,
     });
