@@ -66,7 +66,7 @@ behaviour survives as explicit options in Controls.
 | Leave the start bar   | `Space`                                                   | Start bar off: runs start at once |
 | Inrun crouch          | automatic (same tuck as bots and the calibration runner)  | —                                 |
 | Takeoff               | `Space` at the blue gate (timing bar + 3-beat countdown)  | Hold `Space`, release at the gate |
-| Flight attitude       | `↑`/`↓` trim a held attitude target (attitude hold)       | Keys (direct) bang-bang · mouse   |
+| Flight attitude       | `↑`/`↓` trim a held attitude target (Keys: steady)        | Keys: raw (bang-bang) · mouse     |
 | V-style               | opens automatically 0.3 s after takeoff                   | Manual: hold `V`                  |
 | Telemark              | `Space` on the LAND cue (`B` / `L` / `Enter` aliases)     | —                                 |
 | Jump again            | `Space` or `R` (1 s after touchdown)                      | —                                 |
@@ -82,12 +82,13 @@ The timing bar and the action cue update every rendered frame, not at the ~8 Hz 
 refresh. The telemark cue fires on predicted time-to-contact ≤ 0.42 s, so a human
 reaction lands the press near the sim's quality peak.
 
-Flight steering is selectable (`Fly` in the HUD, persisted): **Keys (attitude hold)** —
+Flight steering is selectable (`Fly` in the HUD, persisted; the menu explains the selected
+mode in one or two sentences with the player's own keys): **Keys: steady** —
 the Phase 7 default: the arrows trim a held attitude target that the delay-safe follow
 loop flies (measured headless: no input 87.5 m, a reaction-delayed trimming human
-90.6 m, ideal 94.6 m on HS100 — a skill gradient without the old stall cliff), **Keys
-(direct)** (classic bang-bang rate), **Mouse: follow**, or **Mouse: drag** (vertical
-pointer velocity = pitch rate). In follow mode
+90.6 m, ideal 94.6 m on HS100 — a skill gradient without the old stall cliff), **Keys:
+raw** (classic bang-bang rate), **Mouse: point** (follow mode), or **Mouse: push** (drag
+mode: vertical pointer velocity = pitch rate). In follow mode
 (M18, ADR-0013) the pointer **aims relative to the corridor ribbon**: screen centre
 means "ride the racing line", offset from centre is offset from it in degrees, and a
 delay-aware follow loop flies the ski there — the task is aiming at something you can

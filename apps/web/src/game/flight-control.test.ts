@@ -5,12 +5,36 @@ import {
   AIM_HALF_SPAN_DEG,
   alphaAimFromPointer,
   dragPitchCmd,
+  FLIGHT_MODE_LABELS,
+  FLIGHT_MODES,
+  flightModeHint,
   followPitchCmd,
   FollowLoop,
   isFlightControlMode,
   pointerForAim,
   PointerVelocityEstimator,
 } from './flight-control.ts';
+
+describe('flight control names and explanations', () => {
+  it('gives every mode its own name and one short explanation', () => {
+    const labels = FLIGHT_MODES.map((m) => FLIGHT_MODE_LABELS[m]);
+    const hints = FLIGHT_MODES.map((m) => flightModeHint(m, '↑', '↓'));
+    expect(new Set(labels).size).toBe(FLIGHT_MODES.length);
+    expect(new Set(hints).size).toBe(FLIGHT_MODES.length);
+    for (const h of hints) expect(h.length).toBeLessThanOrEqual(140);
+  });
+
+  it('names the live keys in the keyboard modes and none in the mouse modes', () => {
+    for (const m of ['hold', 'keyboard'] as const) {
+      expect(flightModeHint(m, 'I', 'K')).toMatch(/\bI\b.*\bK\b/);
+      expect(FLIGHT_MODE_LABELS[m]).toMatch(/^Keys/);
+    }
+    for (const m of ['follow', 'drag'] as const) {
+      expect(flightModeHint(m, '<up>', '<down>')).not.toMatch(/<up>|<down>/);
+      expect(FLIGHT_MODE_LABELS[m]).toMatch(/^Mouse/);
+    }
+  });
+});
 
 describe('pointer aim mapping (M18)', () => {
   it('screen centre means ride the ribbon line; offsets aim ±half span around it', () => {

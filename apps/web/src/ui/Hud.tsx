@@ -5,7 +5,12 @@ import type { GameEngine, HudSnapshot, LiveFrame, TourRowView } from '../game/en
 import { isGameMode } from '../game/engine.ts';
 import type { SandboxKey } from '../game/sandbox.ts';
 import { SANDBOX_LIMITS, SANDBOX_PRESETS } from '../game/sandbox.ts';
-import type { FlightControlMode } from '../game/flight-control.ts';
+import {
+  FLIGHT_MODE_LABELS,
+  FLIGHT_MODES,
+  flightModeHint,
+  type FlightControlMode,
+} from '../game/flight-control.ts';
 import { DIFFICULTY_LABELS, DIFFICULTY_TIERS, type DifficultyTier } from '../game/difficulty.ts';
 import { recordTags } from '../game/stats.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
@@ -892,8 +897,8 @@ function Hud({ engine }: { engine: GameEngine }) {
               Reset to defaults
             </button>
             <p className="dim">
-              Pick a control, then press a key — Tab, Escape and browser shortcuts stay with the
-              browser. Theater transport keys aren&rsquo;t remappable yet.
+              Pick a control, then press a key. Tab, Escape and browser shortcuts are reserved;
+              theater keys are fixed for now.
             </p>
           </details>
           <label>
@@ -954,42 +959,49 @@ function Hud({ engine }: { engine: GameEngine }) {
             Fly
             <select
               data-testid="hud-control-select"
+              aria-describedby="hud-control-hint"
               disabled={mpRoundLive}
               value={s.flightControl}
               onChange={(e) => engine.setFlightControl(e.target.value as FlightControlMode)}
             >
-              <option value="hold">Keys (attitude hold)</option>
-              <option value="keyboard">Keys (direct)</option>
-              <option value="follow">Mouse: follow</option>
-              <option value="drag">Mouse: drag</option>
+              {FLIGHT_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {FLIGHT_MODE_LABELS[m]}
+                </option>
+              ))}
             </select>
           </label>
-          {!mpOpen && s.mp.code === null && (
-            <button
-              type="button"
-              className="mp-open"
-              data-testid="hud-mp-open"
-              onClick={() => {
-                setMpOpen(true);
-                engine.mp.browseRecords(s.hillId); // M34: show what the server remembers
-              }}
-            >
-              Multiplayer
-            </button>
-          )}
-          <label>
-            Assist
-            <select
-              data-testid="hud-assist-select"
-              disabled={mpRoundLive}
-              value={s.assist}
-              onChange={(e) => engine.setAssist(e.target.value as AssistLevel)}
-            >
-              <option value="off">None</option>
-              <option value="standard">Standard</option>
-              <option value="beginner">Beginner</option>
-            </select>
-          </label>
+          <p className="dim control-hint" id="hud-control-hint" data-testid="hud-control-hint">
+            {flightModeHint(s.flightControl, kb('pitchUp'), kb('pitchDown'))}
+          </p>
+          <div className="mp-assist-row">
+            {!mpOpen && s.mp.code === null && (
+              <button
+                type="button"
+                className="mp-open"
+                data-testid="hud-mp-open"
+                onClick={() => {
+                  setMpOpen(true);
+                  engine.mp.browseRecords(s.hillId); // M34: show what the server remembers
+                }}
+              >
+                Multiplayer
+              </button>
+            )}
+            <label>
+              Assist
+              <select
+                data-testid="hud-assist-select"
+                disabled={mpRoundLive}
+                value={s.assist}
+                onChange={(e) => engine.setAssist(e.target.value as AssistLevel)}
+              >
+                <option value="off">None</option>
+                <option value="standard">Standard</option>
+                <option value="beginner">Beginner</option>
+              </select>
+            </label>
+          </div>
           {s.training && (
             <label>
               Drill
@@ -1134,7 +1146,18 @@ function Hud({ engine }: { engine: GameEngine }) {
                 : 'hold, release at the gate'}
             </li>
             <li>
-              <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd> trim the skis in flight
+              {s.flightControl === 'follow' || s.flightControl === 'drag' ? (
+                <>
+                  <kbd>Mouse</kbd>{' '}
+                  {s.flightControl === 'follow'
+                    ? 'point to aim the skis in flight'
+                    : 'push up or down to tilt the skis'}
+                </>
+              ) : (
+                <>
+                  <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd> trim the skis in flight
+                </>
+              )}
             </li>
             <li>
               <kbd>{kb('crouch')}</kbd> just before touchdown — telemark

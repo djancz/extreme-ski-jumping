@@ -140,6 +140,17 @@ test.describe('Phase 7 one-button scheme', () => {
     await expect.poll(async () => (await probe(page)).atStart).toBe(true);
     await expect(page.getByTestId('hud-start-card')).toContainText('Oslo');
 
+    // The menu explains the selected flight control and the start card agrees.
+    const hint = page.getByTestId('hud-control-hint');
+    const card = page.getByTestId('hud-start-card');
+    await expect(hint).toContainText('the jumper holds it');
+    await expect(card).toContainText('trim the skis');
+    await page.getByTestId('hud-control-select').selectOption('follow');
+    await expect(hint).toContainText('Aim with the cursor height');
+    await expect(card).toContainText('Mouse');
+    await expect(card).not.toContainText('trim the skis');
+    await page.getByTestId('hud-control-select').selectOption('hold');
+
     // Classic options through the production UI, persisted across reload.
     await page.getByTestId('hud-controls').locator('summary').click();
     await page.getByTestId('hud-takeoff-select').selectOption('hold');

@@ -1121,3 +1121,6 @@ recorded as ADRs or dated notes at the bottom of this file.
 - 2026-12-21: **Phase 7 opened — critical quality pass.** An independent review and fixes
   of playability, graphics, posture and controls.
 - 2026-12-22: a screenshot review left a list of remaining weak spots → Phase 7 WP8.
+- 2026-12-23: the four `Fly` options were not self-explanatory. Renamed (Keys: steady /
+  raw, Mouse: point / push) and the menu now explains the selected one. Behaviour and
+  stored setting values unchanged.

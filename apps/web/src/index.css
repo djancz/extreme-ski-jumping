@@ -148,6 +148,29 @@ body {
 .panel-tl p {
   margin: 2px 0;
 }
+/* Multiplayer and Assist share a row: a tablet in portrait must fit the whole
+   menu with every section open (e2e/mobile.spec.ts). */
+.mp-assist-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 6px;
+}
+.panel-tl .mp-assist-row label {
+  flex: 1;
+  margin-top: 0;
+}
+.panel-tl .mp-assist-row .mp-open {
+  margin: 0;
+}
+/* What the selected flight control does: wraps inside the drawer, never
+   widens it (the drawer sizes to its rows). */
+.panel-tl .control-hint {
+  width: 0;
+  min-width: 100%;
+  margin: 4px 0 6px;
+  line-height: 1.35;
+}
 .panel-tr {
   top: 14px;
   right: 14px;

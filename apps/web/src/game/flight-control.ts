@@ -23,7 +23,7 @@ import { clamp } from '@esj/shared';
  * Modes:
  *  hold       keys trim a held attitude target; FollowLoop flies there
  *             (Phase 7 default — see controls.ts AttitudeHold)
- *  keyboard   keys own pitch rate directly (classic bang-bang, "Keys (direct)")
+ *  keyboard   keys own pitch rate directly (classic bang-bang)
  *  follow     pointer aims relative to the ribbon; the loop flies there
  *  drag       vertical pointer velocity = pitch rate request (feather input;
  *             still pointer → neutral)
@@ -31,6 +31,29 @@ import { clamp } from '@esj/shared';
 
 export type FlightControlMode = 'hold' | 'keyboard' | 'follow' | 'drag';
 export const FLIGHT_MODES: readonly FlightControlMode[] = ['hold', 'keyboard', 'follow', 'drag'];
+
+/** Menu names: the device first, then what the player does with it. */
+export const FLIGHT_MODE_LABELS: Record<FlightControlMode, string> = {
+  hold: 'Keys: steady (recommended)',
+  keyboard: 'Keys: raw (hard)',
+  follow: 'Mouse: point',
+  drag: 'Mouse: push (hard)',
+};
+
+/** One short plain-language explanation per mode, shown under the selector.
+ *  `up`/`down` are the player's live key labels. */
+export function flightModeHint(mode: FlightControlMode, up: string, down: string): string {
+  switch (mode) {
+    case 'hold':
+      return `Tap ${up} or ${down} to set the ski angle; the jumper holds it. Raise it little by little as the green band climbs.`;
+    case 'keyboard':
+      return `${up} and ${down} turn the skis directly and nothing holds them for you. Hold ${up} too long and the jump stalls.`;
+    case 'follow':
+      return 'Aim with the cursor height. The middle of the screen rides the ideal line; higher or lower tilts the skis off it.';
+    case 'drag':
+      return 'Move the mouse up or down to tilt the skis, no button needed. When it stops, nothing holds them for you.';
+  }
+}
 
 /** Half-span of pointer-aim authority around the ribbon line, in deg [~]:
  * ±18° reaches past the band edges (±7°) and the stall edge with headroom. */
