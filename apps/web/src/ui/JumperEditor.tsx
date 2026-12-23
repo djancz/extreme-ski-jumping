@@ -238,6 +238,7 @@ export function JumperEditor({
   jumper,
   names,
   traitsOff,
+  settled,
   open,
   disabled,
 }: {
@@ -246,6 +247,8 @@ export function JumperEditor({
   names: AthleteNames;
   /** Abilities do not count right now: a room on equal terms, or the sandbox. */
   traitsOff: boolean;
+  /** A season has begun with this jumper: nobody else can finish it. */
+  settled: boolean;
   open: boolean;
   disabled: boolean;
 }) {
@@ -319,6 +322,8 @@ export function JumperEditor({
             {t('Jump as')}
             <select
               data-testid="je-pick"
+              disabled={settled}
+              title={settled ? t('A season is finished by the jumper who began it') : undefined}
               value={jumper.pick ?? ''}
               onChange={(e) => engine.setJumper({ pick: e.target.value || null })}
             >
@@ -473,6 +478,7 @@ export function JumperEditor({
                 {t('Races with')}
                 <select
                   data-testid="je-women"
+                  disabled={settled}
                   value={jumper.women ? 'w' : 'm'}
                   onChange={(e) => engine.setJumper({ women: e.target.value === 'w' })}
                 >

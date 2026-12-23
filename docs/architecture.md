@@ -147,6 +147,9 @@ input ──▶ command buffer ──▶ sim (240 Hz accumulator; Phase 2: Web W
   flattened onto the slope along the sunlight (`ground-shadow.ts`).
 - **Two passes per frame** on real hills: the far land with its own camera, then the venue
   (`backdrop.ts`, ADR-0019).
+- **Floodlights** (`floodlights.ts`) are real spotlights that join the scene only in evening weather,
+  two of them on the low tier and four above it. Changing their number compiles the lit materials
+  anew, so they are switched with the weather and never during a jump.
 - **Snow, sky and woods** are computed in shaders from world position and weather, without textures.
 - **Cameras** are pure functions over interpolated state + rig config; transitions use
   critically damped smoothing (`approach` from shared).
@@ -154,6 +157,16 @@ input ──▶ command buffer ──▶ sim (240 Hz accumulator; Phase 2: Web W
   catch-up budget (freeze-and-drop, not spiral).
 - Milestone 5 note: worker migration keeps this contract — worker posts snapshot/event
   batches; commands post inbound.
+
+Events and input (`apps/web/src/game/`):
+
+- `tournament.ts` runs any event described by a `TournamentFormat`; `season.ts` strings twenty of them
+  into a World Cup season and holds nothing but results, from which every standing is computed.
+- `broadcast.ts` picks the rivals that get airtime, flies them again from the seeds of the event into a
+  recording, and moves a cursor over it. The engine keeps the set of jumps nobody has seen yet, and the
+  board is drawn without them.
+- `gamepad.ts` turns the browser's controller state into the actions of `bindings.ts`; `ui/pad-menu.ts`
+  moves the focus over whatever controls are on screen.
 
 ## 8. Replays (`@esj/replay`)
 

@@ -84,6 +84,10 @@ test('rivals jump one after the other and give nothing away', async ({ page }) =
   expect(s).toMatchObject({ view: null, unseen: 0 });
   await expect(page.getByTestId('hud-lead')).toBeVisible();
   await expect(page.getByTestId('hud-season')).toContainText('1/20');
+  // The season belongs to the jumper it was begun with.
+  await page.getByTestId('hud-jumper-toggle').click();
+  await expect(page.getByTestId('je-pick')).toBeDisabled();
+  await page.getByTestId('hud-jumper-toggle').click();
 
   // Without the broadcast the event goes straight to the player.
   await page.getByTestId('hud-show-select').selectOption('off');

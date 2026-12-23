@@ -2377,6 +2377,7 @@ export class GameEngine {
 
   /** Record book (M21): honest aggregates over the local jump archive. */
   toggleStats(): void {
+    if (this.show) return; // the screen belongs to the broadcast
     this.statsOpen = !this.statsOpen;
     this.notify();
   }
@@ -2585,6 +2586,7 @@ export class GameEngine {
   /** Play any decoded replay (the last jump, or a loaded .esjreplay file). */
   openTheater(file: ReplayFile): void {
     this.closeTheater();
+    if (this.show) this.skipShow(); // a file dropped into a broadcast takes the stage
     const procSeed = parseProcSeed(file.header.hillId);
     if (!HILL_CATALOG[file.header.hillId] && procSeed === null) {
       this.replayError = t("Replay is from unknown hill '{hill}' — cannot stage it.", {
@@ -3031,6 +3033,11 @@ export class GameEngine {
     this.restart();
   }
 
+  /** The season on screen has a finished event: its jumper is settled. */
+  private seasonBegun(): boolean {
+    return this.mode === 'season' && (this.season?.results.length ?? 0) > 0;
+  }
+
   private seasonView(): SeasonView | null {
     if (this.mode !== 'season' || !this.season) return null;
     // While the rest is still being shown, the standing is the one from before.
@@ -3085,8 +3092,14 @@ export class GameEngine {
     return activeJumper(this.jumper, this.names);
   }
 
-  setJumper(patch: Partial<MyJumper>): void {
+  setJumper(change: Partial<MyJumper>): void {
     const before = this.active();
+    const patch = { ...change };
+    if (this.seasonBegun()) {
+      // A season is jumped to its end by the one who began it.
+      delete patch.pick;
+      delete patch.women;
+    }
     this.jumper = {
       ...this.jumper,
       ...patch,

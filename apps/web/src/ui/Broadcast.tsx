@@ -30,7 +30,7 @@ export function Broadcast({
       {leaders.length > 0 && !slow && (
         <ol className="tv-board" data-testid="tv-board">
           {leaders.map((r) => (
-            <li key={r.name} className={r.isPlayer ? 'tv-me' : undefined}>
+            <li key={r.bib} className={r.isPlayer ? 'tv-me' : undefined}>
               <span className="tv-place">{r.rank}</span>
               <Flag nation={r.country} />
               <span className="tv-who">{r.isPlayer ? s.active.name || t('YOU') : r.name}</span>

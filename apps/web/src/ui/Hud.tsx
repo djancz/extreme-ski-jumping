@@ -928,6 +928,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             jumper={s.jumper}
             names={s.names}
             traitsOff={s.traitsOff}
+            settled={s.season !== null && s.season.done > 0}
             open={s.jumperPreview}
             disabled={mpRoundLive || !!s.theater || (!s.atStart && s.phase !== 'stopped')}
           />
