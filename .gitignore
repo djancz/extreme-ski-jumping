@@ -30,3 +30,5 @@ test-results/
 playwright-report/
 # M34 history store (SQLite) — operational data, never committed
 apps/server/data/
+# Local playtest notes
+docs/playtest/
