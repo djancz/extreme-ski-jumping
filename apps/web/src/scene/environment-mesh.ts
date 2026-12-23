@@ -188,12 +188,11 @@ function plantFor(kind: PlantKind): {
   tint: (t: number) => THREE.Color;
 } {
   if (kind === 'charred') {
-    // Dead, burnt spruces: a spike and three stubs.
+    // Dead, burnt spruces: a spike and two stubs.
     const parts = mergeParts([
       box(0.34, 6.2, 0.34, 0, 3.1, 0, 0x2b2523),
       box(2.2, 0.2, 0.2, 0.5, 2.4, 0, 0x231e1c, 0.4),
       box(1.7, 0.18, 0.18, -0.3, 3.5, 0, 0x231e1c, 2.2),
-      box(1.1, 0.16, 0.16, 0.2, 4.5, 0, 0x2b2523, 1.3),
     ]);
     return { crown: parts, tint: (t) => _color.setScalar(0.7 + t * 0.6) };
   }

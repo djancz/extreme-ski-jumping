@@ -108,12 +108,15 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
     fogFarK: 0.5,
     sunColor: '#ff9e5e',
     sunIntensity: 1.7,
-    sunAzimuthDeg: 95,
-    sunElevationDeg: 7,
+    // From the valley, but on the cameras' side of the hill.
+    sunAzimuthDeg: 62,
+    sunElevationDeg: 9,
     hemiSky: '#5f6f92',
     hemiGround: '#6d5a4e',
-    hemiIntensity: 0.7,
-    exposure: 1.25,
+    // Phase 8: enough sky light that the jumper, seen against the low sun, is a
+    // body and not a silhouette — balance has to be readable at every hour.
+    hemiIntensity: 1.22,
+    exposure: 1.33,
     snowfall: 0,
   },
   night: {

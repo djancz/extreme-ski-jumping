@@ -48,7 +48,11 @@ describe('visual identity environment plan (M19)', () => {
         ...plan.towers.flatMap((t) => [t.x, t.y, t.z, t.height]),
         ...plan.flags.flatMap((t) => [t.x, t.y, t.z, t.rot]),
       ];
-      for (const n of nums) expect(Number.isFinite(n)).toBe(true);
+      // One assertion per hill: half a million expect() calls took seconds.
+      expect(
+        nums.filter((n) => !Number.isFinite(n)),
+        def.id,
+      ).toEqual([]);
     }
   });
 
@@ -215,20 +219,25 @@ describe('WP8 terraced stands', () => {
       const built = buildHill(def);
       const plan = planEnvironment(built, 'high');
       expect(plan.crowd.length).toBeGreaterThan(0);
-      for (const c of plan.crowd) {
+      // Every misplaced spectator, judged at once (thousands per hill).
+      const wrong = plan.crowd.filter((c) => {
         const st = plan.stands.find(
           (q) => Math.abs(c.x - q.x) <= q.w / 2 + 0.5 && Math.abs(c.z - q.z) <= q.d / 2 + 0.01,
-        )!;
-        expect(st, `${def.id} crowd ${c.x},${c.z}`).toBeTruthy();
+        );
+        if (!st) return true;
         const depth = (c.z - (st.z - st.side * (st.d / 2))) * st.side;
-        expect(depth).toBeGreaterThan(0);
-        expect(depth).toBeLessThan(st.d);
         const { steps } = standTerraces(st);
         const step = Math.min(steps - 1, Math.floor(depth / TERRACE_STEP_D));
-        expect(c.y).toBeCloseTo(st.y + st.height + (step + 1) * TERRACE_STEP_RISE, 6);
-        expect(c.s).toBeGreaterThanOrEqual(0.92);
-        expect(c.s).toBeLessThanOrEqual(1.06);
-      }
+        const y = st.y + st.height + (step + 1) * TERRACE_STEP_RISE;
+        return !(
+          depth > 0 &&
+          depth < st.d &&
+          Math.abs(c.y - y) < 1e-6 &&
+          c.s >= 0.92 &&
+          c.s <= 1.06
+        );
+      });
+      expect(wrong, def.id).toEqual([]);
     }
   });
 
