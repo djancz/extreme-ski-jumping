@@ -8,6 +8,7 @@ import {
   type TourState,
   type TournamentProfile,
 } from './tournament.ts';
+import { fx, msg, t } from '../i18n.ts';
 
 /**
  * M37 — career v1 (ADR-0015): a local profile in `localStorage`, a
@@ -67,10 +68,10 @@ export interface Division {
 }
 
 export const DIVISIONS: readonly Division[] = [
-  { tier: 'club', name: 'Club', promoteTop: 15 },
-  { tier: 'continental', name: 'Continental Cup', promoteTop: 10 },
-  { tier: 'world-cup', name: 'World Cup', promoteTop: 8 },
-  { tier: 'legend', name: 'Legend', promoteTop: null },
+  { tier: 'club', name: msg('Club'), promoteTop: 15 },
+  { tier: 'continental', name: msg('Continental Cup'), promoteTop: 10 },
+  { tier: 'world-cup', name: msg('World Cup'), promoteTop: 8 },
+  { tier: 'legend', name: msg('Legend'), promoteTop: null },
 ];
 
 /** Season scoring (game-defined, approximated lineage — see module header). */
@@ -379,30 +380,30 @@ function cleanWeekend(w: CareerWeekend): CareerWeekend {
 function tagText(w: CareerWeekend): string {
   if (!w.ranked) {
     return w.mixed
-      ? 'profile/assist changed — cannot promote'
+      ? t('profile/assist changed — cannot promote')
       : w.assist !== 'off'
-        ? `assist ${w.assist} — cannot promote`
-        : `${w.profileId} profile — cannot promote`;
+        ? t('assist {level} — cannot promote', { level: t(w.assist) })
+        : t('{profile} profile — cannot promote', { profile: t(w.profileId) });
   }
-  if (w.cupFinish === null) return 'did not qualify';
-  if (w.seasonPts === 0) return 'no season points outside the top 30';
-  return `${w.seasonPts} season pts`;
+  if (w.cupFinish === null) return t('did not qualify');
+  if (w.seasonPts === 0) return t('no season points outside the top 30');
+  return t('{n} season pts', { n: w.seasonPts });
 }
 
 export function weekendText(w: CareerWeekend): string {
   const res =
     w.cupFinish !== null ? `P${w.cupFinish}/${w.finishers}` : `DNQ P${w.dnqRank}/${w.starters}`;
-  const pts = w.cupFinish !== null ? ` · ${w.cupPoints.toFixed(1)} cup pts` : '';
-  const ghost = w.beatGhost === true ? ' · beat a verified MP jump' : '';
-  return `S${w.seasonNum}·W${w.weekendIdx + 1} ${DIVISIONS[w.divisionIdx]!.name} — ${res}${pts}${ghost} · ${tagText(w)}`;
+  const pts = w.cupFinish !== null ? ` · ${t('{pts} cup pts', { pts: fx(w.cupPoints, 1) })}` : '';
+  const ghost = w.beatGhost === true ? ` · ${t('beat a verified MP jump')}` : '';
+  return `S${w.seasonNum}·W${w.weekendIdx + 1} ${t(DIVISIONS[w.divisionIdx]!.name)} — ${res}${pts}${ghost} · ${tagText(w)}`;
 }
 
 function bookingNote(w: CareerWeekend): string {
   const res =
     w.cupFinish !== null
-      ? `P${w.cupFinish}/${w.finishers} (${w.cupPoints.toFixed(1)} cup pts)`
-      : `did not qualify — P${w.dnqRank}/${w.starters}`;
-  return `Weekend ${w.weekendIdx + 1} booked — ${res}${w.ranked ? '' : ` · ${tagText(w)}`}`;
+      ? `P${w.cupFinish}/${w.finishers} (${t('{pts} cup pts', { pts: fx(w.cupPoints, 1) })})`
+      : `${t('did not qualify')} — P${w.dnqRank}/${w.starters}`;
+  return `${t('Weekend {i} booked', { i: w.weekendIdx + 1 })} — ${res}${w.ranked ? '' : ` · ${tagText(w)}`}`;
 }
 
 function seasonNote(season: CareerSeason, promoted: boolean, nextDivisionIdx: number): string {
@@ -412,13 +413,20 @@ function seasonNote(season: CareerSeason, promoted: boolean, nextDivisionIdx: nu
     .filter((w) => w.ranked && w.cupFinish !== null)
     .map((w) => w.cupFinish!)
     .sort((a, b) => a - b)[0];
-  const head = `Season ${season.seasonNum} closed — ${pts} pts, best clean finish ${
-    best === undefined ? 'none' : `P${best}`
-  }`;
-  if (promoted) return `${head} → promoted to ${DIVISIONS[nextDivisionIdx]!.name}`;
+  const head = t('Season {i} closed — {pts} pts, best clean finish {best}', {
+    i: season.seasonNum,
+    pts,
+    best: best === undefined ? t('none') : `P${best}`,
+  });
+  if (promoted)
+    return `${head} → ${t('promoted to {division}', { division: t(DIVISIONS[nextDivisionIdx]!.name) })}`;
   return d.promoteTop === null
-    ? `${head} — ${d.name} is the top division`
-    : `${head} — top ${d.promoteTop} promotes; Season ${season.seasonNum + 1} starts in ${d.name}`;
+    ? `${head} — ${t('{division} is the top division', { division: t(d.name) })}`
+    : `${head} — ${t('top {top} promotes; Season {i} starts in {division}', {
+        top: d.promoteTop,
+        i: season.seasonNum + 1,
+        division: t(d.name),
+      })}`;
 }
 
 /**
@@ -662,23 +670,31 @@ export interface Achievement {
 /** Game-defined badges (honesty: nothing is stored — earnedAchievements
  *  recomputes them from validated booked results on every view). */
 export const ACHIEVEMENTS: readonly Achievement[] = [
-  { id: 'first-finish', name: 'First cup finish', text: 'Finish a Four Hills weekend' },
-  { id: 'podium', name: 'Podium', text: 'A top-3 cup finish' },
-  { id: 'win', name: 'Event win', text: 'Win a Four Hills weekend' },
+  { id: 'first-finish', name: msg('First cup finish'), text: msg('Finish a Four Hills weekend') },
+  { id: 'podium', name: msg('Podium'), text: msg('A top-3 cup finish') },
+  { id: 'win', name: msg('Event win'), text: msg('Win a Four Hills weekend') },
   {
     id: 'clean-weekend',
-    name: 'Clean weekend',
-    text: 'A weekend flown realistic, no assist, no swaps',
+    name: msg('Clean weekend'),
+    text: msg('A weekend flown realistic, no assist, no swaps'),
   },
-  { id: 'clean-season', name: 'Clean season', text: 'Every weekend of a closed season clean' },
-  { id: 'iron-season', name: 'Full season', text: 'Close a season without a single DNQ' },
-  { id: 'promoted', name: 'Promotion', text: 'End a season promoted' },
-  { id: 'legend', name: 'Legend division', text: 'Play in the top division' },
-  { id: 'rival-scalp', name: 'Beat a pro', text: 'Out-point a named circuit rival over a weekend' },
+  {
+    id: 'clean-season',
+    name: msg('Clean season'),
+    text: msg('Every weekend of a closed season clean'),
+  },
+  { id: 'iron-season', name: msg('Full season'), text: msg('Close a season without a single DNQ') },
+  { id: 'promoted', name: msg('Promotion'), text: msg('End a season promoted') },
+  { id: 'legend', name: msg('Legend division'), text: msg('Play in the top division') },
+  {
+    id: 'rival-scalp',
+    name: msg('Beat a pro'),
+    text: msg('Out-point a named circuit rival over a weekend'),
+  },
   {
     id: 'ghost-breaker',
-    name: 'Ghost breaker',
-    text: 'Out-point a verified multiplayer jump in qualification',
+    name: msg('Ghost breaker'),
+    text: msg('Out-point a verified multiplayer jump in qualification'),
   },
 ];
 

@@ -152,6 +152,12 @@ stronger takeoff, milder gusts), `extreme` (fictional-hill physics with optional
    Implemented (M13): Training mode with four drills (land-on-K, telemark, quiet-flight,
    all-in-one). Drills judge the real jump's observables — never a separate minigame, in
    keeping with the "minigame-free progression" principle; no records/points in training.
+   Phase 10 adds **Balance only** (Sport physics): the run starts 2.5 s before the edge, the
+   takeoff presses itself, and the verdict is the share of the flight in the green of the gauge
+   (80 % passes, on your feet). Five gust strengths, ×0.6 to ×2.6 of a normal day; two passes in a
+   row move up and the level is remembered. Every miss ends with one piece of advice. It opens on
+   Planica, where the levels were measured; any other hill can be picked afterwards, but small hills
+   hardly upset the balance and the giants are far harder.
 2. **Competition vs. AI** (Phase 2): bots run the same sim with policy-driven inputs
    (never random distances); difficulty controls skill/consistency/risk.
    Implemented (M9–M10, M20): the difficulty axes are real UI choices — a **Field**
@@ -259,6 +265,9 @@ the simulation (wind stays the sim's own input), so replays and records are
 condition-independent. The HUD Weather select pins a condition (persisted);
 `auto` resolves deterministically from hill identity, so each hill keeps its look
 — no wall clock anywhere in staging.
+
+**Language (Phase 10, ADR-0018):** English or Czech, switched beside the hill size in the menu and
+remembered. A Czech or Slovak browser starts in Czech.
 
 ## 10. Cameras
 

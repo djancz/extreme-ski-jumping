@@ -13,6 +13,7 @@
 import type { HillDefinition } from '@esj/hills';
 import type { ProfileId } from '@esj/sim';
 import { buildMeet } from './meet.ts';
+import { fx, t } from '../i18n.ts';
 
 /** Hill size beyond which flights take minutes, not seconds (m). */
 export const GIANT_HS_M = 400;
@@ -48,6 +49,11 @@ export function extremeLadder(hills: readonly HillDefinition[]): HillDefinition[
     .sort((a, b) => a.hsM - b.hsM || a.id.localeCompare(b.id));
 }
 
+/** The bar in one sentence, in the language on screen. */
+export function challengeLabel(rivalName: string, targetM: number): string {
+  return t("Beat {name}'s {m} m — and telemark it", { name: rivalName, m: fx(targetM, 1) });
+}
+
 /** The bar for one hill+profile, computed from the deterministic legend field. */
 export function challengeFor(hill: HillDefinition, profileId: ProfileId): ExtremeChallenge {
   // A giant hill keeps a rival in the air for minutes: fly only the best one.
@@ -57,7 +63,7 @@ export function challengeFor(hill: HillDefinition, profileId: ProfileId): Extrem
   return {
     rivalName: top.name,
     targetM: top.distanceM,
-    label: `Beat ${top.name}'s ${top.distanceM.toFixed(1)} m — and telemark it`,
+    label: challengeLabel(top.name, top.distanceM),
   };
 }
 
@@ -70,18 +76,32 @@ export function judgeChallenge(
   if (beat && telemark)
     return {
       pass: true,
-      label: `Challenge beaten — ${jump.distanceM.toFixed(1)} m past ${ch.rivalName}`,
+      label: t('Challenge beaten — {m} m past {name}', {
+        m: fx(jump.distanceM, 1),
+        name: ch.rivalName,
+      }),
     };
   if (beat)
     return {
       pass: false,
-      label: `${jump.distanceM.toFixed(1)} m clears the bar, but no telemark — not the full challenge`,
+      label: t('{m} m clears the bar, but no telemark — not the full challenge', {
+        m: fx(jump.distanceM, 1),
+      }),
     };
   if (jump.outcome === 'fall' || jump.outcome === 'crash' || jump.outcome === 'jump-out')
-    return { pass: false, label: `Down — ${ch.rivalName} still holds ${ch.targetM.toFixed(1)} m` };
+    return {
+      pass: false,
+      label: t('Down — {name} still holds {m} m', {
+        name: ch.rivalName,
+        m: fx(ch.targetM, 1),
+      }),
+    };
   return {
     pass: false,
-    label: `${(ch.targetM - jump.distanceM).toFixed(1)} m short of ${ch.rivalName}`,
+    label: t('{m} m short of {name}', {
+      m: fx(ch.targetM - jump.distanceM, 1),
+      name: ch.rivalName,
+    }),
   };
 }
 

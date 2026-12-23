@@ -1,3 +1,4 @@
+import { msg, t } from '../i18n.ts';
 /**
  * Remappable keyboard bindings (M42, design §12) — pure data layer.
  *
@@ -67,24 +68,24 @@ export const DEFAULT_BINDINGS: BindingMap = {
 
 /** Human names for the Controls panel and conflict refusals. */
 export const ACTION_LABELS: Record<BindAction, string> = {
-  crouch: 'crouch/takeoff',
-  pitchUp: 'pitch up',
-  pitchDown: 'pitch down',
-  vOpen: 'V-style',
-  telemark: 'telemark',
-  restart: 'restart',
-  cycleCamera: 'cycle camera',
-  camera1: 'camera 1',
-  camera2: 'camera 2',
-  camera3: 'camera 3',
-  camera4: 'camera 4',
-  camera5: 'camera 5',
-  camera6: 'camera 6',
-  overlay: 'debug overlay',
-  stats: 'record book',
-  theater: 'replay theater',
-  mute: 'mute sound',
-  ribbon: 'flight ribbon',
+  crouch: msg('crouch/takeoff'),
+  pitchUp: msg('pitch up'),
+  pitchDown: msg('pitch down'),
+  vOpen: msg('V-style'),
+  telemark: msg('telemark'),
+  restart: msg('restart'),
+  cycleCamera: msg('cycle camera'),
+  camera1: msg('camera 1'),
+  camera2: msg('camera 2'),
+  camera3: msg('camera 3'),
+  camera4: msg('camera 4'),
+  camera5: msg('camera 5'),
+  camera6: msg('camera 6'),
+  overlay: msg('debug overlay'),
+  stats: msg('record book'),
+  theater: msg('replay theater'),
+  mute: msg('mute sound'),
+  ribbon: msg('flight ribbon'),
 };
 
 const LETTERS = Array.from({ length: 26 }, (_, i) => `Key${String.fromCharCode(65 + i)}`);
@@ -151,12 +152,18 @@ export function withBinding(map: BindingMap, action: BindAction, code: string): 
   if (!REBINDABLE_CODES.has(code)) {
     return {
       map,
-      error: `${codeLabel(code)} is reserved for browser or menu navigation`,
+      error: t('{key} is reserved for browser or menu navigation', { key: codeLabel(code) }),
     };
   }
   const owner = flattenBindings(map)[code];
   if (owner !== undefined && owner !== action) {
-    return { map, error: `${codeLabel(code)} already belongs to ${ACTION_LABELS[owner]}` };
+    return {
+      map,
+      error: t('{key} already belongs to {action}', {
+        key: codeLabel(code),
+        action: t(ACTION_LABELS[owner]),
+      }),
+    };
   }
   const next: BindingMap = { ...map };
   next[action] = [code];
@@ -212,7 +219,7 @@ export function codeLabel(code: string): string {
   const digit = /^Digit([0-9])$/.exec(code);
   if (digit) return digit[1]!;
   const special: Record<string, string> = {
-    Space: 'Space',
+    Space: t('Space'),
     Enter: 'Enter',
     ArrowUp: '↑',
     ArrowDown: '↓',
@@ -229,5 +236,5 @@ export function labelList(map: BindingMap, action: BindAction): string {
 
 /** One-line honest summary per customized action, for the custom chip. */
 export function customSummary(map: BindingMap): string[] {
-  return customActions(map).map((a) => `${ACTION_LABELS[a]} ${labelList(map, a)}`);
+  return customActions(map).map((a) => `${t(ACTION_LABELS[a])} ${labelList(map, a)}`);
 }

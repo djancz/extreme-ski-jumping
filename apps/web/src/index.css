@@ -1394,6 +1394,27 @@ kbd {
   display: none !important;
 }
 
+/* Hill size and language share a line, so the switch costs the menu no height. */
+.hill-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.panel-tl .lang-select {
+  font-size: 12px;
+  padding: 1px 4px;
+}
+.panel-tl.collapsed .lang-select {
+  display: none;
+}
+/* On a laptop the centred card would cover the lower rows of the open menu. */
+@media (min-width: 1050px) and (max-width: 1460px) {
+  .start-card {
+    left: max(50%, 726px);
+  }
+}
+
 /* Menu drawer: collapsed = the hill chip + honesty labels only. */
 .tl-head {
   display: flex;

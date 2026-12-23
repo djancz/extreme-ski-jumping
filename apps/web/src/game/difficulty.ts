@@ -1,4 +1,5 @@
 import type { BotDef } from './meet.ts';
+import { msg } from '../i18n.ts';
 
 /**
  * Difficulty axes (Phase 2 M20), per game-design §6: "difficulty controls
@@ -24,10 +25,10 @@ export const DIFFICULTY_TIERS: readonly DifficultyTier[] = [
 export const DEFAULT_DIFFICULTY: DifficultyTier = 'world-cup';
 
 export const DIFFICULTY_LABELS: Record<DifficultyTier, string> = {
-  club: 'Club',
-  continental: 'Continental Cup',
-  'world-cup': 'World Cup',
-  legend: 'Legend',
+  club: msg('Club'),
+  continental: msg('Continental Cup'),
+  'world-cup': msg('World Cup'),
+  legend: msg('Legend'),
 };
 
 export function isDifficultyTier(v: unknown): v is DifficultyTier {

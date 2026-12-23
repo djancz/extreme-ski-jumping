@@ -4,6 +4,7 @@ import { getHill } from '@esj/hills';
 import { createRng, type Rng } from '@esj/shared';
 import { scaleBots, type DifficultyTier } from './difficulty.ts';
 import { BOTS, scoreJumpResult } from './meet.ts';
+import { msg, t } from '../i18n.ts';
 
 /**
  * M36 — tournament engine v1 (ADR-0015): one complete Four-Hills-style event.
@@ -41,7 +42,7 @@ export interface TournamentFormat {
 
 export const FOUR_HILLS: TournamentFormat = {
   id: 'four-hills',
-  name: 'Four Hills Tournament',
+  name: msg('Four Hills Tournament'),
   stageHills: [
     'oberstdorf-137', // qualification
     'oberstdorf-137', // cup round 1
@@ -444,7 +445,7 @@ export function playerBib(s: TourState): number {
 }
 
 export function stageLabel(s: TourState): string {
-  return s.stageIdx === 0 ? 'Qualification' : `Cup round ${s.stageIdx}/4`;
+  return s.stageIdx === 0 ? t('Qualification') : t('Cup round {i}/4', { i: s.stageIdx });
 }
 
 export function stageHillId(s: TourState): string {

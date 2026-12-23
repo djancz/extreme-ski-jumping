@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { GameEngine } from '../game/engine.ts';
+import { t } from '../i18n.ts';
 
 /**
  * Balance gauge (Phase 8): rides beside the jumper so the eyes stay on the
@@ -59,7 +60,7 @@ export function BalanceGauge({
         <kbd>{downKey}</kbd>
       </div>
       <div ref={gust} className="bl-gust" data-testid="hud-gust">
-        gust
+        {t('gust')}
       </div>
     </div>
   );

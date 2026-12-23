@@ -1,4 +1,5 @@
 import type { QualityTier } from '../scene/scene.ts';
+import { fx, t } from '../i18n.ts';
 
 /**
  * M41 advanced graphics: the three tiers stay as presets, and each
@@ -110,12 +111,17 @@ export function resolveGraphics(tier: QualityTier, tweaks: GraphicsTweaks): Reso
 
   const deviations: string[] = [];
   if (s.shadows !== preset.shadows)
-    deviations.push(s.shadows ? 'shadows forced on' : 'shadows off');
-  if (s.pixelRatioCap !== preset.pixelRatioCap) deviations.push(`${s.pixelRatioCap}× render scale`);
+    deviations.push(s.shadows ? t('shadows forced on') : t('shadows off'));
+  if (s.pixelRatioCap !== preset.pixelRatioCap)
+    deviations.push(
+      t('{x}× render scale', {
+        x: fx(s.pixelRatioCap, s.pixelRatioCap % 1 ? 2 : 0).replace(/0$/, ''),
+      }),
+    );
   if (s.dressingScale !== preset.dressingScale)
-    deviations.push(s.dressingScale === 0 ? 'dressing off' : 'sparse dressing');
-  if (s.snow !== preset.snow) deviations.push('snowfall off');
-  if (s.ribbon !== preset.ribbon) deviations.push('flight ribbon hidden');
+    deviations.push(s.dressingScale === 0 ? t('dressing off') : t('sparse dressing'));
+  if (s.snow !== preset.snow) deviations.push(t('snowfall off'));
+  if (s.ribbon !== preset.ribbon) deviations.push(t('flight ribbon hidden'));
   return { settings: s, deviations };
 }
 

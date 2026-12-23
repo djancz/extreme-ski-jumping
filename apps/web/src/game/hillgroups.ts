@@ -1,4 +1,5 @@
 import { HILL_CATALOG, type HillDefinition } from '@esj/hills';
+import { fx, msg, t } from '../i18n.ts';
 
 /**
  * How hills are grouped for the player (Phase 8): real venues, places that do
@@ -8,10 +9,10 @@ import { HILL_CATALOG, type HillDefinition } from '@esj/hills';
 export type HillGroup = 'training' | 'real' | 'fictional' | 'giant';
 export const HILL_GROUPS: readonly HillGroup[] = ['training', 'real', 'fictional', 'giant'];
 export const HILL_GROUP_LABELS: Record<HillGroup, string> = {
-  training: 'Training',
-  real: 'Real hills',
-  fictional: '✦ Fictional places',
-  giant: '✦ Giants',
+  training: msg('Training'),
+  real: msg('Real hills'),
+  fictional: msg('✦ Fictional places'),
+  giant: msg('✦ Giants'),
 };
 
 export function hillGroup(h: Pick<HillDefinition, 'category' | 'theme' | 'id'>): HillGroup {
@@ -39,13 +40,15 @@ export function fictionalLabels(h: HillDefinition): string[] {
   const out: string[] = [];
   const g = h.physics?.gravityScale ?? 1;
   const rho = h.physics?.airDensityScale ?? 1;
-  if (g !== 1) out.push(`fictional hill — gravity ×${g.toFixed(2)}`);
-  if (rho !== 1) out.push(`fictional hill — air density ×${rho.toFixed(2)}`);
+  if (g !== 1) out.push(t('fictional hill — gravity ×{x}', { x: fx(g, 2) }));
+  if (rho !== 1) out.push(t('fictional hill — air density ×{x}', { x: fx(rho, 2) }));
   if (out.length === 0)
     out.push(
       h.country === '???'
-        ? 'fictional hill — real physics, made-up place'
-        : `fictional hill on a real mountain — real physics, air of ${h.environment.altitudeM.toLocaleString('en-US').replace(',', ' ')} m`,
+        ? t('fictional hill — real physics, made-up place')
+        : t('fictional hill on a real mountain — real physics, air of {m} m', {
+            m: h.environment.altitudeM.toLocaleString('en-US').replace(',', ' '),
+          }),
     );
   return out;
 }

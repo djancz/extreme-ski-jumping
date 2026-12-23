@@ -13,6 +13,7 @@
  */
 import { stateAtTick, type ReplayFile } from '@esj/replay';
 import type { SimEvent, SimState } from '@esj/sim';
+import { t } from '../i18n.ts';
 
 /** Everything the ghost UI needs to announce about a source replay. */
 export interface GhostInfo {
@@ -34,7 +35,7 @@ export function ghostInfo(file: ReplayFile): GhostInfo | null {
     (e): e is Extract<SimEvent, { kind: 'landing' }> => e.kind === 'landing',
   );
   return {
-    player: file.header.player ?? 'a ghost pilot',
+    player: file.header.player ?? t('a ghost pilot'),
     hillId: file.header.hillId,
     profileId: file.header.profileId,
     distanceM: file.header.distanceM ?? landing?.distanceM ?? null,
@@ -50,13 +51,19 @@ export function ghostRejectReason(
   liveTickRateHz: number,
 ): string | null {
   if (!ghostInfo(file)) {
-    return 'Replay has no takeoff mark — nothing to fly against.';
+    return t('Replay has no takeoff mark — nothing to fly against.');
   }
   if (file.header.tickRateHz !== liveTickRateHz) {
-    return `Replay ticks at ${file.header.tickRateHz} Hz — this game runs ${liveTickRateHz} Hz, so its timeline cannot sync.`;
+    return t('Replay ticks at {a} Hz — this game runs {b} Hz, so its timeline cannot sync.', {
+      a: file.header.tickRateHz,
+      b: liveTickRateHz,
+    });
   }
   if (file.header.hillId !== currentHillId) {
-    return `That replay flew '${file.header.hillId}' — you are on '${currentHillId}'. Fly the same hill to race it.`;
+    return t("That replay flew '{a}' — you are on '{b}'. Fly the same hill to race it.", {
+      a: file.header.hillId,
+      b: currentHillId,
+    });
   }
   return null;
 }

@@ -1,5 +1,6 @@
 import { clamp } from '@esj/shared';
 import type { BalanceParams } from '@esj/sim';
+import { msg, t } from '../i18n.ts';
 
 /**
  * Balance in the web client (Phase 8, ADR-0017): turning keys or the mouse
@@ -13,8 +14,8 @@ import type { BalanceParams } from '@esj/sim';
 export type BalanceControl = 'keys' | 'mouse';
 export const BALANCE_CONTROLS: readonly BalanceControl[] = ['keys', 'mouse'];
 export const BALANCE_CONTROL_LABELS: Record<BalanceControl, string> = {
-  keys: 'Keys',
-  mouse: 'Mouse',
+  keys: msg('Keys'),
+  mouse: msg('Mouse'),
 };
 
 export function isBalanceControl(v: unknown): v is BalanceControl {
@@ -24,8 +25,13 @@ export function isBalanceControl(v: unknown): v is BalanceControl {
 /** Two short sentences under the selector; `up`/`down` are live key labels. */
 export function balanceControlHint(c: BalanceControl, up: string, down: string): string {
   return c === 'keys'
-    ? `Near the middle you fly by yourself; gusts push you out. ${down} leans forward, ${up} leans back.`
-    : 'Near the middle you fly by yourself; gusts push you out. Cursor up leans back, down leans forward.';
+    ? t(
+        'Near the middle you fly by yourself; gusts push you out. {down} leans forward, {up} leans back.',
+        { up, down },
+      )
+    : t(
+        'Near the middle you fly by yourself; gusts push you out. Cursor up leans back, down leans forward.',
+      );
 }
 
 /** A body takes a moment to move its weight; also what makes a tap a small
@@ -117,15 +123,18 @@ export interface TumbleFacts {
 
 /** One sentence: which way it went and the likeliest reason. */
 export function tumbleReason(f: TumbleFacts): string {
-  const way = f.direction > 0 ? 'Tipped over backwards' : 'Tipped over the ski tips';
+  const way = f.direction > 0 ? t('Tipped over backwards') : t('Tipped over the ski tips');
   const err = f.takeoffErrMs ?? 0;
+  const say = (why: string): string => `${way}: ${why}`;
   if (f.takeoffErrMs !== null && Math.abs(err) >= 60 && Math.sign(err) === Math.sign(f.direction)) {
     if (f.ageS < 2.5)
-      return `${way}: the ${err > 0 ? 'late' : 'early'} takeoff threw you ${err > 0 ? 'back' : 'forward'}`;
+      return say(
+        err > 0 ? t('the late takeoff threw you back') : t('the early takeoff threw you forward'),
+      );
   }
   if (Math.abs(f.gustMs) >= 1.2 && Math.sign(f.gustMs) === Math.sign(f.direction))
-    return `${way}: a gust caught you, lean against it as soon as it is announced`;
-  return f.direction > 0 ? `${way}: lean forward earlier` : `${way}: lean back earlier`;
+    return say(t('a gust caught you, lean against it as soon as it is announced'));
+  return say(f.direction > 0 ? t('lean forward earlier') : t('lean back earlier'));
 }
 
 /** Why a jump that never tumbled still went down or lost its telemark. */
@@ -135,10 +144,12 @@ export function unsettledNote(
   b: BalanceParams,
 ): string | null {
   if (unsteadyDeg <= b.steadyDeg) return null;
-  const lean = devDeg > 0 ? 'leaning back' : 'leaning forward';
+  const deg = Math.abs(devDeg).toFixed(0);
+  const lean =
+    devDeg > 0 ? t('leaning back {deg}°', { deg }) : t('leaning forward {deg}°', { deg });
   return unsteadyDeg >= b.unsteadyFallDeg
-    ? `Landed out of balance, ${lean} ${Math.abs(devDeg).toFixed(0)}°`
-    : `Too unsettled for a telemark, ${lean} ${Math.abs(devDeg).toFixed(0)}°`;
+    ? `${t('Landed out of balance')}, ${lean}`
+    : `${t('Too unsettled for a telemark')}, ${lean}`;
 }
 
 /** Falls in a row after which the result suggests the Standard assist. */

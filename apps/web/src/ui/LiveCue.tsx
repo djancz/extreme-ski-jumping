@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { GameEngine, LiveFrame } from '../game/engine.ts';
+import { t } from '../i18n.ts';
 
 /**
  * Per-frame HUD channel (Phase 7, critical review P6/P9). The React snapshot
@@ -84,7 +85,7 @@ export function TimingBar({ engine, keyLabel }: { engine: GameEngine; keyLabel: 
         <div ref={marker} className="tb-marker" />
       </div>
       <div className="tb-label">
-        <kbd>{keyLabel}</kbd> at the gate
+        <kbd>{keyLabel}</kbd> {t('at the gate')}
       </div>
     </div>
   );

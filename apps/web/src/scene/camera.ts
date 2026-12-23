@@ -2,6 +2,7 @@ import type { BuiltHill } from '@esj/hills';
 import type { SimState } from '@esj/sim';
 import { onStartBar } from './jumper-pose.ts';
 import { terrainFor, venueScale } from './terrain.ts';
+import { msg } from '../i18n.ts';
 
 /**
  * Broadcast camera rigs (roadmap M12, docs/game-design.md §10).
@@ -23,12 +24,12 @@ export const CAMERA_MODES: CameraMode[] = [
 ];
 
 export const CAMERA_LABELS: Record<CameraMode, string> = {
-  side: 'Side follow',
-  chase: 'Chase',
-  cockpit: 'Cockpit',
-  broadcast: 'TV broadcast',
-  low: 'Fan POV',
-  overview: 'Overview',
+  side: msg('Side follow'),
+  chase: msg('Chase'),
+  cockpit: msg('Cockpit'),
+  broadcast: msg('TV broadcast'),
+  low: msg('Fan POV'),
+  overview: msg('Overview'),
 };
 
 export interface Vec3 {

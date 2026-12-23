@@ -10,6 +10,7 @@
  */
 
 import type { SimTuningOverrides } from '@esj/sim';
+import { msg } from '../i18n.ts';
 
 export interface SandboxParams {
   /** Gravity multiplier on the calibrated g. Earth 1, Moon 0.16, Jupiter ~2.5. */
@@ -60,16 +61,16 @@ export function mergeSandbox(
 
 /** Labeled presets so the playground teaches the physics instead of hiding it. */
 export const SANDBOX_PRESETS: { label: string; patch: Partial<SandboxParams> }[] = [
-  { label: 'Moon g', patch: { gravityScale: 0.16 } },
-  { label: 'Mars g', patch: { gravityScale: 0.38 } },
-  { label: 'Jupiter g', patch: { gravityScale: 2.5 } },
-  { label: 'Thin air', patch: { airDensityScale: 0.35 } },
-  { label: 'Thick air', patch: { airDensityScale: 2.2 } },
-  { label: 'Featherweight', patch: { massKg: 45 } },
-  { label: 'Sumo suit', patch: { massKg: 150 } },
-  { label: 'Headwind 12', patch: { headwindMs: 12 } },
-  { label: 'Tailwind 12', patch: { headwindMs: -12 } },
-  { label: 'Earth (reset)', patch: { ...SANDBOX_DEFAULTS } },
+  { label: msg('Moon g'), patch: { gravityScale: 0.16 } },
+  { label: msg('Mars g'), patch: { gravityScale: 0.38 } },
+  { label: msg('Jupiter g'), patch: { gravityScale: 2.5 } },
+  { label: msg('Thin air'), patch: { airDensityScale: 0.35 } },
+  { label: msg('Thick air'), patch: { airDensityScale: 2.2 } },
+  { label: msg('Featherweight'), patch: { massKg: 45 } },
+  { label: msg('Sumo suit'), patch: { massKg: 150 } },
+  { label: msg('Headwind 12'), patch: { headwindMs: 12 } },
+  { label: msg('Tailwind 12'), patch: { headwindMs: -12 } },
+  { label: msg('Earth (reset)'), patch: { ...SANDBOX_DEFAULTS } },
 ];
 
 const KEY = 'esj-sandbox.v1';

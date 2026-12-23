@@ -7,6 +7,7 @@ import {
   isRankableRecord,
   type JumpRecordEntry,
 } from './records.ts';
+import { t } from '../i18n.ts';
 
 /**
  * Record book (Phase 2 M21): honest aggregates over the local jump archive.
@@ -130,9 +131,9 @@ export function recentJumps(entries: readonly JumpRecordEntry[], limit: number):
 /** Honest tags for one entry: 'sport' is the default game, so it stays quiet. */
 export function recordTags(e: JumpRecordEntry): string[] {
   const tags: string[] = [];
-  if (e.profileId !== 'sport') tags.push(e.profileId);
-  if ((e.assist ?? 'off') !== 'off') tags.push(`assist ${e.assist}`);
-  if (isQuarantined(e)) tags.push(e.mode!); // 'extreme' | 'sandbox' — never ranked
+  if (e.profileId !== 'sport') tags.push(t(e.profileId));
+  if ((e.assist ?? 'off') !== 'off') tags.push(t('assist {level}', { level: t(e.assist!) }));
+  if (isQuarantined(e)) tags.push(t(e.mode!)); // 'extreme' | 'sandbox' — never ranked
   return tags;
 }
 

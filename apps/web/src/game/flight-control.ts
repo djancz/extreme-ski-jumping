@@ -1,4 +1,5 @@
 import { clamp } from '@esj/shared';
+import { msg, t } from '../i18n.ts';
 
 /**
  * Mouse flight control (M17; control model rebuilt in M18). With M16/M17
@@ -34,10 +35,10 @@ export const FLIGHT_MODES: readonly FlightControlMode[] = ['hold', 'keyboard', '
 
 /** Menu names: the device first, then what the player does with it. */
 export const FLIGHT_MODE_LABELS: Record<FlightControlMode, string> = {
-  hold: 'Keys: steady (recommended)',
-  keyboard: 'Keys: raw (hard)',
-  follow: 'Mouse: point',
-  drag: 'Mouse: push (hard)',
+  hold: msg('Keys: steady (recommended)'),
+  keyboard: msg('Keys: raw (hard)'),
+  follow: msg('Mouse: point'),
+  drag: msg('Mouse: push (hard)'),
 };
 
 /** One short plain-language explanation per mode, shown under the selector.
@@ -45,13 +46,23 @@ export const FLIGHT_MODE_LABELS: Record<FlightControlMode, string> = {
 export function flightModeHint(mode: FlightControlMode, up: string, down: string): string {
   switch (mode) {
     case 'hold':
-      return `Tap ${up} or ${down} to set the ski angle; the jumper holds it. Raise it little by little as the green band climbs.`;
+      return t(
+        'Tap {up} or {down} to set the ski angle; the jumper holds it. Raise it little by little as the green band climbs.',
+        { up, down },
+      );
     case 'keyboard':
-      return `${up} and ${down} turn the skis directly and nothing holds them for you. Hold ${up} too long and the jump stalls.`;
+      return t(
+        '{up} and {down} turn the skis directly and nothing holds them for you. Hold {up} too long and the jump stalls.',
+        { up, down },
+      );
     case 'follow':
-      return 'Aim with the cursor height. The middle of the screen rides the ideal line; higher or lower tilts the skis off it.';
+      return t(
+        'Aim with the cursor height. The middle of the screen rides the ideal line; higher or lower tilts the skis off it.',
+      );
     case 'drag':
-      return 'Move the mouse up or down to tilt the skis, no button needed. When it stops, nothing holds them for you.';
+      return t(
+        'Move the mouse up or down to tilt the skis, no button needed. When it stops, nothing holds them for you.',
+      );
   }
 }
 

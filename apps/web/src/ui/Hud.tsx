@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AssistLevel, ProfileId } from '@esj/sim';
-import { DRILLS, type DrillId } from '../game/drills.ts';
+import { drillsFor, type DrillId } from '../game/drills.ts';
+import { BALANCE_LEVELS, BALANCE_PASS_SHARE, PASSES_TO_ADVANCE } from '../game/balance-drill.ts';
 import type { GameEngine, HudSnapshot, LiveFrame, TourRowView } from '../game/engine.ts';
 import { isGameMode } from '../game/engine.ts';
 import type { SandboxKey } from '../game/sandbox.ts';
@@ -30,6 +31,7 @@ import {
 } from '../game/balance.ts';
 import { BalanceGauge } from './BalanceGauge.tsx';
 import { LiveCue, TimingBar } from './LiveCue.tsx';
+import { fx, isLang, LANG_LABELS, LANGS, msg, t } from '../i18n.ts';
 
 /** M43 option A: the honest small-device notice.
  *  Touch-primary devices learn up front that the jump loop is keyboard-only
@@ -50,8 +52,9 @@ function DeviceNote() {
   return (
     <div className="device-note" role="status" data-testid="hud-device-note">
       <span>
-        ⌨ This game needs a physical keyboard — crouch/takeoff, telemark and restart are key
-        controls. Touch play is not supported.
+        {t(
+          '⌨ This game needs a physical keyboard — crouch/takeoff, telemark and restart are key controls. Touch play is not supported.',
+        )}
       </span>
       <button
         type="button"
@@ -65,7 +68,7 @@ function DeviceNote() {
           setDismissed(true);
         }}
       >
-        Understood
+        {t('Understood')}
       </button>
     </div>
   );
@@ -84,35 +87,39 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
     <div className="mp-match" data-testid="hud-mp-match">
       {m.phase === 'waiting' && (
         <p className="dim" data-testid="hud-mp-phase">
-          Ready {m.ready.length}/{online} · {m.rounds} round{m.rounds > 1 ? 's' : ''}
-          {notReady.length > 0 ? ` · waiting for ${notReady.map((p) => p.name).join(', ')}` : ''}
+          {t('Ready {ready}/{online}', { ready: m.ready.length, online })} ·{' '}
+          {m.rounds > 1 ? t('{n} rounds', { n: m.rounds }) : t('1 round')}
+          {notReady.length > 0
+            ? ` · ${t('waiting for {names}', { names: notReady.map((p) => p.name).join(', ') })}`
+            : ''}
           {s.mp.players.some((p) => p.connected === false)
-            ? ' · offline pilots are not waited for'
+            ? ` · ${t('offline pilots are not waited for')}`
             : ''}
         </p>
       )}
       {m.phase === 'round' && (
         <p className={m.turnId === s.mp.youId ? 'drill-pass' : 'dim'} data-testid="hud-mp-phase">
-          Round {m.round}/{m.rounds} —{' '}
+          {t('Round {i}/{all}', { i: m.round, all: m.rounds })} —{' '}
           {m.turnId === s.mp.youId
-            ? 'YOUR turn — submits on landing'
+            ? t('YOUR turn — submits on landing')
             : m.turnId === null
-              ? 'board updating — jumps are being scored'
-              : `${turnName} is up — waiting for their jump`}
+              ? t('board updating — jumps are being scored')
+              : t('{name} is up — waiting for their jump', { name: turnName })}
         </p>
       )}
       {m.phase === 'final' && (
         <p className="drill-pass" data-testid="hud-mp-phase">
-          FINAL
+          {t('FINAL')}
         </p>
       )}
       {s.mpLive && (
         <p className={s.mpLive.stalled ? 'drill-fail' : 'drill-pass'} data-testid="hud-mp-live">
           {s.mpLive.stalled
-            ? `Watching ${s.mpLive.name} — feed lost ${Math.round(
-                s.mpLive.staleMs / 1000,
-              )}s ago; holding the last position, standings keep updating`
-            : `Watching ${s.mpLive.name} live`}
+            ? t(
+                'Watching {name} — feed lost {s}s ago; holding the last position, standings keep updating',
+                { name: s.mpLive.name, s: Math.round(s.mpLive.staleMs / 1000) },
+              )
+            : t('Watching {name} live', { name: s.mpLive.name })}
         </p>
       )}
       {m.phase === 'waiting' && (
@@ -123,14 +130,14 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
             className={meReady ? 'ready' : undefined}
             onClick={() => engine.mp.ready()}
           >
-            {meReady ? 'Ready ✓' : 'Ready'}
+            {meReady ? t('Ready ✓') : t('Ready')}
           </button>
         </div>
       )}
       {m.phase === 'final' && (
         <div className="mp-actions">
           <button type="button" data-testid="hud-mp-rematch" onClick={() => engine.mp.rematch()}>
-            Rematch
+            {t('Rematch')}
           </button>
         </div>
       )}
@@ -144,49 +151,54 @@ function MpMatch({ s, engine }: { s: HudSnapshot; engine: GameEngine }) {
             {r.playerId === m.turnId ? `▸ ${r.name}` : r.name}
           </span>
           <span className="mp-dists">
-            {r.entries.map((e) => (e ? e.distanceM.toFixed(1) : '–')).join(' ')}
+            {r.entries.map((e) => (e ? fx(e.distanceM, 1) : '–')).join(' ')}
           </span>
-          <span className="mp-pts">{r.total.toFixed(1)}</span>
+          <span className="mp-pts">{fx(r.total, 1)}</span>
         </p>
       ))}
-      <p className="dim">Server re-simulates every jump and recomputes every score</p>
+      <p className="dim">{t('Server re-simulates every jump and recomputes every score')}</p>
     </div>
   );
 }
 
 const MP_ERROR_TEXT: Record<string, string> = {
-  'bad-message': 'Protocol error — server rejected the frame',
-  'unknown-room': 'No room with that code on this server',
-  'room-full': 'Room is full',
-  'already-in-room': 'Already in a room — leave first',
-  offline: 'Multiplayer server offline (start with pnpm dev:server)',
-  connecting: 'Connecting…',
-  reconnecting: 'Connection lost — retrying, your seat and board are kept',
-  'bad-config': 'Server refused: jump did not come from standard settings',
-  'resim-mismatch': 'Server refused: the replay did not re-simulate faithfully',
-  'bad-replay': 'Server refused: the replay could not be read',
-  'bad-session': 'That seat no longer exists on the server',
-  'seat-taken': 'Seat taken over by a newer connection of yours',
+  'bad-message': msg('Protocol error — server rejected the frame'),
+  'unknown-room': msg('No room with that code on this server'),
+  'room-full': msg('Room is full'),
+  'already-in-room': msg('Already in a room — leave first'),
+  offline: msg('Multiplayer server offline (start with pnpm dev:server)'),
+  connecting: msg('Connecting…'),
+  reconnecting: msg('Connection lost — retrying, your seat and board are kept'),
+  'bad-config': msg('Server refused: jump did not come from standard settings'),
+  'resim-mismatch': msg('Server refused: the replay did not re-simulate faithfully'),
+  'bad-replay': msg('Server refused: the replay could not be read'),
+  'bad-session': msg('That seat no longer exists on the server'),
+  'seat-taken': msg('Seat taken over by a newer connection of yours'),
 };
 
 /** The restart diagnosis is client-local, so its wording carries the room
  *  code at hand: the one we tried to join, or the one we sit (sat) in. */
 function mpErrorText(err: string, roomCode: string | null, serverNote?: string | null): string {
   if (err === 'room-gone-restart')
-    return `Server restarted — rooms live only while the server runs, so ${
-      roomCode ? `room ${roomCode}` : 'your room'
-    } is gone. Hill records survived; join a fresh code.`;
+    return roomCode
+      ? t(
+          'Server restarted — rooms live only while the server runs, so room {code} is gone. Hill records survived; join a fresh code.',
+          { code: roomCode },
+        )
+      : t(
+          'Server restarted — rooms live only while the server runs, so your room is gone. Hill records survived; join a fresh code.',
+        );
   if (err === 'resim-mismatch' || err === 'bad-replay' || err === 'bad-config') {
     // The server names its own reason on the wire; the pilot deserves it,
     // plus the one action that recovers: the room kept the turn.
     const note = serverNote ? ` — ${serverNote}` : '';
     const advice =
       err === 'bad-config'
-        ? ' Standard settings only — reset sandbox tweaks, then jump again.'
-        : ' Jump again — your turn stands.';
-    return `${MP_ERROR_TEXT[err]}${note}${advice}`;
+        ? t('Standard settings only — reset sandbox tweaks, then jump again.')
+        : t('Jump again — your turn stands.');
+    return `${t(MP_ERROR_TEXT[err]!)}${note} ${advice}`;
   }
-  return MP_ERROR_TEXT[err] ?? err;
+  return t(MP_ERROR_TEXT[err] ?? err);
 }
 
 // M42: cue texts name the LIVE keys — remapping cannot make them lie.
@@ -195,72 +207,104 @@ function cueText(f: LiveFrame, s: HudSnapshot, k: (a: BindAction) => string): st
   const P = k('crouch');
   const press = s.controls.takeoff === 'press';
   const mpRoundLive = s.mp.match?.phase === 'round';
+  if (s.training?.balance && (f.cue === 'roll-in' || f.cue === 'release'))
+    return t('Get ready to balance — the takeoff is automatic');
   switch (f.cue) {
     case 'start':
-      return `Ready on the bar — press ${P} to go`;
+      return t('Ready on the bar — press {key} to go', { key: P });
     case 'roll-in':
-      return press ? `Press ${P} at the blue gate to jump` : `Hold ${P}, release at the blue gate`;
+      return press
+        ? t('Press {key} at the blue gate to jump', { key: P })
+        : t('Hold {key}, release at the blue gate', { key: P });
     case 'release':
-      return press ? `JUMP — ${P} at the gate` : `RELEASE ${P} at the gate`;
+      return press
+        ? t('JUMP — {key} at the gate', { key: P })
+        : t('RELEASE {key} at the gate', { key: P });
     case 'flight': {
-      const v = s.controls.v === 'manual' ? ` · hold ${k('vOpen')} for the V` : '';
-      if (f.balance?.zone === 'lost') return 'Balance lost!';
+      const up = k('pitchUp');
+      const down = k('pitchDown');
+      const v =
+        s.controls.v === 'manual' ? ` · ${t('hold {key} for the V', { key: k('vOpen') })}` : '';
+      if (f.balance?.zone === 'lost') return t('Balance lost!');
       if (s.balanceOn)
         return s.balanceControl === 'keys'
-          ? `Keep your balance: ${k('pitchUp')} lean back · ${k('pitchDown')} lean forward${v}`
-          : `Keep your balance: mouse up leans back, down leans forward${v}`;
+          ? t('Keep your balance: {up} lean back · {down} lean forward', { up, down }) + v
+          : t('Keep your balance: mouse up leans back, down leans forward') + v;
       if (s.flightControl === 'hold')
-        return `${k('pitchUp')} ${k('pitchDown')} trim the skis — follow the rising band${v}`;
+        return t('{up} {down} trim the skis — follow the rising band', { up, down }) + v;
       if (s.flightControl === 'keyboard')
-        return `Steady the skis: ${k('pitchUp')} ${k('pitchDown')}${v}`;
+        return t('Steady the skis: {up} {down}', { up, down }) + v;
       return s.ribbonVisible
-        ? `Steady the skis: ride inside the ribbon${v}`
-        : `Steady the skis: keep the needle in the green band${v}`;
+        ? t('Steady the skis: ride inside the ribbon') + v
+        : t('Steady the skis: keep the needle in the green band') + v;
     }
     case 'telemark':
-      return `LAND — ${P} for the telemark`;
+      return t('LAND — {key} for the telemark', { key: P });
     case 'outrun':
-      return 'Outrun';
+      return t('Outrun');
     case 'crash':
-      return 'Crashed';
+      return t('Crashed');
     case 'again': {
-      if (mpRoundLive) return 'Jump stands — one attempt per round';
+      if (mpRoundLive) return t('Jump stands — one attempt per round');
       const R = k('restart');
-      return s.retryHint === `Press ${R} to jump again`
-        ? `${P} / ${R} — jump again`
-        : `${s.retryHint} (or ${P})`;
+      return s.retryHint === t('Press {key} to jump again', { key: R })
+        ? t('{space} / {key} — jump again', { space: P, key: R })
+        : t('{hint} (or {key})', { hint: s.retryHint, key: P });
     }
   }
 }
 
 /** Human labels for the sandbox knobs (review H5: raw camelCase keys showed). */
 const SANDBOX_LABELS: Record<SandboxKey, string> = {
-  gravityScale: 'Gravity ×',
-  airDensityScale: 'Air density ×',
-  massKg: 'Mass (kg)',
-  headwindMs: 'Headwind (m/s)',
+  gravityScale: msg('Gravity ×'),
+  airDensityScale: msg('Air density ×'),
+  massKg: msg('Mass (kg)'),
+  headwindMs: msg('Headwind (m/s)'),
+};
+
+const PHASE_TEXT: Record<string, string> = {
+  inrun: msg('inrun'),
+  flight: msg('flight'),
+  outrun: msg('outrun'),
+  stopped: msg('stopped'),
 };
 
 const OUTCOME_TEXT: Record<string, string> = {
-  telemark: 'TELEMARK',
-  landed: 'LANDED',
-  'jump-out': 'JUMP-OUT',
-  fall: 'FALL',
-  crash: 'CRASH',
+  telemark: msg('TELEMARK'),
+  landed: msg('LANDED'),
+  'jump-out': msg('JUMP-OUT'),
+  fall: msg('FALL'),
+  crash: msg('CRASH'),
 };
+
+/** Outcome as a plain word (lists and the theater title). */
+function outcomeWord(outcome: string): string {
+  return t(OUTCOME_TEXT[outcome] ?? outcome).toLowerCase();
+}
 
 function windText(s: HudSnapshot): string {
   const v = s.windAlongMs;
-  const dir = v >= 0 ? 'head' : 'tail';
-  return `${dir} ${Math.abs(v).toFixed(1)} m/s`;
+  const ms = fx(Math.abs(v), 1);
+  return v >= 0 ? t('Wind: head {ms} m/s', { ms }) : t('Wind: tail {ms} m/s', { ms });
+}
+
+/** Takeoff toast: the verdict, how far off, and how much push was left. */
+function takeoffText(o: NonNullable<HudSnapshot['takeoff']>): string {
+  const pct = o.qualityPct;
+  if (o.verdict === 'passive') return t('✗ No takeoff push — passive hop · {pct}%', { pct });
+  const v = { ms: `${o.errMs > 0 ? '+' : '−'}${Math.abs(o.errMs)}`, pct };
+  if (o.verdict === 'perfect') return t('✓ Perfect takeoff · {ms} ms · {pct}% push', v);
+  return o.verdict === 'early'
+    ? t('✗ early takeoff · {ms} ms · {pct}% push', v)
+    : t('✗ late takeoff · {ms} ms · {pct}% push', v);
 }
 
 /** Broadcast read of the landing position — what the distance means. */
 function outcomeNote(distM: number, kM: number, hsM: number): string {
   const dK = distM - kM;
-  if (distM >= hsM) return `${(distM - hsM).toFixed(1)} m past HS`;
-  if (dK >= 0) return `over K by ${dK.toFixed(1)} m`;
-  return `${Math.abs(dK).toFixed(1)} m short of K`;
+  if (distM >= hsM) return t('{m} m past HS', { m: fx(distM - hsM, 1) });
+  if (dK >= 0) return t('over K by {m} m', { m: fx(dK, 1) });
+  return t('{m} m short of K', { m: fx(-dK, 1) });
 }
 
 /** Attribution rows ranked by impact — the card's headline is the biggest factor. */
@@ -269,14 +313,19 @@ function attribRows(
 ): { label: string; displayM: number; lost: boolean }[] {
   if (!a) return [];
   return [
-    { label: 'Takeoff timing', displayM: -a.timingM, lost: -a.timingM < -0.05, weight: a.timingM },
     {
-      label: 'Flight & landing',
+      label: t('Takeoff timing'),
+      displayM: -a.timingM,
+      lost: -a.timingM < -0.05,
+      weight: a.timingM,
+    },
+    {
+      label: t('Flight & landing'),
       displayM: -a.controlM,
       lost: -a.controlM < -0.05,
       weight: a.controlM,
     },
-    { label: 'Wind today', displayM: a.windM, lost: a.windM < -0.05, weight: a.windM },
+    { label: t('Wind today'), displayM: a.windM, lost: a.windM < -0.05, weight: a.windM },
   ]
     .sort((x, y) => Math.abs(y.weight) - Math.abs(x.weight))
     .map(({ label, displayM, lost }) => ({ label, displayM, lost }));
@@ -286,7 +335,7 @@ function attribRows(
 function meterText(m: number): string {
   if (Math.abs(m) < 0.05) return '±0 m';
   const sign = m > 0 ? '+' : '−';
-  return `${sign}${Math.abs(m).toFixed(1)} m`;
+  return `${sign}${fx(Math.abs(m), 1)} m`;
 }
 
 /** Which displayed judge marks are the dropped high/low (ICR 433 display). */
@@ -300,14 +349,14 @@ function judgeDropped(marks: number[], i: number): boolean {
 
 /** Round marks joined for the standings column: "225.5 + 231.0", pending = "…". */
 function ptsText(pts: (number | null)[]): string {
-  return pts.map((p) => (p === null ? '…' : p.toFixed(1))).join(' + ');
+  return pts.map((p) => (p === null ? '…' : fx(p, 1))).join(' + ');
 }
 
 /** Most recent jumped round's distance, for the standings distance column. */
 function lastDist(dist: (number | null)[]): string {
   for (let i = dist.length - 1; i >= 0; i--) {
     const d = dist[i];
-    if (typeof d === 'number') return `${d.toFixed(1)} m`;
+    if (typeof d === 'number') return `${fx(d, 1)} m`;
   }
   return '';
 }
@@ -315,8 +364,8 @@ function lastDist(dist: (number | null)[]): string {
 /** Standings points cell: pending = "…"; multi-round shows the addition. */
 function rowPts(r: { pts: (number | null)[]; total: number }, multi: boolean): string {
   if (r.pts.every((p) => p === null)) return '…';
-  if (!multi) return r.total.toFixed(1);
-  return `${ptsText(r.pts)} = ${r.total.toFixed(1)}`;
+  if (!multi) return fx(r.total, 1);
+  return `${ptsText(r.pts)} = ${fx(r.total, 1)}`;
 }
 
 /** M36: index where the qualification cut separator goes on the tour board. */
@@ -331,29 +380,27 @@ function TourRowLine({ r, showTotal }: { r: TourRowView; showTotal: boolean }) {
   return (
     <p className={`${r.isPlayer ? 'me-you' : ''}${r.revealed ? '' : ' to-wait'}`}>
       <span className="me-pos">{r.rank !== null ? r.rank : r.bib}</span>
-      <span className="me-name" title={r.isPlayer ? r.name : `${r.name} ${r.country} — AI`}>
-        {r.name}
+      <span className="me-name" title={r.isPlayer ? t('YOU') : `${r.name} ${r.country} — AI`}>
+        {r.isPlayer ? t('YOU') : r.name}
         {r.country ? ` ${r.country}` : ''}
         {!r.isPlayer && (
           <span
             className="to-ai"
-            title="Simulated AI athlete — deterministic keyboard-human skill model"
+            title={t('Simulated AI athlete — deterministic keyboard-human skill model')}
           >
             AI
           </span>
         )}
       </span>
-      <span className="me-dist">
-        {r.revealed && r.dist !== null ? `${r.dist.toFixed(1)} m` : '·'}
-      </span>
-      <span className="me-pts">{r.revealed && r.pts !== null ? r.pts.toFixed(1) : '·'}</span>
-      {showTotal && <span className="to-total">{r.total.toFixed(1)}</span>}
+      <span className="me-dist">{r.revealed && r.dist !== null ? `${fx(r.dist, 1)} m` : '·'}</span>
+      <span className="me-pts">{r.revealed && r.pts !== null ? fx(r.pts, 1) : '·'}</span>
+      {showTotal && <span className="to-total">{fx(r.total, 1)}</span>}
     </p>
   );
 }
 
 function TourBoard({ tour }: { tour: NonNullable<HudSnapshot['tour']> }) {
-  const wide = tour.showOverall || tour.stageLabel.startsWith('Cup');
+  const wide = tour.showOverall || tour.cutTo === null;
   const me = tour.rows.find((r) => r.isPlayer) ?? null;
   const cut = tourCutIdx(tour);
   const line = (list: TourRowView[]) =>
@@ -361,14 +408,16 @@ function TourBoard({ tour }: { tour: NonNullable<HudSnapshot['tour']> }) {
   return (
     <div className={`tour ${wide ? 'to-wide' : ''}`} data-testid="hud-tour">
       <h3>
-        {tour.phase === 'final' ? `${tour.format} — FINAL` : `${tour.format} — ${tour.stageLabel}`}
+        {tour.phase === 'final'
+          ? `${tour.format} — ${t('FINAL')}`
+          : `${tour.format} — ${tour.stageLabel}`}
       </h3>
-      <p className="to-hill">{`${tour.hillName} · ${tour.fieldCount} starters`}</p>
+      <p className="to-hill">{`${tour.hillName} · ${t('{n} starters', { n: tour.fieldCount })}`}</p>
       {tour.phase === 'playing' && (
         <p className="to-turn" data-testid="hud-tour-turn">
           {me && me.pts !== null
-            ? `Your jump is in — P${me.rank ?? '?'} of ${tour.fieldCount}`
-            : `You're up — bib ${tour.bib} of ${tour.fieldCount}`}
+            ? t('Your jump is in — P{p} of {all}', { p: me.rank ?? '?', all: tour.fieldCount })
+            : t("You're up — bib {bib} of {all}", { bib: tour.bib, all: tour.fieldCount })}
         </p>
       )}
       {tour.message && (
@@ -377,19 +426,21 @@ function TourBoard({ tour }: { tour: NonNullable<HudSnapshot['tour']> }) {
         </p>
       )}
       {line(tour.rows.slice(0, cut))}
-      {tour.cutTo !== null && <p className="to-cut">— top {tour.cutTo} advance —</p>}
+      {tour.cutTo !== null && (
+        <p className="to-cut">{t('— top {top} advance —', { top: tour.cutTo })}</p>
+      )}
       {line(tour.rows.slice(cut))}
       <div className="to-ghosts" data-testid="hud-tour-ghosts">
         <p className="to-ghost-note">{tour.ghostNote}</p>
         {tour.ghosts.map((g, i) => (
           <p className="to-ghost-line" key={`${g.pilot}-${i}`}>
-            {`${g.pilot} — ${g.distanceM.toFixed(1)} m · ${g.points.toFixed(1)} pts${
-              g.outcome !== 'landed' ? ` · ${g.outcome}` : ''
+            {`${g.pilot} — ${fx(g.distanceM, 1)} m · ${t('{pts} pts', { pts: fx(g.points, 1) })}${
+              g.outcome !== 'landed' ? ` · ${outcomeWord(g.outcome)}` : ''
             }`}
           </p>
         ))}
       </div>
-      <p className="to-foot">AI field — simulated athletes, deterministic per event</p>
+      <p className="to-foot">{t('AI field — simulated athletes, deterministic per event')}</p>
     </div>
   );
 }
@@ -415,13 +466,24 @@ function CareerPanel({
   const achEarned = career.achievements.filter((a) => a.earned).length;
   return (
     <div className="career" data-testid="hud-career">
-      <h3>{`Career — Season ${career.seasonNum} · ${career.divisionName}`}</h3>
+      <h3>
+        {t('Career — Season {i} · {division}', {
+          i: career.seasonNum,
+          division: career.divisionName,
+        })}
+      </h3>
       <p className="cr-week" data-testid="hud-career-weekend">
-        {`Weekend ${career.weekend} of ${career.weekends} — ${career.divisionName} field (locked)`}
+        {t('Weekend {i} of {all} — {division} field (locked)', {
+          i: career.weekend,
+          all: career.weekends,
+          division: career.divisionName,
+        })}
       </p>
       <p className="cr-promote">{career.promoteLine}</p>
       {career.bestFinish !== null && (
-        <p className="cr-best">{`Best clean finish this season: P${career.bestFinish}`}</p>
+        <p className="cr-best">
+          {t('Best clean finish this season: P{p}', { p: career.bestFinish })}
+        </p>
       )}
       {career.message && (
         <p className="cr-msg" data-testid="hud-career-msg">
@@ -438,52 +500,58 @@ function CareerPanel({
         </div>
       )}
       <div className="cr-stand" data-testid="hud-career-standing">
-        <p className="cr-head">{`Division standing — Season ${career.seasonNum}`}</p>
+        <p className="cr-head">{t('Division standing — Season {i}', { i: career.seasonNum })}</p>
         {career.standing === null ? (
-          <p className="cr-none">No clean cup weekend booked yet</p>
+          <p className="cr-none">{t('No clean cup weekend booked yet')}</p>
         ) : (
           <>
             {standRows.map((r) => (
               <p className={`cr-stand-line${r.isPlayer ? ' cr-you' : ''}`} key={r.name}>
-                {`P${r.rank} ${r.name} — ${r.pts} pts`}
+                {`P${r.rank} ${r.isPlayer ? t('YOU') : r.name} — ${t('{pts} pts', { pts: r.pts })}`}
               </p>
             ))}
             {career.standing.length > standRows.length && (
-              <p className="cr-none">{`… ${career.standing.length - standRows.length} more on the board`}</p>
+              <p className="cr-none">
+                {t('… {n} more on the board', { n: career.standing.length - standRows.length })}
+              </p>
             )}
             <p className="cr-note">
-              Clean cup weekends only · AI field, recomputed from booked results
+              {t('Clean cup weekends only · AI field, recomputed from booked results')}
             </p>
           </>
         )}
       </div>
       <div className="cr-riv" data-testid="hud-career-rivalries">
-        <p className="cr-head">Rivalries — named circuit (fictional AI pros)</p>
+        <p className="cr-head">{t('Rivalries — named circuit (fictional AI pros)')}</p>
         {career.rivalries.map((r) => (
           <p className="cr-riv-line" key={r.name}>
-            {`${r.name} (${r.country}) — ${r.wins}W ${r.losses}L${
-              r.met > 0 ? ` · margin ${r.margin >= 0 ? '+' : ''}${r.margin.toFixed(1)}` : ''
+            {`${r.name} (${r.country}) — ${t('{w}W {l}L', { w: r.wins, l: r.losses })}${
+              r.met > 0
+                ? ` · ${t('margin {m}', { m: `${r.margin >= 0 ? '+' : ''}${fx(r.margin, 1)}` })}`
+                : ''
             }`}
           </p>
         ))}
       </div>
       <div className="cr-ach" data-testid="hud-career-achievements">
-        <p className="cr-head">{`Achievements — ${achEarned}/${career.achievements.length}`}</p>
+        <p className="cr-head">{`${t('Achievements')} — ${achEarned}/${career.achievements.length}`}</p>
         {career.achievements.map((a) => (
           <p
             className={`cr-ach-line${a.earned ? ' cr-ach-earned' : ''}`}
             key={a.id}
             data-testid={`hud-career-ach-${a.id}`}
           >
-            {a.earned ? `✓ ${a.name}` : `· ${a.name} — ${a.text}`}
+            {a.earned ? `✓ ${t(a.name)}` : `· ${t(a.name)} — ${t(a.text)}`}
           </p>
         ))}
       </div>
-      <p className="cr-foot">{`Season pts ${career.seasonPts} · career pts ${career.careerPts}`}</p>
+      <p className="cr-foot">
+        {t('Season pts {a} · career pts {b}', { a: career.seasonPts, b: career.careerPts })}
+      </p>
       <p className="cr-foot">
         {career.saved
-          ? 'Saved in this browser only'
-          : 'NOT SAVED — storage unavailable, this season lives only in this tab'}
+          ? t('Saved in this browser only')
+          : t('NOT SAVED — storage unavailable, this season lives only in this tab')}
       </p>
       <button
         type="button"
@@ -491,9 +559,79 @@ function CareerPanel({
         data-testid="hud-career-reset"
         onClick={() => engine.resetCareer()}
       >
-        Start a new career
+        {t('Start a new career')}
       </button>
     </div>
+  );
+}
+
+/** The key legend of the full HUD, with the live key names. */
+function keyLegend(s: HudSnapshot, kb: (a: BindAction) => string): string {
+  const up = kb('pitchUp');
+  const down = kb('pitchDown');
+  const steer = s.balanceOn
+    ? s.balanceControl === 'keys'
+      ? t('{up} {down} balance', { up, down })
+      : t('mouse up/down = balance')
+    : s.flightControl === 'hold'
+      ? t('{up} {down} trim', { up, down })
+      : s.flightControl === 'keyboard'
+        ? t('{up} {down} pitch', { up, down })
+        : s.flightControl === 'follow'
+          ? t('aim the ribbon with the mouse (centre = ride it)')
+          : t('mouse up/down = pitch rate');
+  return [
+    t('{key} go · jump · telemark', { key: kb('crouch') }),
+    steer,
+    ...(s.controls.v === 'manual' ? [t('{key} style', { key: kb('vOpen') })] : []),
+    t('{key} telemark', { key: kb('telemark') }),
+    t('{key} restart', { key: kb('restart') }),
+    t('{key} camera', { key: kb('cycleCamera') }),
+    t('{key} debug', { key: kb('overlay') }),
+    t('{key} sound', { key: kb('mute') }),
+    ...(s.muted ? [t('MUTED')] : []),
+    t('{key} record book', { key: kb('stats') }),
+    ...(s.replayAvailable ? [t('{key} replay', { key: kb('theater') })] : []),
+  ].join(' · ');
+}
+
+/** Balance drill: the wind level, the running share, and what to change. */
+function BalanceCoach({
+  b,
+  streak,
+}: {
+  b: NonNullable<NonNullable<HudSnapshot['training']>['balance']>;
+  streak: number;
+}) {
+  const top = b.level === BALANCE_LEVELS.length - 1;
+  return (
+    <>
+      {b.levelUp && (
+        <p className="drill-pass" data-testid="hud-balance-levelup">
+          {t('▲ Next level: {i} · {label}', {
+            i: b.level + 1,
+            label: t(BALANCE_LEVELS[b.level]!.label),
+          })}
+        </p>
+      )}
+      {b.tip && <p data-testid="hud-balance-tip">{b.tip}</p>}
+      {b.livePct !== null && (
+        <p className="drill-live" data-testid="hud-balance-live">
+          {t('{pct} % in balance', { pct: b.livePct })}
+        </p>
+      )}
+      {!b.levelUp && (
+        <p className="dim" data-testid="hud-balance-goal">
+          {t('Wind {i}/{all} · goal {pct} %', {
+            i: b.level + 1,
+            all: BALANCE_LEVELS.length,
+            pct: BALANCE_PASS_SHARE * 100,
+          })}
+          {!top &&
+            ` · ${t('{n} more in a row for the next level', { n: PASSES_TO_ADVANCE - streak })}`}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -646,7 +784,7 @@ function Hud({ engine }: { engine: GameEngine }) {
    *  text field Enter completes the form, it does not fire game keys. */
   const mpTryJoin = (): void => {
     if (!mpCode.trim()) {
-      setMpJoinNote('Type the 5-character room code shown on the host screen');
+      setMpJoinNote(msg('Type the 5-character room code shown on the host screen'));
       return;
     }
     setMpJoinNote(null);
@@ -687,23 +825,40 @@ function Hud({ engine }: { engine: GameEngine }) {
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((o) => !o)}
             >
-              {menuOpen ? 'Hide' : '☰ Menu'} <kbd>Esc</kbd>
+              {menuOpen ? t('Hide') : t('☰ Menu')} <kbd>Esc</kbd>
             </button>
           )}
         </div>
-        <p>
-          HS {s.hsM} · K {s.kM}
-          {clean ? '' : ` · ${s.phase}`}
-        </p>
+        <div className="hill-line">
+          <p>
+            HS {s.hsM} · K {s.kM}
+            {clean ? '' : ` · ${t(PHASE_TEXT[s.phase] ?? s.phase)}`}
+          </p>
+          <select
+            className="lang-select"
+            data-testid="hud-lang-select"
+            aria-label="Language · Jazyk"
+            value={s.lang}
+            onChange={(e) => {
+              if (isLang(e.target.value)) engine.setLanguage(e.target.value);
+            }}
+          >
+            {LANGS.map((l) => (
+              <option key={l} value={l}>
+                {LANG_LABELS[l]}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="menu-body">
           <label>
-            Hill
+            {t('Hill')}
             <select
               data-testid="hud-hill-select"
               disabled={mpRoundLive || s.mode === 'tournament' || s.mode === 'career'}
               title={
                 s.mode === 'tournament' || s.mode === 'career'
-                  ? 'The tournament flies its own hill list'
+                  ? t('The tournament flies its own hill list')
                   : undefined
               }
               value={s.hillId}
@@ -712,7 +867,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               {HILL_GROUPS.map((g) => {
                 const list = hills.filter((h) => h.group === g);
                 return list.length === 0 ? null : (
-                  <optgroup key={g} label={HILL_GROUP_LABELS[g]}>
+                  <optgroup key={g} label={t(HILL_GROUP_LABELS[g])}>
                     {list.map((h) => (
                       <option key={h.id} value={h.id}>
                         {/HS\d+$/.test(h.name) ? h.name : `${h.name} (HS${h.hsM})`}
@@ -723,62 +878,64 @@ function Hud({ engine }: { engine: GameEngine }) {
               })}
               {s.proceduralSeed !== null && (
                 <option value={s.hillId}>
-                  {s.hillName} (HS{s.hsM}) · generated
+                  {s.hillName} (HS{s.hsM}) · {t('generated')}
                 </option>
               )}
             </select>
           </label>
           <label>
-            Physics
+            {t('Physics')}
             <select
               data-testid="hud-profile-select"
               disabled={mpRoundLive}
               value={s.profileId}
               onChange={(e) => engine.setProfile(e.target.value as ProfileId)}
             >
-              <option value="sport">Sport (default)</option>
-              <option value="realistic">realistic</option>
-              <option value="arcade">arcade</option>
-              <option value="extreme">extreme</option>
+              <option value="sport">{t('Sport (default)')}</option>
+              <option value="realistic">{t('realistic')}</option>
+              <option value="arcade">{t('arcade')}</option>
+              <option value="extreme">{t('extreme')}</option>
             </select>
           </label>
           <label>
-            Graphics
+            {t('Graphics')}
             <select
               data-testid="hud-quality-select"
               disabled={mpRoundLive}
               value={s.quality}
               onChange={(e) => engine.setQuality(e.target.value as QualityTier)}
             >
-              <option value="low">low</option>
-              <option value="medium">medium</option>
-              <option value="high">high</option>
+              <option value="low">{t('low')}</option>
+              <option value="medium">{t('medium')}</option>
+              <option value="high">{t('high')}</option>
             </select>
           </label>
           <details className="gfx-adv" data-testid="hud-graphics">
             <summary>
-              Advanced graphics
+              {t('Advanced graphics')}
               {s.graphicsCustom.length > 0 && (
                 <span className="gfx-custom" data-testid="hud-graphics-custom">
-                  custom — {s.graphicsCustom.join(' · ')}
+                  {t('custom')} — {s.graphicsCustom.join(' · ')}
                 </span>
               )}
             </summary>
             <label>
-              Shadows
+              {t('Shadows')}
               <select
                 data-testid="hud-gfx-shadows"
                 disabled={mpRoundLive}
                 value={s.graphics.shadows}
                 onChange={(e) => engine.setGraphicsTweak('shadows', e.target.value)}
               >
-                <option value="auto">auto — {s.quality === 'low' ? 'off' : 'on'}</option>
-                <option value="on">on</option>
-                <option value="off">off</option>
+                <option value="auto">
+                  {t('auto')} — {s.quality === 'low' ? t('off|shadows') : t('on|shadows')}
+                </option>
+                <option value="on">{t('on|shadows')}</option>
+                <option value="off">{t('off|shadows')}</option>
               </select>
             </label>
             <label>
-              Render scale
+              {t('Render scale')}
               <select
                 data-testid="hud-gfx-scale"
                 disabled={mpRoundLive}
@@ -786,7 +943,8 @@ function Hud({ engine }: { engine: GameEngine }) {
                 onChange={(e) => engine.setGraphicsTweak('renderScale', e.target.value)}
               >
                 <option value="auto">
-                  auto — ≤{s.quality === 'high' ? '2' : s.quality === 'medium' ? '1.5' : '1'}× dpr
+                  {t('auto')} — ≤{s.quality === 'high' ? '2' : s.quality === 'medium' ? '1.5' : '1'}
+                  × dpr
                 </option>
                 {RENDER_SCALES.filter((v) => v !== 'auto').map((v) => (
                   <option key={v} value={v}>
@@ -796,39 +954,39 @@ function Hud({ engine }: { engine: GameEngine }) {
               </select>
             </label>
             <label>
-              World dressing
+              {t('World dressing')}
               <select
                 data-testid="hud-gfx-dressing"
                 disabled={mpRoundLive}
                 value={s.graphics.dressing}
                 onChange={(e) => engine.setGraphicsTweak('dressing', e.target.value)}
               >
-                <option value="auto">auto — full</option>
-                <option value="sparse">sparse</option>
-                <option value="off">off</option>
+                <option value="auto">{t('auto — full')}</option>
+                <option value="sparse">{t('sparse')}</option>
+                <option value="off">{t('off')}</option>
               </select>
             </label>
             <label>
-              Snowfall
+              {t('Snowfall')}
               <select
                 data-testid="hud-gfx-snow"
                 disabled={mpRoundLive}
                 value={s.graphics.snow}
                 onChange={(e) => engine.setGraphicsTweak('snow', e.target.value)}
               >
-                <option value="auto">auto — follow weather</option>
-                <option value="off">off</option>
+                <option value="auto">{t('auto — follow weather')}</option>
+                <option value="off">{t('off')}</option>
               </select>
             </label>
             <label>
-              Flight ribbon ({kb('ribbon')})
+              {t('Flight ribbon')} ({kb('ribbon')})
               <select
                 data-testid="hud-gfx-ribbon"
                 value={s.graphics.ribbon}
                 onChange={(e) => engine.setGraphicsTweak('ribbon', e.target.value)}
               >
-                <option value="auto">shown</option>
-                <option value="off">hidden</option>
+                <option value="auto">{t('shown')}</option>
+                <option value="off">{t('hidden')}</option>
               </select>
             </label>
             <label>
@@ -846,60 +1004,63 @@ function Hud({ engine }: { engine: GameEngine }) {
                   }
                 }}
               >
-                <option value="clean">Clean — menu hides while jumping</option>
-                <option value="full">Full — every panel always on</option>
+                <option value="clean">{t('Clean — menu hides while jumping')}</option>
+                <option value="full">{t('Full — every panel always on')}</option>
               </select>
             </label>
             <p className="dim">
-              Presentation only — physics, scoring and records ignore all of it.
+              {t('Presentation only — physics, scoring and records ignore all of it.')}
             </p>
           </details>
           <details className="gfx-adv" data-testid="hud-controls">
             <summary>
-              Controls
+              {t('Controls')}
               {s.controlsCustom.length > 0 && (
                 <span className="gfx-custom" data-testid="hud-controls-custom">
-                  remapped — {s.controlsCustom.join(' · ')}
+                  {t('remapped')} — {s.controlsCustom.join(' · ')}
                 </span>
               )}
             </summary>
             <label>
-              Takeoff
+              {t('Takeoff')}
               <select
                 data-testid="hud-takeoff-select"
                 value={s.controls.takeoff}
                 onChange={(e) => engine.setControls({ takeoff: e.target.value as TakeoffScheme })}
               >
-                <option value="press">Press at the gate</option>
-                <option value="hold">Hold &amp; release (classic)</option>
+                <option value="press">{t('Press at the gate')}</option>
+                <option value="hold">{t('Hold & release (classic)')}</option>
               </select>
             </label>
             <label>
-              V-style
+              {t('V-style')}
               <select
                 data-testid="hud-v-select"
                 value={s.controls.v}
                 onChange={(e) => engine.setControls({ v: e.target.value as VScheme })}
               >
-                <option value="auto">Opens automatically</option>
-                <option value="manual">Hold the V key</option>
+                <option value="auto">{t('Opens automatically')}</option>
+                <option value="manual">{t('Hold the V key')}</option>
               </select>
             </label>
-            <div className="bind-list" role="group" aria-label="key bindings">
+            <div className="bind-list" role="group" aria-label={t('key bindings')}>
               {BIND_ACTIONS.map((a) => (
                 <div className="bind-row" key={a}>
-                  <span className="bind-action">{ACTION_LABELS[a]}</span>
+                  <span className="bind-action">{t(ACTION_LABELS[a])}</span>
                   <button
                     type="button"
                     className={remapFor === a ? 'bind-capturing' : undefined}
                     data-testid={`hud-bind-${a}`}
-                    aria-label={`Rebind ${ACTION_LABELS[a]} — currently ${kb(a)}`}
+                    aria-label={t('Rebind {action} — currently {key}', {
+                      action: t(ACTION_LABELS[a]),
+                      key: kb(a),
+                    })}
                     onClick={() => {
                       setBindError(null);
                       setRemapFor(remapFor === a ? null : a);
                     }}
                   >
-                    {remapFor === a ? 'press key…' : kb(a)}
+                    {remapFor === a ? t('press key…') : kb(a)}
                   </button>
                 </div>
               ))}
@@ -919,31 +1080,34 @@ function Hud({ engine }: { engine: GameEngine }) {
                 setRemapFor(null);
               }}
             >
-              Reset to defaults
+              {t('Reset to defaults')}
             </button>
             <p className="dim">
-              Pick a control, then press a key. Tab, Escape and browser shortcuts are reserved;
-              theater keys are fixed for now.
+              {t(
+                'Pick a control, then press a key. Tab, Escape and browser shortcuts are reserved; theater keys are fixed for now.',
+              )}
             </p>
           </details>
           <label>
-            Weather
+            {t('Weather')}
             <select
               data-testid="hud-weather-select"
               disabled={mpRoundLive}
               value={s.weather}
               onChange={(e) => engine.setWeather(e.target.value)}
             >
-              <option value="auto">auto — {s.weatherAutoLabel}</option>
+              <option value="auto">
+                {t('auto')} — {s.weatherAutoLabel}
+              </option>
               {WEATHER_IDS.map((w: WeatherId) => (
                 <option key={w} value={w}>
-                  {WEATHERS[w].label}
+                  {t(WEATHERS[w].label)}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            Mode
+            {t('Mode')}
             <select
               data-testid="hud-mode-select"
               disabled={mpRoundLive}
@@ -953,28 +1117,28 @@ function Hud({ engine }: { engine: GameEngine }) {
                 if (isGameMode(v)) engine.setMode(v);
               }}
             >
-              <option value="quick">Quick Jump</option>
-              <option value="training">Training</option>
-              <option value="meet">5-Bot Meet</option>
-              <option value="comp">2-Round Competition</option>
-              <option value="tournament">Four Hills Tournament</option>
-              <option value="career">Career Season</option>
-              <option value="extreme">Extreme Challenge</option>
-              <option value="sandbox">Sandbox</option>
+              <option value="quick">{t('Quick Jump')}</option>
+              <option value="training">{t('Training')}</option>
+              <option value="meet">{t('5-Bot Meet')}</option>
+              <option value="comp">{t('2-Round Competition')}</option>
+              <option value="tournament">{t('Four Hills Tournament')}</option>
+              <option value="career">{t('Career Season')}</option>
+              <option value="extreme">{t('Extreme Challenge')}</option>
+              <option value="sandbox">{t('Sandbox')}</option>
             </select>
           </label>
           {(s.meeting || (s.tour && !s.career)) && (
             <label>
-              Field
+              {t('Field')}
               <select
                 data-testid="hud-difficulty-select"
                 disabled={mpRoundLive}
                 value={s.difficulty}
                 onChange={(e) => engine.setDifficulty(e.target.value as DifficultyTier)}
               >
-                {DIFFICULTY_TIERS.map((t) => (
-                  <option key={t} value={t}>
-                    {DIFFICULTY_LABELS[t]}
+                {DIFFICULTY_TIERS.map((d) => (
+                  <option key={d} value={d}>
+                    {t(DIFFICULTY_LABELS[d])}
                   </option>
                 ))}
               </select>
@@ -983,7 +1147,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           {s.balanceOn ? (
             <>
               <label>
-                Fly
+                {t('Fly')}
                 <select
                   data-testid="hud-balance-select"
                   aria-describedby="hud-control-hint"
@@ -993,7 +1157,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                 >
                   {BALANCE_CONTROLS.map((c) => (
                     <option key={c} value={c}>
-                      {BALANCE_CONTROL_LABELS[c]}
+                      {t(BALANCE_CONTROL_LABELS[c])}
                     </option>
                   ))}
                 </select>
@@ -1005,7 +1169,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           ) : (
             <>
               <label>
-                Fly
+                {t('Fly')}
                 <select
                   data-testid="hud-control-select"
                   aria-describedby="hud-control-hint"
@@ -1015,7 +1179,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                 >
                   {FLIGHT_MODES.map((m) => (
                     <option key={m} value={m}>
-                      {FLIGHT_MODE_LABELS[m]}
+                      {t(FLIGHT_MODE_LABELS[m])}
                     </option>
                   ))}
                 </select>
@@ -1036,34 +1200,50 @@ function Hud({ engine }: { engine: GameEngine }) {
                   engine.mp.browseRecords(s.hillId); // M34: show what the server remembers
                 }}
               >
-                Multiplayer
+                {t('Multiplayer')}
               </button>
             )}
             <label>
-              Assist
+              {t('Assist')}
               <select
                 data-testid="hud-assist-select"
                 disabled={mpRoundLive}
                 value={s.assist}
                 onChange={(e) => engine.setAssist(e.target.value as AssistLevel)}
               >
-                <option value="off">None</option>
-                <option value="standard">Standard</option>
-                <option value="beginner">Beginner</option>
+                <option value="off">{t('None')}</option>
+                <option value="standard">{t('Standard')}</option>
+                <option value="beginner">{t('Beginner')}</option>
               </select>
             </label>
           </div>
           {s.training && (
             <label>
-              Drill
+              {t('Drill')}
               <select
                 data-testid="hud-drill-select"
                 value={s.training.id}
                 onChange={(e) => engine.setDrill(e.target.value as DrillId)}
               >
-                {DRILLS.map((d) => (
+                {drillsFor(s.balanceOn).map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.label}
+                    {t(d.label)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {s.training?.balance && (
+            <label>
+              {t('Training wind')}
+              <select
+                data-testid="hud-balance-level"
+                value={s.training.balance.level}
+                onChange={(e) => engine.setBalanceLevel(Number(e.target.value))}
+              >
+                {BALANCE_LEVELS.map((l, i) => (
+                  <option key={l.label} value={i}>
+                    {i + 1} · {t(l.label)}
                   </option>
                 ))}
               </select>
@@ -1072,7 +1252,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
         {s.pb && !s.training && !s.challenge && !s.sandbox && (
           <p className="pb" data-testid="hud-pb">
-            ★ PB {s.pb.points.toFixed(1)} pts · {s.pb.distanceM.toFixed(1)} m
+            ★ {t('PB {pts} pts', { pts: fx(s.pb.points, 1) })} · {fx(s.pb.distanceM, 1)} m
           </p>
         )}
         {s.labels.map((l) => (
@@ -1087,12 +1267,12 @@ function Hud({ engine }: { engine: GameEngine }) {
           data-testid="hud-wind"
           className={s.windAlongMs >= 0.3 ? 'wind-head' : s.windAlongMs <= -0.3 ? 'wind-tail' : ''}
         >
-          Wind: {windText(s)}
+          {windText(s)}
         </p>
         <p className={`dim${camVisible ? '' : ' is-hidden'}`} data-testid="hud-camera">
-          cam {CAMERA_MODES.indexOf(s.cameraMode) + 1}/{CAMERA_MODES.length} {s.cameraLabel} · fps{' '}
-          <span data-testid="hud-fps">{s.fps.toFixed(0)}</span>
-          {s.overlayOn ? ' · overlay on (O)' : ''}
+          {t('cam')} {CAMERA_MODES.indexOf(s.cameraMode) + 1}/{CAMERA_MODES.length} {s.cameraLabel}{' '}
+          · fps <span data-testid="hud-fps">{s.fps.toFixed(0)}</span>
+          {s.overlayOn ? ` · ${t('overlay on')} (${kb('overlay')})` : ''}
         </p>
       </div>
 
@@ -1117,7 +1297,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               s.alphaDeg > s.stallDeg - 3 || s.alphaDeg < s.bandDeg - s.bandHalfDeg - 4;
             const state = danger ? 'bad' : inBand ? 'ok' : 'warn';
             return (
-              <div className="alpha-gauge" data-testid="hud-alpha" aria-label="style corridor">
+              <div className="alpha-gauge" data-testid="hud-alpha" aria-label={t('style corridor')}>
                 <div className="ag-track">
                   <div
                     className="ag-band"
@@ -1164,10 +1344,12 @@ function Hud({ engine }: { engine: GameEngine }) {
           data-testid="hud-mp-turn"
         >
           {s.mp.match.turnId === s.mp.youId
-            ? "YOU'RE UP — fly when ready"
+            ? t("YOU'RE UP — fly when ready")
             : s.mp.match.turnId === null
-              ? 'Board updating — jumps are being scored'
-              : `${s.mp.players.find((p) => p.id === s.mp.match?.turnId)?.name ?? 'A pilot'} is up`}
+              ? t('Board updating — jumps are being scored')
+              : t('{name} is up', {
+                  name: s.mp.players.find((p) => p.id === s.mp.match?.turnId)?.name ?? t('A pilot'),
+                })}
         </div>
       )}
 
@@ -1203,77 +1385,81 @@ function Hud({ engine }: { engine: GameEngine }) {
                   data-testid="hud-hill-badge"
                   style={{ borderColor: s.accent, color: s.accent }}
                 >
-                  ✦ {s.hillGroup === 'giant' ? 'Giant' : 'Fictional'}
+                  ✦ {s.hillGroup === 'giant' ? t('Giant') : t('Fictional')}
                 </span>
               )}
             </h3>
             {s.tagline && <p className="sc-tagline">{s.tagline}</p>}
             <p className="dim">
-              K {s.kM} is the construction point · HS {s.hsM} the hill size — land near K or beyond
+              {t(
+                'K {k} is the construction point · HS {hs} the hill size — land near K or beyond',
+                { k: s.kM, hs: s.hsM },
+              )}
             </p>
             {s.autoGoS !== null && (
               <p className="sc-turn" data-testid="hud-auto-go">
-                Your turn — the run starts by itself in {Math.ceil(s.autoGoS)} s
+                {t('Your turn — the run starts by itself in {s} s', { s: Math.ceil(s.autoGoS) })}
               </p>
             )}
           </div>
           <ul>
             <li>
-              <kbd>{kb('crouch')}</kbd> push off the bar
+              <kbd>{kb('crouch')}</kbd> {t('push off the bar')}
             </li>
-            <li>
-              <kbd>{kb('crouch')}</kbd>{' '}
-              {s.controls.takeoff === 'press'
-                ? 'at the blue gate — jump'
-                : 'hold, release at the gate'}
-            </li>
+            {s.training?.balance ? (
+              <li>{t('the takeoff is automatic — only balance counts')}</li>
+            ) : (
+              <li>
+                <kbd>{kb('crouch')}</kbd>{' '}
+                {s.controls.takeoff === 'press'
+                  ? t('at the blue gate — jump')
+                  : t('hold, release at the gate')}
+              </li>
+            )}
             <li>
               {s.balanceOn ? (
                 s.balanceControl === 'keys' ? (
                   <>
-                    <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd> keep your balance in the
-                    air
+                    <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd>{' '}
+                    {t('keep your balance in the air')}
                   </>
                 ) : (
                   <>
-                    <kbd>Mouse</kbd> up and down to keep your balance in the air
+                    <kbd>{t('Mouse')}</kbd> {t('up and down to keep your balance in the air')}
                   </>
                 )
               ) : s.flightControl === 'follow' || s.flightControl === 'drag' ? (
                 <>
-                  <kbd>Mouse</kbd>{' '}
+                  <kbd>{t('Mouse')}</kbd>{' '}
                   {s.flightControl === 'follow'
-                    ? 'point to aim the skis in flight'
-                    : 'push up or down to tilt the skis'}
+                    ? t('point to aim the skis in flight')
+                    : t('push up or down to tilt the skis')}
                 </>
               ) : (
                 <>
-                  <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd> trim the skis in flight
+                  <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd>{' '}
+                  {t('trim the skis in flight')}
                 </>
               )}
             </li>
             <li>
-              <kbd>{kb('crouch')}</kbd> just before touchdown — telemark
+              <kbd>{kb('crouch')}</kbd> {t('just before touchdown — telemark')}
             </li>
           </ul>
           <button type="button" className="btn btn-primary" onClick={() => engine.go()}>
-            Press {kb('crouch')} to go
+            {t('Press {key} to go', { key: kb('crouch') })}
           </button>
         </div>
       )}
 
       {s.takeoff && s.timeS - s.takeoff.timeS < 2 && (
         <div className={`toast flash-${s.takeoff.verdict}`} data-testid="hud-takeoff-flash">
-          {s.takeoff.verdict === 'perfect'
-            ? `✓ Perfect takeoff · ${s.takeoff.errMs > 0 ? '+' : '−'}${Math.abs(s.takeoff.errMs)} ms · ${s.takeoff.qualityPct}% push`
-            : s.takeoff.verdict === 'passive'
-              ? `✗ No takeoff push — passive hop · ${s.takeoff.qualityPct}%`
-              : `✗ ${s.takeoff.verdict} takeoff · ${s.takeoff.errMs > 0 ? '+' : '−'}${Math.abs(s.takeoff.errMs)} ms · ${s.takeoff.qualityPct}% push`}
+          {takeoffText(s.takeoff)}
         </div>
       )}
       {s.earlyPress && (
         <div className="toast flash-early" data-testid="hud-early-press">
-          Too early — wait for the blue gate
+          {t('Too early — wait for the blue gate')}
         </div>
       )}
 
@@ -1281,7 +1467,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         <div className="projection" data-testid="hud-flown">
           <span className="big">{s.flownM.toFixed(0)}</span>
           <span className="unit">m</span>
-          <span className="delta">of {s.hsM}</span>
+          <span className="delta">{t('of {m}', { m: s.hsM })}</span>
         </div>
       )}
       {mile !== null && (
@@ -1298,14 +1484,14 @@ function Hud({ engine }: { engine: GameEngine }) {
             data-testid="hud-kdelta"
           >
             {s.predDistanceM >= s.kM ? '+' : '−'}
-            {Math.abs(s.predDistanceM - s.kM).toFixed(0)} vs K
+            {t('{m} vs K', { m: Math.abs(s.predDistanceM - s.kM).toFixed(0) })}
           </span>
         </div>
       )}
 
       {s.telemarkLocked && (
         <div className="toast toast-lock" data-testid="hud-telelock">
-          ✓ TELEMARK LOCKED
+          {t('✓ TELEMARK LOCKED')}
         </div>
       )}
 
@@ -1314,10 +1500,10 @@ function Hud({ engine }: { engine: GameEngine }) {
           className={`distance outcome-${s.landing.outcome} ${landingFresh ? 'show' : 'final'}`}
           data-testid="hud-distance"
         >
-          <span className="big">{s.landing.distanceM.toFixed(1)}</span>
+          <span className="big">{fx(s.landing.distanceM, 1)}</span>
           <span className="unit">m</span>
           <div className="outcome" role="status" data-testid="hud-outcome">
-            {OUTCOME_TEXT[s.landing.outcome] ?? s.landing.outcome}
+            {t(OUTCOME_TEXT[s.landing.outcome] ?? s.landing.outcome)}
           </div>
           <div className="outcome-note">{outcomeNote(s.landing.distanceM, s.kM, s.hsM)}</div>
           {s.balanceNote && (
@@ -1327,7 +1513,7 @@ function Hud({ engine }: { engine: GameEngine }) {
           )}
           {s.assistHint && (
             <div className="balance-note dim" data-testid="hud-assist-hint">
-              Too wild? Assist: Standard in the menu does half the balancing for you.
+              {t('Too wild? Assist: Standard in the menu does half the balancing for you.')}
             </div>
           )}
           {s.rank !== null && s.meeting && (
@@ -1339,19 +1525,21 @@ function Hud({ engine }: { engine: GameEngine }) {
             <div className="score" data-testid="hud-points">
               {s.newRecord && (
                 <div className="record" data-testid="hud-record">
-                  ★ NEW PERSONAL BEST
+                  {t('★ NEW PERSONAL BEST')}
                 </div>
               )}
-              <span className="points">{s.score.totalPoints.toFixed(1)} pts</span>
+              <span className="points">{t('{pts} pts', { pts: fx(s.score.totalPoints, 1) })}</span>
               <div className="score-parts">
-                DIST {s.score.distancePoints.toFixed(1)} · STYLE {s.score.stylePoints.toFixed(1)} ·
-                WIND {s.score.windPoints >= 0 ? '+' : '−'}
-                {Math.abs(s.score.windPoints).toFixed(1)}
+                {t('DIST {a} · STYLE {b} · WIND {c}', {
+                  a: fx(s.score.distancePoints, 1),
+                  b: fx(s.score.stylePoints, 1),
+                  c: `${s.score.windPoints >= 0 ? '+' : '−'}${fx(Math.abs(s.score.windPoints), 1)}`,
+                })}
               </div>
               <div className="score-judges" data-testid="hud-judges">
                 {s.score.judgeScores.map((m, i) => (
                   <span key={i} className={judgeDropped(s.score!.judgeScores, i) ? 'dropped' : ''}>
-                    {m.toFixed(1)}
+                    {fx(m, 1)}
                   </span>
                 ))}
               </div>
@@ -1361,8 +1549,8 @@ function Hud({ engine }: { engine: GameEngine }) {
             <div className="result-actions">
               <span className="retry" data-testid="hud-retry">
                 {s.mp.match?.phase === 'round'
-                  ? 'Jump stands — one attempt per round'
-                  : `${s.retryHint} · ${kb('crouch')} works too`}
+                  ? t('Jump stands — one attempt per round')
+                  : `${s.retryHint} · ${t('{key} works too', { key: kb('crouch') })}`}
               </span>
               {!s.theater && s.replayAvailable && s.phase === 'stopped' && (
                 <button
@@ -1371,12 +1559,12 @@ function Hud({ engine }: { engine: GameEngine }) {
                   data-testid="btn-watch-replay"
                   onClick={() => engine.toggleTheater()}
                 >
-                  ▶ Replay ({kb('theater')})
+                  ▶ {t('Replay')} ({kb('theater')})
                 </button>
               )}
               {s.ghostAllowed && s.phase === 'stopped' && s.ghostLast?.sameHill && (
                 <button type="button" className="btn" onClick={() => engine.ghostFromLast()}>
-                  Race this jump
+                  {t('Race this jump')}
                 </button>
               )}
             </div>
@@ -1389,19 +1577,24 @@ function Hud({ engine }: { engine: GameEngine }) {
       <div className="panel-r">
         {s.training && (
           <div className="training" data-testid="hud-training">
-            <h3>Training — {s.training.label}</h3>
-            <p className="drill-instr">{s.training.instruction}</p>
+            <h3>
+              {t('Training')} — {t(s.training.label)}
+            </h3>
+            <p className="drill-instr">{t(s.training.instruction)}</p>
             {s.training.targetM !== null && (
               <p className="dim">
-                Target {s.training.targetM.toFixed(0)} m · band ±{s.training.passBandM} m
+                {t('Target {m} m · band ±{b} m', {
+                  m: s.training.targetM.toFixed(0),
+                  b: s.training.passBandM ?? 0,
+                })}
               </p>
             )}
             {s.phase === 'flight' && s.predDistanceM !== null && s.training.targetM !== null && (
               <p data-testid="hud-drill-live">
-                ≈ {s.predDistanceM.toFixed(1)} m ·{' '}
+                ≈ {fx(s.predDistanceM, 1)} m ·{' '}
                 {Math.abs(s.predDistanceM - s.training.targetM) <= (s.training.passBandM ?? 0)
-                  ? 'on target'
-                  : `${(s.predDistanceM - s.training.targetM > 0 ? '+' : '−') + Math.abs(s.predDistanceM - s.training.targetM).toFixed(1)} m`}
+                  ? t('on target')
+                  : `${(s.predDistanceM - s.training.targetM > 0 ? '+' : '−') + fx(Math.abs(s.predDistanceM - s.training.targetM), 1)} m`}
               </p>
             )}
             {s.training.verdict && (
@@ -1409,16 +1602,22 @@ function Hud({ engine }: { engine: GameEngine }) {
                 className={s.training.verdict.pass ? 'drill-pass' : 'drill-fail'}
                 data-testid="hud-drill-verdict"
               >
-                {s.training.verdict.pass ? '✓ PASS' : '✗ MISS'} · {s.training.verdict.metricText}
-                {s.training.streak > 1 ? ` · streak ${s.training.streak}` : ''}
+                {s.training.verdict.pass ? t('✓ PASS') : t('✗ MISS')} ·{' '}
+                {s.training.verdict.metricText}
+                {s.training.streak > 1 ? ` · ${t('streak {i}', { i: s.training.streak })}` : ''}
               </p>
+            )}
+            {s.training.balance && (
+              <BalanceCoach b={s.training.balance} streak={s.training.streak} />
             )}
           </div>
         )}
 
         {ch && (
           <div className="training" data-testid="hud-challenge">
-            <h3>Extreme challenge — {s.hillName}</h3>
+            <h3>
+              {t('Extreme challenge')} — {s.hillName}
+            </h3>
             <p className="drill-instr">{ch.label}</p>
             {ch.verdict && (
               <p
@@ -1428,20 +1627,20 @@ function Hud({ engine }: { engine: GameEngine }) {
                 {ch.verdict.label}
               </p>
             )}
-            <p className="dim">Extreme jumps stay out of the record book</p>
+            <p className="dim">{t('Extreme jumps stay out of the record book')}</p>
           </div>
         )}
 
         {s.ghostAllowed && !s.theater && (!clean || !running) && (
           <div className="training" data-testid="hud-ghost">
-            <h3>Ghost opponent</h3>
+            <h3>{t('Ghost opponent')}</h3>
             {s.ghost ? (
               <p data-testid="hud-ghost-active">
-                Racing {s.ghost.player}
-                {s.ghost.distanceM !== null ? ` — ${s.ghost.distanceM.toFixed(1)} m` : ''}
+                {t('Racing {name}', { name: s.ghost.player })}
+                {s.ghost.distanceM !== null ? ` — ${fx(s.ghost.distanceM, 1)} m` : ''}
               </p>
             ) : (
-              <p className="dim">Ghost off — fly a recorded jump alongside your own</p>
+              <p className="dim">{t('Ghost off — fly a recorded jump alongside your own')}</p>
             )}
             {s.ghost?.deltaM != null && (
               <p
@@ -1449,7 +1648,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                 data-testid="hud-ghost-delta"
               >
                 {s.ghost.deltaM >= 0 ? '+' : '−'}
-                {Math.abs(s.ghost.deltaM).toFixed(1)} m vs ghost
+                {t('{m} m vs ghost', { m: fx(Math.abs(s.ghost.deltaM), 1) })}
               </p>
             )}
             <div className="sandbox-presets">
@@ -1459,8 +1658,8 @@ function Hud({ engine }: { engine: GameEngine }) {
                 onClick={() => engine.ghostFromLast()}
               >
                 {s.ghostLast?.sameHill && s.ghostLast.distanceM !== null
-                  ? `Race last jump (${s.ghostLast.distanceM.toFixed(1)} m)`
-                  : 'Ghost: last jump'}
+                  ? t('Race last jump ({m} m)', { m: fx(s.ghostLast.distanceM, 1) })
+                  : t('Ghost: last jump')}
               </button>
               <button
                 type="button"
@@ -1475,7 +1674,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                   data-testid="hud-ghost-off"
                   onClick={() => engine.clearGhost()}
                 >
-                  Ghost off
+                  {t('Ghost off')}
                 </button>
               )}
               <input
@@ -1495,17 +1694,17 @@ function Hud({ engine }: { engine: GameEngine }) {
                 {s.ghostError}
               </p>
             )}
-            <p className="dim">Visual pacing only — physics and records untouched</p>
+            <p className="dim">{t('Visual pacing only — physics and records untouched')}</p>
           </div>
         )}
 
         {sb && (!clean || !running) && (
           <div className="training sandbox" data-testid="hud-sandbox">
-            <h3>Sandbox physics</h3>
-            <p className="dim">Applies on the next jump · records quarantined</p>
+            <h3>{t('Sandbox physics')}</h3>
+            <p className="dim">{t('Applies on the next jump · records quarantined')}</p>
             {(Object.keys(SANDBOX_LIMITS) as SandboxKey[]).map((k) => (
               <label key={k} className="sandbox-row">
-                {SANDBOX_LABELS[k]}
+                {t(SANDBOX_LABELS[k])}
                 <input
                   type="range"
                   data-testid={`hud-sandbox-${k}`}
@@ -1521,17 +1720,18 @@ function Hud({ engine }: { engine: GameEngine }) {
             <div className="sandbox-presets">
               {SANDBOX_PRESETS.map((p) => (
                 <button key={p.label} type="button" onClick={() => engine.setSandbox(p.patch)}>
-                  {p.label}
+                  {t(p.label)}
                 </button>
               ))}
             </div>
             <div className="sandbox-proc" data-testid="hud-sandbox-proc">
               <p className="dim">
-                Procedural hills: seed-generated fiction (provenance 'seed'), realistic physics,
-                K-point band approximate
+                {t(
+                  "Procedural hills: seed-generated fiction (provenance 'seed'), realistic physics, K-point band approximate",
+                )}
               </p>
               <label className="sandbox-row">
-                seed
+                {t('seed')}
                 <input
                   type="number"
                   data-testid="hud-sandbox-seed"
@@ -1548,19 +1748,24 @@ function Hud({ engine }: { engine: GameEngine }) {
                   data-testid="hud-sandbox-fly"
                   onClick={() => engine.flyProcedural()}
                 >
-                  Fly seed {s.procSeed}
+                  {t('Fly seed {seed}', { seed: s.procSeed })}
                 </button>
                 <button
                   type="button"
                   data-testid="hud-sandbox-roll"
                   onClick={() => engine.rollProcSeed()}
                 >
-                  Roll dice
+                  {t('Roll dice')}
                 </button>
               </div>
               {s.proceduralSeed !== null && (
                 <p data-testid="hud-sandbox-proc-active">
-                  Flying {s.hillName} — seed {s.proceduralSeed}, HS {s.hsM} / K {s.kM}
+                  {t('Flying {hill} — seed {seed}, HS {hs} / K {k}', {
+                    hill: s.hillName,
+                    seed: s.proceduralSeed,
+                    hs: s.hsM,
+                    k: s.kM,
+                  })}
                 </p>
               )}
             </div>
@@ -1569,11 +1774,11 @@ function Hud({ engine }: { engine: GameEngine }) {
 
         {(mpOpen || s.mp.code !== null || s.mp.error !== null) && (
           <div className="training mp" data-testid="hud-mp">
-            <h3>Multiplayer</h3>
+            <h3>{t('Multiplayer')}</h3>
             {s.mp.code === null ? (
               <>
                 <label>
-                  Name
+                  {t('Name')}
                   <input
                     type="text"
                     data-testid="hud-mp-name"
@@ -1589,14 +1794,14 @@ function Hud({ engine }: { engine: GameEngine }) {
                     data-testid="hud-mp-create"
                     onClick={() => mpGo((name) => engine.mp.createRoom(name, mpRounds))}
                   >
-                    Create room
+                    {t('Create room')}
                   </button>
                   <button type="button" data-testid="hud-mp-join" onClick={mpTryJoin}>
-                    Join
+                    {t('Join')}
                   </button>
                 </div>
                 <label>
-                  Room code
+                  {t('Room code')}
                   <input
                     type="text"
                     data-testid="hud-mp-code"
@@ -1611,7 +1816,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                   />
                 </label>
                 <label>
-                  Rounds
+                  {t('Rounds')}
                   <input
                     type="number"
                     data-testid="hud-mp-rounds"
@@ -1625,7 +1830,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                 </label>
                 {mpJoinNote && (
                   <p className="drill-fail" data-testid="hud-mp-join-note">
-                    {mpJoinNote}
+                    {t(mpJoinNote)}
                   </p>
                 )}
                 {s.mp.error && (
@@ -1641,14 +1846,15 @@ function Hud({ engine }: { engine: GameEngine }) {
                   </p>
                 )}
                 <p className="dim">
-                  Share the code with one other device — it joins here and the match starts when
-                  both press Ready
+                  {t(
+                    'Share the code with one other device — it joins here and the match starts when both press Ready',
+                  )}
                 </p>
               </>
             ) : (
               <>
                 <p>
-                  Room <code data-testid="hud-mp-room">{s.mp.code}</code>
+                  {t('Room')} <code data-testid="hud-mp-room">{s.mp.code}</code>
                 </p>
                 {s.mp.error && (
                   <p className="dim" data-testid="hud-mp-conn">
@@ -1660,11 +1866,14 @@ function Hud({ engine }: { engine: GameEngine }) {
                   data-testid="hud-mp-invite"
                 >{`${window.location.origin}/?room=${s.mp.code}`}</p>
                 <p className="dim">
-                  …or open <b>{window.location.host}</b> on the other device and type code{' '}
-                  <code>{s.mp.code}</code>
+                  {t('…or open')} <b>{window.location.host}</b>{' '}
+                  {t('on the other device and type code')} <code>{s.mp.code}</code>
                 </p>
                 <p data-testid="hud-mp-count">
-                  {s.mp.players.length} jumping · {s.mp.spectators.length} watching
+                  {t('{a} jumping · {b} watching', {
+                    a: s.mp.players.length,
+                    b: s.mp.spectators.length,
+                  })}
                 </p>
                 <div data-testid="hud-mp-roster">
                   {s.mp.players.map((p) => (
@@ -1676,15 +1885,15 @@ function Hud({ engine }: { engine: GameEngine }) {
                     >
                       {p.name}
                       {p.connected === false
-                        ? ' (connection lost — board kept)'
+                        ? ` ${t('(connection lost — board kept)')}`
                         : p.id === s.mp.youId
-                          ? ' (you)'
+                          ? ` ${t('(you)')}`
                           : ''}
                     </p>
                   ))}
                   {s.mp.spectators.map((p) => (
                     <p key={p.id} className="dim">
-                      {p.name} (watching)
+                      {p.name} {t('(watching)')}
                     </p>
                   ))}
                 </div>
@@ -1695,7 +1904,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                     data-testid="hud-mp-leave"
                     onClick={() => engine.mp.leave()}
                   >
-                    Leave
+                    {t('Leave')}
                   </button>
                 </div>
               </>
@@ -1705,15 +1914,15 @@ function Hud({ engine }: { engine: GameEngine }) {
                 when the hill changes, and when a match reaches FINAL. */}
             {s.mp.records && (
               <div className="mp-records" data-testid="hud-mp-records">
-                <h4>{`Hill records — ${s.mp.records.hill === s.hillId ? s.hillName : s.mp.records.hill}`}</h4>
+                <h4>{`${t('Hill records')} — ${s.mp.records.hill === s.hillId ? s.hillName : s.mp.records.hill}`}</h4>
                 {s.mp.records.top.length === 0 ? (
-                  <p className="dim">No verified jumps here yet — finish a match.</p>
+                  <p className="dim">{t('No verified jumps here yet — finish a match.')}</p>
                 ) : (
                   s.mp.records.top
                     .slice(0, 5)
                     .map((c, i) => (
                       <p key={`${c.pilot}-${c.finishedAt}-${i}`}>
-                        {`${i + 1}. ${c.pilot} — ${c.distanceM.toFixed(1)} m · ${c.points.toFixed(1)} pt · ${c.outcome}`}
+                        {`${i + 1}. ${c.pilot} — ${fx(c.distanceM, 1)} m · ${t('{pts} pt', { pts: fx(c.points, 1) })} · ${outcomeWord(c.outcome)}`}
                       </p>
                     ))
                 )}
@@ -1721,7 +1930,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                   <p
                     className="dim"
                     data-testid="hud-mp-recent"
-                  >{`Finished matches: ${s.mp.records.recent
+                  >{`${t('Finished matches:')} ${s.mp.records.recent
                     .slice(0, 3)
                     .map((m) => `${m.code} · ${m.standings[0]?.name ?? '?'}`)
                     .join(' · ')}`}</p>
@@ -1734,13 +1943,15 @@ function Hud({ engine }: { engine: GameEngine }) {
         {s.meeting && s.meet.length > 0 && (!clean || !running) && (
           <div className={`meet ${s.meetRounds > 1 ? 'me-2r' : ''}`} data-testid="hud-meet">
             <h3>
-              {s.meetFinal ? 'FINAL — competition result' : `Round ${s.meetRound}/${s.meetRounds}`}
+              {s.meetFinal
+                ? t('FINAL — competition result')
+                : t('Round {i}/{all}', { i: s.meetRound, all: s.meetRounds })}
             </h3>
             {s.meet.map((r, i) => (
               <p key={r.name} className={r.isPlayer ? 'me-you' : ''}>
                 <span className="me-pos">{i + 1}</span>
                 <span className="me-name" title={`${r.name}${r.country ? ` ${r.country}` : ''}`}>
-                  {r.name}
+                  {r.isPlayer ? t('YOU') : r.name}
                   {r.country ? ` ${r.country}` : ''}
                 </span>
                 <span className="me-dist">{lastDist(r.dist)}</span>
@@ -1756,9 +1967,9 @@ function Hud({ engine }: { engine: GameEngine }) {
 
         {s.phase === 'stopped' && s.attribution && (
           <div className="attrib" data-testid="hud-attrib">
-            <h3>Where did the meters go?</h3>
+            <h3>{t('Where did the meters go?')}</h3>
             <p className="attrib-ref">
-              Same-wind perfect pilot: <b>{s.attribution.refDistanceM.toFixed(1)} m</b>
+              {t('Same-wind perfect pilot:')} <b>{fx(s.attribution.refDistanceM, 1)} m</b>
             </p>
             <ul>
               {attribRows(s.attribution).map((r, i) => (
@@ -1769,8 +1980,8 @@ function Hud({ engine }: { engine: GameEngine }) {
               ))}
             </ul>
             <p className="dim">
-              {s.takeoff ? `Takeoff ${s.takeoff.qualityPct}%` : ''}
-              {s.landing && s.landing.outcome === 'telemark' ? ' · telemark stuck' : ''}
+              {s.takeoff ? t('Takeoff {pct}%', { pct: s.takeoff.qualityPct }) : ''}
+              {s.landing && s.landing.outcome === 'telemark' ? ` · ${t('telemark stuck')}` : ''}
             </p>
           </div>
         )}
@@ -1778,45 +1989,52 @@ function Hud({ engine }: { engine: GameEngine }) {
 
       {s.stats && (
         <div className="panel panel-stats" data-testid="hud-stats">
-          <h2>Record book</h2>
+          <h2>{t('Record book')}</h2>
           <p className="stats-summary" data-testid="hud-stats-summary">
-            {s.stats.summary.jumps} jumps · {s.stats.summary.telemarks} telemarks ·{' '}
-            {s.stats.summary.jumpOuts} jump-outs · {s.stats.summary.falls} falls ·{' '}
-            {Math.round(s.stats.summary.totalDistanceM)} m flown · {s.stats.summary.hillsVisited}{' '}
-            hills
+            {[
+              t('{n} jumps', { n: s.stats.summary.jumps }),
+              t('{n} telemarks', { n: s.stats.summary.telemarks }),
+              t('{n} jump-outs', { n: s.stats.summary.jumpOuts }),
+              t('{n} falls', { n: s.stats.summary.falls }),
+              t('{m} m flown', { m: Math.round(s.stats.summary.totalDistanceM) }),
+              t('{n} hills', { n: s.stats.summary.hillsVisited }),
+            ].join(' · ')}
           </p>
           {s.stats.summary.longestRankedM !== null && (
             <p className="stats-best">
-              ★ Longest jump {s.stats.summary.longestRankedM.toFixed(1)} m
+              {t('★ Longest jump {m} m', { m: fx(s.stats.summary.longestRankedM, 1) })}
               {s.stats.summary.bestRankedPoints !== null &&
-                ` · best ${s.stats.summary.bestRankedPoints.toFixed(1)} pts`}
+                ` · ${t('best {pts} pts', { pts: fx(s.stats.summary.bestRankedPoints, 1) })}`}
             </p>
           )}
           {s.stats.summary.assistedJumps > 0 && (
             <p className="label-deviation">
-              {s.stats.summary.assistedJumps} assisted jumps kept as history — medals are clean-only
+              {t('{n} assisted jumps kept as history — medals are clean-only', {
+                n: s.stats.summary.assistedJumps,
+              })}
             </p>
           )}
           {s.stats.summary.quarantinedJumps > 0 && (
             <p className="label-deviation" data-testid="hud-stats-quarantined">
-              {s.stats.summary.quarantinedJumps} extreme/sandbox jumps kept as history — medals are
-              competitive-only
+              {t('{n} extreme/sandbox jumps kept as history — medals are competitive-only', {
+                n: s.stats.summary.quarantinedJumps,
+              })}
             </p>
           )}
           <div className="stats-medals">
-            {s.stats.medals.length === 0 && <p className="dim">No medals yet — go fly.</p>}
+            {s.stats.medals.length === 0 && <p className="dim">{t('No medals yet — go fly.')}</p>}
             {s.stats.medals.map((m) => (
               <p className="stats-medal" key={m.hillId}>
                 <span className="stats-hill">{m.name}</span>
-                {m.bests.length === 0 && <span className="dim"> no clean jump</span>}
+                {m.bests.length === 0 && <span className="dim"> {t('no clean jump')}</span>}
                 {m.bests.map((b, i) => (
                   <span className="stats-entry" key={b.profileId}>
                     {i > 0 ? ' · ' : ' '}
-                    {b.distanceM.toFixed(1)} m · {b.points.toFixed(1)} pts
-                    {recordTags(b).map((t) => (
-                      <em className="stats-tag" key={t}>
+                    {fx(b.distanceM, 1)} m · {t('{pts} pts', { pts: fx(b.points, 1) })}
+                    {recordTags(b).map((tag) => (
+                      <em className="stats-tag" key={tag}>
                         {' '}
-                        {t}
+                        {tag}
                       </em>
                     ))}
                   </span>
@@ -1824,7 +2042,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                 {m.historyBest && (
                   <em className="stats-tag">
                     {' '}
-                    (best quarantined/assisted {m.historyBest.distanceM.toFixed(1)} m)
+                    {t('(best quarantined/assisted {m} m)', { m: fx(m.historyBest.distanceM, 1) })}
                   </em>
                 )}
               </p>
@@ -1832,26 +2050,28 @@ function Hud({ engine }: { engine: GameEngine }) {
           </div>
           {s.stats.recent.length > 0 && (
             <div className="stats-recent">
-              <h3>Recent</h3>
+              <h3>{t('Recent')}</h3>
               {s.stats.recent.map((r, i) => (
                 <p key={i} className="stats-entry">
                   {new Date(r.entry.tsMs).toLocaleTimeString([], {
                     hour: '2-digit',
                     minute: '2-digit',
                   })}{' '}
-                  {r.hillName} — {r.entry.distanceM.toFixed(1)} m · {r.entry.points.toFixed(1)} pts
-                  · {r.entry.outcome}
-                  {recordTags(r.entry).map((t) => (
-                    <em className="stats-tag" key={t}>
+                  {r.hillName} — {fx(r.entry.distanceM, 1)} m ·{' '}
+                  {t('{pts} pts', { pts: fx(r.entry.points, 1) })} · {outcomeWord(r.entry.outcome)}
+                  {recordTags(r.entry).map((tag) => (
+                    <em className="stats-tag" key={tag}>
                       {' '}
-                      {t}
+                      {tag}
                     </em>
                   ))}
                 </p>
               ))}
             </div>
           )}
-          <p className="dim">P closes · records are local to this browser</p>
+          <p className="dim">
+            {t('{key} closes · records are local to this browser', { key: kb('stats') })}
+          </p>
         </div>
       )}
 
@@ -1859,11 +2079,11 @@ function Hud({ engine }: { engine: GameEngine }) {
         <div className="theater" data-testid="hud-theater">
           <div className="theater-head">
             <span className="theater-title" data-testid="theater-title">
-              Replay · {th.distanceM.toFixed(1)} m · {th.outcome}
+              {t('Replay')} · {fx(th.distanceM, 1)} m · {outcomeWord(th.outcome)}
             </span>
             <span className="dim">
-              {th.phase} · {th.timeS.toFixed(1)} s · {((th.tick / th.totalTicks) * 100).toFixed(0)}{' '}
-              %
+              {t(PHASE_TEXT[th.phase] ?? th.phase)} · {fx(th.timeS, 1)} s ·{' '}
+              {((th.tick / th.totalTicks) * 100).toFixed(0)} %
             </span>
             <button
               type="button"
@@ -1871,7 +2091,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               data-testid="theater-close"
               onClick={() => engine.closeTheater()}
             >
-              ✕ close ({kb('theater')})
+              ✕ {t('close')} ({kb('theater')})
             </button>
           </div>
           <div className="theater-track" data-testid="theater-track">
@@ -1882,7 +2102,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               value={th.tick}
               data-testid="theater-scrub"
               onChange={(e) => engine.theaterSeek(Number(e.target.value))}
-              aria-label="replay timeline"
+              aria-label={t('replay timeline')}
             />
             {th.events.map((ev) => (
               <span
@@ -1903,14 +2123,14 @@ function Hud({ engine }: { engine: GameEngine }) {
               data-testid="theater-play"
               onClick={() => engine.theaterToggle()}
             >
-              {th.playing ? '⏸ pause' : '▶ play'}
+              {th.playing ? t('⏸ pause') : t('▶ play')}
             </button>
             <button
               type="button"
               className="theater-btn"
               data-testid="theater-step-back"
               onClick={() => engine.theaterStep(-1)}
-              title="Frame step back (←; Shift ×10)"
+              title={t('Frame step back (←; Shift ×10)')}
             >
               ⏮ −1
             </button>
@@ -1919,11 +2139,11 @@ function Hud({ engine }: { engine: GameEngine }) {
               className="theater-btn"
               data-testid="theater-step-fwd"
               onClick={() => engine.theaterStep(1)}
-              title="Frame step forward (→; Shift ×10)"
+              title={t('Frame step forward (→; Shift ×10)')}
             >
               +1 ⏭
             </button>
-            <span className="theater-speeds" role="group" aria-label="playback speed">
+            <span className="theater-speeds" role="group" aria-label={t('playback speed')}>
               {THEATER_SPEEDS.map((sp) => (
                 <button
                   key={sp}
@@ -1942,21 +2162,21 @@ function Hud({ engine }: { engine: GameEngine }) {
               data-testid="theater-trail"
               onClick={() => engine.theaterToggleTrajectory()}
             >
-              trajectory
+              {t('trajectory')}
             </button>
             {s.ghostAllowed && (
               <button
                 type="button"
                 className="theater-btn"
                 data-testid="theater-fly"
-                title="Arm this replay as a ghost opponent and return to a live run"
+                title={t('Arm this replay as a ghost opponent and return to a live run')}
                 onClick={() => engine.ghostFromTheater()}
               >
-                fly against
+                {t('fly against')}
               </button>
             )}
             <button type="button" className="theater-btn" onClick={() => saveReplay()}>
-              ⤓ save .esjreplay
+              {t('⤓ save .esjreplay')}
             </button>
             <button
               type="button"
@@ -1964,7 +2184,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               data-testid="theater-load"
               onClick={() => fileRef.current?.click()}
             >
-              ⤒ open .esjreplay
+              {t('⤒ open .esjreplay')}
             </button>
             <input
               ref={fileRef}
@@ -1984,8 +2204,16 @@ function Hud({ engine }: { engine: GameEngine }) {
             </p>
           )}
           <p className="dim">
-            SPACE play/pause · ←/→ frame-step (Shift ×10) · {kb('cycleCamera')} / {kb('camera1')}–
-            {kb('camera6')} cameras · {kb('overlay')} vectors · {kb('theater')} close
+            {t(
+              'SPACE play/pause · ←/→ frame-step (Shift ×10) · {cam} / {c1}–{c6} cameras · {vec} vectors · {close} close',
+              {
+                cam: kb('cycleCamera'),
+                c1: kb('camera1'),
+                c6: kb('camera6'),
+                vec: kb('overlay'),
+                close: kb('theater'),
+              },
+            )}
           </p>
         </div>
       )}
@@ -1994,27 +2222,16 @@ function Hud({ engine }: { engine: GameEngine }) {
         className={`panel panel-br dim${s.theater || clean ? ' is-hidden' : ''}`}
         data-testid="hud-keys"
       >
-        {`${kb('crouch')} go · jump · telemark · `}
-        {s.balanceOn
-          ? s.balanceControl === 'keys'
-            ? `${kb('pitchUp')} ${kb('pitchDown')} balance`
-            : 'mouse up/down = balance'
-          : s.flightControl === 'hold' || s.flightControl === 'keyboard'
-            ? `${kb('pitchUp')} ${kb('pitchDown')} ${s.flightControl === 'hold' ? 'trim' : 'pitch'}`
-            : s.flightControl === 'follow'
-              ? 'aim the ribbon with the mouse (centre = ride it)'
-              : 'mouse up/down = pitch rate'}
-        {s.controls.v === 'manual' ? ` · ${kb('vOpen')} style` : ''}
-        {` · ${kb('telemark')} telemark · ${kb('restart')} restart · ${kb('cycleCamera')} camera · ${kb('overlay')} debug · ${kb('mute')} sound`}
-        {s.muted ? ' · MUTED' : ''} · {kb('stats')} record book
-        {s.replayAvailable ? ` · ${kb('theater')} replay` : ''}
+        {keyLegend(s, kb)}
         <br />
-        cameras 1–{CAMERA_MODES.length}: side · chase · cockpit · TV · fan POV · overview
+        {t('cameras 1–{n}: side · chase · cockpit · TV · fan POV · overview', {
+          n: CAMERA_MODES.length,
+        })}
       </div>
 
       {dropping && (
         <div className="drop-overlay" data-testid="hud-drop">
-          Drop a .esjreplay to watch it — then fly against it
+          {t('Drop a .esjreplay to watch it — then fly against it')}
         </div>
       )}
     </>

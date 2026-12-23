@@ -1,4 +1,5 @@
 import type { RecordCell } from '@esj/net';
+import { t } from '../i18n.ts';
 
 /**
  * M38 ghost fields (ADR-0015): server-verified multiplayer jumps (M34 ledger,
@@ -50,8 +51,8 @@ export function ghostBoardNote(
 ): string {
   if (entries.length > 0)
     return isQualification
-      ? `${entries.length} verified MP jumps enter as guests — they cannot qualify`
-      : `Verified hill record from the multiplayer ledger`;
-  if (loaded) return `No verified multiplayer jumps on ${hillName} yet`;
-  return 'Multiplayer history offline — ghost jumps unavailable';
+      ? t('{n} verified MP jumps enter as guests — they cannot qualify', { n: entries.length })
+      : t('Verified hill record from the multiplayer ledger');
+  if (loaded) return t('No verified multiplayer jumps on {hill} yet', { hill: hillName });
+  return t('Multiplayer history offline — ghost jumps unavailable');
 }

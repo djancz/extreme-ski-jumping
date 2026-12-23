@@ -1,5 +1,6 @@
 import type { PlayerCommand, SimState } from '@esj/sim';
 import { commandAtTick, stateAtTick, type ReplayFile } from '@esj/replay';
+import { msg, t } from '../i18n.ts';
 
 /**
  * Replay Theater playback cursor (M24, ADR-0006). Pure logic over a decoded
@@ -18,10 +19,11 @@ export interface TheaterEventMark {
 }
 
 const EVENT_LABELS: Record<string, string> = {
-  takeoff: 'Takeoff',
-  landing: 'Landing',
-  finish: 'Run out',
-  instability: 'Wobble',
+  takeoff: msg('Takeoff'),
+  landing: msg('Landing'),
+  finish: msg('Run out'),
+  instability: msg('Wobble'),
+  tumble: msg('Balance lost'),
 };
 
 export class ReplayTheater {
@@ -51,7 +53,7 @@ export class ReplayTheater {
     return this.file.events.map((e) => ({
       tick: e.tick,
       kind: e.kind,
-      label: EVENT_LABELS[e.kind] ?? e.kind,
+      label: t(EVENT_LABELS[e.kind] ?? e.kind),
     }));
   }
 

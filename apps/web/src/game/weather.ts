@@ -1,4 +1,5 @@
 import { hashString } from '@esj/shared';
+import { msg } from '../i18n.ts';
 
 /**
  * Weather & time-of-day (M26): a presentation-only condition layer.
@@ -44,7 +45,7 @@ export interface WeatherSpec {
 export const WEATHERS: Record<WeatherId, WeatherSpec> = {
   clear: {
     id: 'clear',
-    label: 'Clear noon',
+    label: msg('Clear noon'),
     skyZenith: '#5f92cc',
     skyHorizon: '#bdd7ee',
     skyHaze: '#dbe6ef',
@@ -64,7 +65,7 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
   },
   morning: {
     id: 'morning',
-    label: 'Morning',
+    label: msg('Morning'),
     skyZenith: '#7ba3d8',
     skyHorizon: '#e8d9c8',
     skyHaze: '#efe4d6',
@@ -82,7 +83,7 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
   },
   overcast: {
     id: 'overcast',
-    label: 'Overcast',
+    label: msg('Overcast'),
     skyZenith: '#8d99a6',
     skyHorizon: '#c2ccd4',
     skyHaze: '#ccd4da',
@@ -100,7 +101,7 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
   },
   dusk: {
     id: 'dusk',
-    label: 'Dusk',
+    label: msg('Dusk'),
     skyZenith: '#2c3f66',
     skyHorizon: '#e2a06a',
     skyHaze: '#8d6a58',
@@ -121,7 +122,7 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
   },
   night: {
     id: 'night',
-    label: 'Night (floodlit)',
+    label: msg('Night (floodlit)'),
     skyZenith: '#0b1220',
     skyHorizon: '#20304c',
     skyHaze: '#2a3a52',
@@ -139,7 +140,7 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
   },
   snowfall: {
     id: 'snowfall',
-    label: 'Snowfall',
+    label: msg('Snowfall'),
     skyZenith: '#7c8794',
     skyHorizon: '#c9d2d9',
     skyHaze: '#d4dbe0',

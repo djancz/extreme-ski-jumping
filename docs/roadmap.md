@@ -1111,6 +1111,14 @@ Blanc, K2 and Mount Everest.
 - [x] **WP17 — no shaking**: camera tremble and sine flutter removed.
 - [x] **WP18 — Mont Blanc HS2000, K2 HS3200, Mount Everest HS8849** with two themes.
 
+## Phase 10 — Czech interface, balance drill, dependable heavy tests (2026-12-23)
+
+Scope: a Czech option, heavy tests that do not depend on the host, and a drill purely for balance.
+
+- [x] **WP19 — cheap graphics for the `@heavy` specs** (`e2e/storage.ts`).
+- [x] **WP20 — Czech interface** (ADR-0018).
+- [x] **WP21 — Balance only drill** with five wind levels.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

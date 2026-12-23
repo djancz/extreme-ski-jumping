@@ -133,6 +133,7 @@ import { fictionalLabels, hillGroup, type HillGroup } from './hillgroups.ts';
 import { themeOf } from '../scene/themes.ts';
 import {
   challengeFor,
+  challengeLabel,
   extremeLadder,
   GIANT_HS_M,
   isRoomHill,
@@ -196,6 +197,19 @@ import {
   type ControlPrefs,
   type TimingBar,
 } from './controls.ts';
+import { fx, getLang, setLang, t, tuningLabelText, type Lang } from '../i18n.ts';
+import {
+  advanceLevel,
+  BALANCE_DRILL_HILL,
+  BALANCE_DRILL_LEAD_S,
+  BALANCE_LEVELS,
+  BalanceMeter,
+  balanceTip,
+  calmPct,
+  clampLevel,
+  readBalanceLevel,
+  writeBalanceLevel,
+} from './balance-drill.ts';
 
 const TICK_HZ = 240;
 const SIM_DT = 1 / TICK_HZ;
@@ -392,6 +406,8 @@ export interface LastEntryView {
 }
 
 export interface HudSnapshot {
+  /** Interface language: a change re-renders every text. */
+  lang: Lang;
   hillId: string;
   hillName: string;
   kM: number;
@@ -640,6 +656,8 @@ export interface TrainingView {
   targetM: number | null;
   passBandM: number | null;
   verdict: DrillVerdict | null;
+  /** Balance drill: wind level (0-based), live share, advice; else null. */
+  balance: { level: number; livePct: number | null; tip: string | null; levelUp: boolean } | null;
   /** Consecutive passed attempts this session (resets on a miss). */
   streak: number;
 }
@@ -778,6 +796,11 @@ export class GameEngine {
   }
   private drillVerdict: DrillVerdict | null = null;
   private drillStreak = 0;
+  /** Balance drill (Phase 10): wind level, this flight's meter, and its advice. */
+  private balanceLevel = readBalanceLevel(safeStorage());
+  private balanceMeter = new BalanceMeter();
+  private balanceTip: string | null = null;
+  private balanceLevelUp = false;
   private comp: MeetState | null = null;
   /** M36: live Four Hills tournament state (null outside tournament mode). */
   private tour: TourState | null = null;
@@ -1186,6 +1209,9 @@ export class GameEngine {
     this.attribution = null;
     this.score = null;
     this.drillVerdict = null;
+    this.balanceMeter.reset();
+    this.balanceTip = null;
+    this.balanceLevelUp = false;
     this.extremeVerdict = null;
     this.newRecord = false;
     this.refreshPb();
@@ -1240,7 +1266,7 @@ export class GameEngine {
    * The window must comfortably exceed the 0.9 s charge time; joining tighter
    * turns every jump into an uncharged 35 %-impulse hop.
    */
-  private joinInrun(): void {
+  private joinInrun(leadS = 3.5): void {
     const edgeS = this.built().poly.marks.tableEdgeS;
     const lead = this.profile().takeoff.idealLeadM;
     // Phase 7 parity fix: the skipped approach is ridden in the crouch, exactly
@@ -1253,7 +1279,7 @@ export class GameEngine {
     for (let i = 0; i < 240 * 10; i++) {
       const s = this.sim.getState();
       if (s.phase !== 'inrun') break;
-      if ((edgeS - lead - s.trackS) / Math.max(s.speed, 1) <= 3.5) break;
+      if ((edgeS - lead - s.trackS) / Math.max(s.speed, 1) <= leadS) break;
       this.sim.step(1);
       this.rec?.tick(this.sim.getState()); // replay includes the joined approach
       this.sim.drainEvents();
@@ -1321,9 +1347,9 @@ export class GameEngine {
   /** Why ghosts are unavailable right now (null = allowed). */
   private ghostBlockReason(): string | null {
     if (!GHOST_MODES.includes(this.mode))
-      return 'Ghosts fly in Quick, Training, Extreme or Sandbox — competition modes stay clean.';
+      return t('Ghosts fly in Quick, Training, Extreme or Sandbox — competition modes stay clean.');
     if (this.mp.getSnapshot().code)
-      return 'A live multiplayer room flies clean — leave the room to race ghosts.';
+      return t('A live multiplayer room flies clean — leave the room to race ghosts.');
     return null;
   }
 
@@ -1331,7 +1357,7 @@ export class GameEngine {
   setGhost(file: ReplayFile): void {
     const block =
       this.ghostBlockReason() ??
-      (this.theater ? 'Close the theater first — or use "fly against" on its controls.' : null);
+      (this.theater ? t('Close the theater first — or use "fly against" on its controls.') : null);
     if (block) {
       this.ghostError = block;
       this.notify();
@@ -1351,7 +1377,7 @@ export class GameEngine {
 
   ghostFromLast(): void {
     if (!this.lastReplay) {
-      this.ghostError = 'No recorded jump yet — land a jump first, then race it.';
+      this.ghostError = t('No recorded jump yet — land a jump first, then race it.');
       this.notify();
       return;
     }
@@ -1411,6 +1437,7 @@ export class GameEngine {
     } catch {
       /* private mode */
     }
+    if (this.drill === 'balance' && this.profile().balance === undefined) this.drill = 'takeoff-k';
     this.careerEventClean = false; // M37: a mid-weekend tuning swap tags the weekend
     this.refreshChallenge();
     this.restart();
@@ -1433,6 +1460,7 @@ export class GameEngine {
         this.scene.applyWeather(this.weatherSpec());
       }
     }
+    this.enterBalanceDrill();
     // M39: generated hills belong to sandbox — leaving sandbox parks you on
     // the safest catalog hill instead of carrying fiction into ranked play.
     if (mode !== 'sandbox' && parseProcSeed(this.hillId) !== null) {
@@ -1467,8 +1495,57 @@ export class GameEngine {
     else this.notify();
   }
 
+  /** Interface language (persisted); everything on screen follows at once. */
+  setLanguage(lang: Lang): void {
+    setLang(lang);
+    const ch = this.extremeChallenge;
+    if (ch) this.extremeChallenge = { ...ch, label: challengeLabel(ch.rivalName, ch.targetM) };
+    this.notify();
+  }
+
+  /**
+   * The balance drill changes the wind and presses the takeoff itself, so it only
+   * exists in Training, on a profile with balance, and never in a room: the server
+   * re-simulates every match jump on the hill's own wind.
+   */
+  private balanceDrillOn(): boolean {
+    return (
+      this.mode === 'training' &&
+      this.drill === 'balance' &&
+      this.profile().balance !== undefined &&
+      this.mp.getSnapshot().code === null
+    );
+  }
+
+  /** The drill starts on a hill long enough to balance on; any hill may follow. */
+  private enterBalanceDrill(): void {
+    if (!this.balanceDrillOn()) return;
+    const c = this.hillDef().category;
+    if (c === 'flying' || c === 'extreme') return;
+    this.hillId = BALANCE_DRILL_HILL;
+    this.scene.setHill(this.built());
+    this.scene.applyWeather(this.weatherSpec());
+  }
+
+  /** Wind level of the balance drill (0-based, persisted). */
+  setBalanceLevel(level: number): void {
+    this.storeBalanceLevel(clampLevel(level));
+    this.drillStreak = 0;
+    this.restart();
+  }
+
+  private storeBalanceLevel(level: number): void {
+    this.balanceLevel = level;
+    try {
+      writeBalanceLevel(safeStorage(), level);
+    } catch {
+      /* private mode */
+    }
+  }
+
   setDrill(id: DrillId): void {
     this.drill = id;
+    this.enterBalanceDrill();
     this.drillVerdict = null;
     this.drillStreak = 0;
     this.restart();
@@ -1600,12 +1677,15 @@ export class GameEngine {
     const next = DIVISIONS[Math.min(currentSeason(c).divisionIdx + 1, DIVISIONS.length - 1)]!;
     const promoteLine =
       d.promoteTop === null
-        ? 'Top division — nothing higher to earn'
-        : `Clean top-${d.promoteTop} cup finish (realistic profile, no assist) promotes to ${next.name}`;
+        ? t('Top division — nothing higher to earn')
+        : t('Clean top-{top} cup finish (realistic profile, no assist) promotes to {division}', {
+            top: d.promoteTop,
+            division: t(next.name),
+          });
     const all = c.seasons.flatMap((s) => s.weekends);
     const standing = seasonStanding(c);
     return {
-      divisionName: d.name,
+      divisionName: t(d.name),
       seasonNum: currentSeason(c).seasonNum,
       weekend: weekendIdxOf(c) + 1,
       weekends: WEEKENDS_PER_SEASON,
@@ -1625,20 +1705,20 @@ export class GameEngine {
 
   /** Pure board snapshot for the HUD, recomputed from state on each notify. */
   private tourView(): TourView | null {
-    const t = this.tour;
-    if (!t) return null;
-    const stageHill = stageHillId(t);
+    const tour = this.tour;
+    if (!tour) return null;
+    const stageHill = stageHillId(tour);
     const ghosts = this.ghostsFor(stageHill);
     const ghostNote = ghostBoardNote(
       ghosts,
       this.hillDef().name,
       this.mp.getSnapshot().hillTops[stageHill] !== undefined,
-      t.stageIdx === 0,
+      tour.stageIdx === 0,
     );
-    const final = t.phase === 'final';
-    const rows = final ? overallBoard(t) : stageBoard(t);
+    const final = tour.phase === 'final';
+    const rows = final ? overallBoard(tour) : stageBoard(tour);
     const viewRows: TourRowView[] = rows.map((r, i) => ({
-      rank: r.revealed ? (final ? i + 1 : stageRank(t, t.stageIdx, r.idx)) : null,
+      rank: r.revealed ? (final ? i + 1 : stageRank(tour, tour.stageIdx, r.idx)) : null,
       bib: r.bib,
       name: r.name,
       country: r.country,
@@ -1648,24 +1728,31 @@ export class GameEngine {
       total: r.total,
       revealed: r.revealed,
     }));
-    const myRank = stageRank(t, t.stageIdx, humanIdx(t));
+    const myRank = stageRank(tour, tour.stageIdx, humanIdx(tour));
     let message: string | null = null;
-    if (t.phase === 'eliminated') {
-      message = `Did not qualify — P${myRank ?? '?'} of ${fieldCount(t)}; top ${FOUR_HILLS.cutTo} advance.`;
+    if (tour.phase === 'eliminated') {
+      message = t('Did not qualify — P{p} of {all}; top {top} advance.', {
+        p: myRank ?? '?',
+        all: fieldCount(tour),
+        top: FOUR_HILLS.cutTo,
+      });
     } else if (final && rows[0]) {
       const top = rows[0];
-      message = `${top.isPlayer ? 'You win the' : `${top.name} wins the`} ${FOUR_HILLS.name}`;
+      const event = t(FOUR_HILLS.name);
+      message = top.isPlayer
+        ? t('You win the {event}', { event })
+        : t('{name} wins the {event}', { name: top.name, event });
     }
     return {
-      format: FOUR_HILLS.name,
-      stageLabel: stageLabel(t),
-      hillId: stageHillId(t),
+      format: t(FOUR_HILLS.name),
+      stageLabel: stageLabel(tour),
+      hillId: stageHillId(tour),
       hillName: this.hillDef().name,
-      phase: t.phase,
-      bib: playerBib(t),
-      fieldCount: fieldCount(t),
-      waiting: waitingCount(t),
-      cutTo: t.stageIdx === 0 ? FOUR_HILLS.cutTo : null,
+      phase: tour.phase,
+      bib: playerBib(tour),
+      fieldCount: fieldCount(tour),
+      waiting: waitingCount(tour),
+      cutTo: tour.stageIdx === 0 ? FOUR_HILLS.cutTo : null,
       rows: viewRows,
       message,
       showOverall: final,
@@ -1729,34 +1816,52 @@ export class GameEngine {
   private retryHint(): string {
     // M42: the hint names the LIVE restart key, never a hardcoded 'R'.
     const R = labelList(this.bindings, 'restart');
-    if (this.mode === 'training') return `${R} — next attempt`;
-    const t = this.tour;
-    if (this.mode === 'tournament' && t) {
-      if (t.phase !== 'playing') return `${R} starts a new tournament`;
-      if (this.score === null) return `Press ${R} to jump again`;
-      if (t.stageIdx === 0) return `Cut is in — ${R} starts cup round 1`;
-      if (t.stageIdx < FOUR_HILLS.stageHills.length - 1)
-        return `Cup round ${t.stageIdx} done — ${R} starts round ${t.stageIdx + 1}`;
-      return `${R} starts a new tournament`;
+    if (this.mode === 'training') return t('{key} — next attempt', { key: R });
+    const tour = this.tour;
+    if (this.mode === 'tournament' && tour) {
+      if (tour.phase !== 'playing') return t('{key} starts a new tournament', { key: R });
+      if (this.score === null) return t('Press {key} to jump again', { key: R });
+      if (tour.stageIdx === 0) return t('Cut is in — {key} starts cup round 1', { key: R });
+      if (tour.stageIdx < FOUR_HILLS.stageHills.length - 1)
+        return t('Cup round {i} done — {key} starts round {next}', {
+          i: tour.stageIdx,
+          key: R,
+          next: tour.stageIdx + 1,
+        });
+      return t('{key} starts a new tournament', { key: R });
     }
-    if (this.mode === 'career' && t) {
+    if (this.mode === 'career' && tour) {
       const c = this.career;
-      if (t.phase !== 'playing') {
+      if (tour.phase !== 'playing') {
         return weekendIdxOf(c) === 0
-          ? `${R} starts Season ${currentSeason(c).seasonNum}`
-          : `${R} starts weekend ${weekendIdxOf(c) + 1}/${WEEKENDS_PER_SEASON}`;
+          ? t('{key} starts Season {i}', { key: R, i: currentSeason(c).seasonNum })
+          : t('{key} starts weekend {i}/{all}', {
+              key: R,
+              i: weekendIdxOf(c) + 1,
+              all: WEEKENDS_PER_SEASON,
+            });
       }
-      if (this.score === null) return `Press ${R} to jump again`;
-      if (t.stageIdx === 0) return `Cut is in — ${R} starts cup round 1`;
-      if (t.stageIdx < FOUR_HILLS.stageHills.length - 1)
-        return `Cup round ${t.stageIdx} done — ${R} starts round ${t.stageIdx + 1}`;
-      return `${R} moves the season on`;
+      if (this.score === null) return t('Press {key} to jump again', { key: R });
+      if (tour.stageIdx === 0) return t('Cut is in — {key} starts cup round 1', { key: R });
+      if (tour.stageIdx < FOUR_HILLS.stageHills.length - 1)
+        return t('Cup round {i} done — {key} starts round {next}', {
+          i: tour.stageIdx,
+          key: R,
+          next: tour.stageIdx + 1,
+        });
+      return t('{key} moves the season on', { key: R });
     }
     const c = this.comp;
-    if (!c || this.score === null) return `Press ${R} to jump again`;
-    if (c.rounds > 1 && c.roundIdx === c.rounds - 1) return `${R} starts a new competition`;
-    if (c.rounds > 1) return `Round ${c.roundIdx + 1} done — ${R} starts round ${c.roundIdx + 2}`;
-    return `${R} — rivals jump again`;
+    if (!c || this.score === null) return t('Press {key} to jump again', { key: R });
+    if (c.rounds > 1 && c.roundIdx === c.rounds - 1)
+      return t('{key} starts a new competition', { key: R });
+    if (c.rounds > 1)
+      return t('Round {i} done — {key} starts round {next}', {
+        i: c.roundIdx + 1,
+        key: R,
+        next: c.roundIdx + 2,
+      });
+    return t('{key} — rivals jump again', { key: R });
   }
 
   setQuality(tier: QualityTier): void {
@@ -1813,7 +1918,7 @@ export class GameEngine {
    *  (conflict/reservation) for the UI to show — the map NEVER steals a key
    *  an action already owns (M42 honesty rule). */
   setBinding(action: string, code: string): string | null {
-    if (!isBindAction(action)) return `unknown control ${action}`;
+    if (!isBindAction(action)) return t('unknown control {action}', { action });
     const res = withBinding(this.bindings, action, code);
     if (res.error) return res.error;
     this.bindings = res.map;
@@ -2110,6 +2215,9 @@ export class GameEngine {
             windOverride: { baseHeadwindMs: sandbox.headwindMs },
           }
         : {}),
+      ...(this.balanceDrillOn()
+        ? { windOverride: { gustiness: BALANCE_LEVELS[this.balanceLevel]!.gustiness } }
+        : {}),
     });
   }
 
@@ -2131,7 +2239,12 @@ export class GameEngine {
             windSeed,
             assist: this.assist,
             // M27: sandbox deviations change physics — the hash says so.
-            physicsTag: this.mode === 'sandbox' ? sandboxTag(this.sandboxParams) : undefined,
+            physicsTag:
+              this.mode === 'sandbox'
+                ? sandboxTag(this.sandboxParams)
+                : this.balanceDrillOn()
+                  ? `gustiness:${BALANCE_LEVELS[this.balanceLevel]!.gustiness}`
+                  : undefined,
           }),
         ),
       },
@@ -2179,13 +2292,18 @@ export class GameEngine {
     this.closeTheater();
     const procSeed = parseProcSeed(file.header.hillId);
     if (!HILL_CATALOG[file.header.hillId] && procSeed === null) {
-      this.replayError = `Replay is from unknown hill '${file.header.hillId}' — cannot stage it.`;
+      this.replayError = t("Replay is from unknown hill '{hill}' — cannot stage it.", {
+        hill: file.header.hillId,
+      });
       this.notify();
       return;
     }
     if (procSeed !== null && this.mode !== 'sandbox') {
       // M39: generated hills fly sandbox only — same rule as live flying.
-      this.replayError = `Replay is from generated hill '${file.header.hillId}' — switch to Sandbox mode to watch it.`;
+      this.replayError = t(
+        "Replay is from generated hill '{hill}' — switch to Sandbox mode to watch it.",
+        { hill: file.header.hillId },
+      );
       this.notify();
       return;
     }
@@ -2325,6 +2443,12 @@ export class GameEngine {
   go(): void {
     if (!this.atStart) return;
     this.atStart = false;
+    if (this.balanceDrillOn()) {
+      // Only the flight is practised: ride the approach ahead, same simulation.
+      this.joinInrun(BALANCE_DRILL_LEAD_S);
+      this.curr = this.sim.getState();
+      this.prev = this.curr;
+    }
     // A HUD control clicked while parked must not keep the game keys.
     const active = document.activeElement;
     if (active instanceof HTMLElement && active !== document.body) active.blur();
@@ -2363,7 +2487,7 @@ export class GameEngine {
     f.balance = this.balanceFrame();
     const tk = this.profile().takeoff;
     const bar =
-      s.phase === 'inrun' && !this.atStart && !this.theater
+      s.phase === 'inrun' && !this.atStart && !this.theater && !this.balanceDrillOn()
         ? timingBar(
             s.trackS,
             s.speed,
@@ -2385,7 +2509,14 @@ export class GameEngine {
       // hold is now only the release-timing gesture) — the human rides the
       // same tuck as the bots and the calibration runner.
       cmd.crouch = true;
-      if (this.input.queued.takeoff) {
+      if (this.balanceDrillOn()) {
+        const tk = this.built().poly.marks.tableEdgeS - this.profile().takeoff.idealLeadM;
+        if (!this.takeoffPressed && this.curr.trackS + this.curr.speed * SIM_DT >= tk) {
+          cmd.takeoff = true;
+          cmd.crouch = false;
+          this.takeoffPressed = true;
+        }
+      } else if (this.input.queued.takeoff) {
         const edgeS = this.built().poly.marks.tableEdgeS;
         if (this.curr.trackS > edgeS - TAKEOFF_PRESS_WINDOW_M) {
           cmd.takeoff = true;
@@ -2549,7 +2680,8 @@ export class GameEngine {
           telemarkQuality: e.telemarkQuality,
           timeS: e.timeS,
         };
-        this.computeAttribution(e);
+        // The drill is not about metres, and its wind is not the hill's.
+        if (!this.balanceDrillOn()) this.computeAttribution(e);
         // M40: honest side-by-side readout — signed metres vs the ghost's own
         // recorded final distance (null when there is nothing to compare).
         this.ghostDeltaM =
@@ -2682,8 +2814,17 @@ export class GameEngine {
       outcome: e.outcome,
       telemarkQuality: e.telemarkQuality,
       meanWobble,
+      balance: this.balanceMeter.tally(),
     });
     this.drillStreak = this.drillVerdict.pass ? this.drillStreak + 1 : 0;
+    if (!this.balanceDrillOn()) return;
+    this.balanceTip = balanceTip(this.balanceMeter.tally());
+    const next = advanceLevel(this.balanceLevel, this.drillStreak);
+    this.balanceLevelUp = next.up;
+    if (next.up) {
+      this.storeBalanceLevel(next.level);
+      this.drillStreak = next.streak;
+    }
   }
 
   private refreshPb(): void {
@@ -2790,32 +2931,49 @@ export class GameEngine {
     const def = this.hillDef();
     const wind = this.sim.sampleWind();
     return {
+      lang: getLang(),
       hillId: def.id,
       hillName: def.name,
       kM: def.kM,
       hsM: def.hsM,
       hillGroup: hillGroup(def),
-      tagline: def.tagline ?? null,
+      tagline: def.tagline ? t(def.tagline) : null,
       accent: themeOf(def.theme).accent,
-      weatherAutoLabel: this.weatherSpec().label.toLowerCase(),
+      weatherAutoLabel: t(this.weatherSpec().label).toLowerCase(),
       profileId: this.profileId,
       labels: [
         // A fictional hill's own gravity is what the hill IS, stated once here
         // with where its records live; elsewhere deviations stay warnings.
-        ...tuningLabels(this.profile(), hillGroup(def) === 'fictional' ? {} : (def.physics ?? {})),
+        ...tuningLabels(
+          this.profile(),
+          hillGroup(def) === 'fictional' ? {} : (def.physics ?? {}),
+        ).map(tuningLabelText),
         ...fictionalLabels(def),
         // M20 honesty (ADR-0007): assisted jumps are tagged, never ranked.
-        ...(this.assist !== 'off' ? [`assist ${this.assist} — not PB-eligible`] : []),
+        ...(this.assist !== 'off'
+          ? [t('assist {level} — not PB-eligible', { level: t(this.assist) })]
+          : []),
         // M27 honesty: quarantined modes say so on the scoreboard itself.
-        ...(this.mode === 'extreme' ? ['extreme challenge — records quarantined'] : []),
-        ...(this.mode === 'sandbox' ? ['sandbox physics — records quarantined'] : []),
+        ...(this.mode === 'extreme' ? [t('extreme challenge — records quarantined')] : []),
+        ...(this.mode === 'sandbox' ? [t('sandbox physics — records quarantined')] : []),
+        ...(this.balanceDrillOn()
+          ? [
+              t('training wind: gusts ×{x} of a normal day', {
+                x: fx(BALANCE_LEVELS[this.balanceLevel]!.gustiness, 1),
+              }),
+            ]
+          : []),
         // M39 honesty: a generated hill says what it is.
         ...(parseProcSeed(def.id) !== null
-          ? ['seed-generated hill — fiction; K-point band approximate (M39)']
+          ? [t('seed-generated hill — fiction; K-point band approximate (M39)')]
           : []),
         // M40 honesty: the ghost never touches physics — the score is yours.
         ...(this.ghost
-          ? [`ghost ${this.ghost.info.player} — visual pacing only, physics untouched`]
+          ? [
+              t('ghost {name} — visual pacing only, physics untouched', {
+                name: this.ghost.info.player,
+              }),
+            ]
           : []),
       ],
       phase: s.phase,
@@ -2893,6 +3051,14 @@ export class GameEngine {
               passBandM: drillById(this.drill).usesTarget ? kBandM(def.kM) : null,
               verdict: this.drillVerdict,
               streak: this.drillStreak,
+              balance: this.balanceDrillOn()
+                ? {
+                    level: this.balanceLevel,
+                    livePct: s.phase === 'flight' ? calmPct(this.balanceMeter.tally()) : null,
+                    tip: this.balanceTip,
+                    levelUp: this.balanceLevelUp,
+                  }
+                : null,
             }
           : null,
       mode: this.mode,
@@ -2931,7 +3097,7 @@ export class GameEngine {
       fps: this.fps,
       muted: this.audio.isMuted,
       cameraMode: this.cameraMode,
-      cameraLabel: CAMERA_LABELS[this.cameraMode],
+      cameraLabel: t(CAMERA_LABELS[this.cameraMode]),
       overlayOn: this.overlayOn,
       quality: this.quality,
       graphics: { ...this.tweaks },
@@ -3141,6 +3307,14 @@ export class GameEngine {
           const p = this.gustPeak;
           if (Math.abs(g) >= Math.abs(p.ms) || this.curr.timeS - p.timeS > 1)
             this.gustPeak = { ms: g, timeS: this.curr.timeS };
+        }
+        const bal = this.profile().balance;
+        if (bal && this.curr.balanceDeg !== undefined) {
+          const c = this.curr;
+          this.balanceMeter.add(
+            SIM_DT,
+            readBalance(c.balanceDeg!, c.balanceRateDegS ?? 0, c.tumble ?? 0, bal),
+          );
         }
       }
       const evs = this.sim.drainEvents();
