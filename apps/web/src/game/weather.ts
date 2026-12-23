@@ -46,6 +46,8 @@ export interface WeatherSpec {
   /** Glow of the sky around the sun; 0..1 brightness of the stars. */
   sunGlow: number;
   stars: number;
+  /** Illuminance of the floodlights along the hill; none by day. */
+  flood?: number;
 }
 
 export const WEATHERS: Record<WeatherId, WeatherSpec> = {
@@ -151,13 +153,14 @@ export const WEATHERS: Record<WeatherId, WeatherSpec> = {
     fogColor: '#182641',
     fogFarK: 0.6,
     sunColor: '#a8c0ff', // moonlight
-    sunIntensity: 0.7,
+    sunIntensity: 0.4,
     sunAzimuthDeg: 30,
     sunElevationDeg: 62,
     hemiSky: '#4a66a0',
     hemiGround: '#2a3850',
-    hemiIntensity: 1.5,
-    exposure: 1.15,
+    hemiIntensity: 0.75,
+    exposure: 1.1,
+    flood: 2.8,
     snowfall: 0,
     clouds: 0.25,
     cloudTint: 0.85,

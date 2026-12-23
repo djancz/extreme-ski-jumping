@@ -30,6 +30,8 @@ import { GroundShadow } from './ground-shadow.ts';
 import { newPulse } from './people.ts';
 import { SkyDome } from './sky.ts';
 import { introFocus, loadSurroundings, surroundingsOf, venueOf } from './surroundings-store.ts';
+import { Floodlights } from './floodlights.ts';
+import { GLOWING } from './venue-structures.ts';
 import { forgetTerrain } from './terrain.ts';
 import { SkiTracks, SnowSpray, sprayRate } from './snow-effects.ts';
 import { applySnowDetail } from './snow-material.ts';
@@ -53,6 +55,7 @@ export interface WindSample {
 
 const SKY = 0xbdd7ee;
 const _sunDir = new THREE.Vector3();
+const _lamp = new THREE.Vector3();
 
 /** Tile the camera-following snowfall field wraps inside (m). */
 const SNOW_BOX = { x: 220, y: 150, z: 220 };
@@ -203,6 +206,7 @@ export class GameScene {
   // M44: frame-segment recorder (attached by the engine only while profiling;
   // null keeps the update path free of any timing calls beyond one check).
   recorder: FrameRecorder | null = null;
+  private readonly floods = new Floodlights();
   // M44 shadow hygiene: set whenever the scene changed in a way that can
   // alter shadows; the update() gate combines it with the sim phase, so a
   // stopped pilot sitting in a static world costs zero shadow redraws.
@@ -274,6 +278,7 @@ export class GameScene {
     this.sun.shadow.normalBias = 0.6;
     this.scene.add(this.sun, this.sun.target);
 
+    this.scene.add(this.floods.group);
     this.scene.add(this.jumper.group, this.overlay.group, this.gusts.mesh);
     this.contactShadow.name = 'contact-shadow';
     this.contactShadow.renderOrder = 1;
@@ -308,6 +313,7 @@ export class GameScene {
     }
     if (prev.envTier !== g.envTier || prev.dressingScale !== g.dressingScale) {
       this.rebuildEnvironment(); // density follows the tier; layout does not
+      this.placeFloods();
     }
     if (prev.envTier !== g.envTier && this.hillGroup) {
       applySnowDetail(this.hillGroup, g.envTier);
@@ -447,6 +453,27 @@ export class GameScene {
     this.scene.add(this.envGroup);
   }
 
+  /** Lamps for this hill and quality, with a halo on every mast that stands. */
+  private placeFloods(): void {
+    if (!this.built) return;
+    const heads = (this.envPlan?.towers ?? []).map((t) => ({
+      x: t.x,
+      y: t.y + t.height + 1.2,
+      z: t.z,
+    }));
+    this.floods.place(this.built, this.gfx.envTier, heads);
+    this.floods.set(this.weather.flood ?? 0);
+  }
+
+  /** Glass of the venue's buildings: dark by day, lit rooms after sunset. */
+  private lightWindows(): void {
+    const glow = this.weather.id === 'night' ? 1.1 : this.weather.id === 'dusk' ? 0.5 : 0;
+    this.hillGroup?.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.name === GLOWING)
+        (o.material as THREE.MeshStandardMaterial).emissiveIntensity = glow;
+    });
+  }
+
   /** Instanced dressing counts (E2E probe: the identity pass is live). */
   envStats(): { trees: number; crowd: number } {
     return {
@@ -522,6 +549,7 @@ export class GameScene {
 
     // K-point windsock — visual feedback for the wind field (side of track).
     const k = built.poly.atS(built.poly.marks.kPointS);
+    this.placeFloods();
     this.windsock = new Windsock(k.x, k.y, halfWidth(built, built.poly.marks.kPointS) + 2.5);
     this.scene.add(this.windsock.group);
     this.applyWeather(this.weather);
@@ -689,6 +717,8 @@ export class GameScene {
     this.light.subVectors(this.sun.target.position, this.sun.position).normalize();
     this.sky.setWeather(w, _sunDir.copy(this.light).negate());
     this.backdrop?.setWeather(w, this.light);
+    this.floods.set(w.flood ?? 0);
+    this.lightWindows();
     this.hemi.color.set(w.hemiSky);
     this.hemi.groundColor.set(w.hemiGround);
     this.hemi.intensity = w.hemiIntensity;
@@ -1135,8 +1165,8 @@ export class GameScene {
       this.castShadow.update(
         { x: sx, y: under.y, angleRad: under.angleRad },
         h,
-        this.light,
-        this.gfx.shadows ? this.sun.intensity : 0,
+        this.floods.on ? this.floods.direction(sx, view.y, _lamp) : this.light,
+        this.gfx.shadows ? Math.max(this.sun.intensity, this.weather.flood ?? 0) : 0,
       );
       // On the snow the cast shadow does the work; the blob is the height cue.
       (this.contactShadow.material as THREE.MeshBasicMaterial).opacity =

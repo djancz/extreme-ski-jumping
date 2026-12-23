@@ -1,5 +1,6 @@
 import { createRng, hashString } from '@esj/shared';
 import type { BuiltHill } from '@esj/hills';
+import { planFloods } from './floodlights.ts';
 import {
   corridorHalf,
   halfWidth,
@@ -396,7 +397,7 @@ function planStaff(built: BuiltHill): StaffPlacement {
 
 const NO_STAFF: StaffPlacement = { people: [], cameras: [], platform: null };
 
-/** Floodlight masts ringing the stadium end, taller on flying hills. */
+/** Floodlight masts: around the stadium end, and along the hill (floodlights.ts). */
 function planTowers(built: BuiltHill, stands: StandPlacement[]): TowerPlacement[] {
   const fy = floorY(built);
   const endX = built.poly.xs[built.poly.pointCount - 1]!;
@@ -409,6 +410,14 @@ function planTowers(built: BuiltHill, stands: StandPlacement[]): TowerPlacement[
       const z = st.z + st.side * (st.d / 2 + 4);
       towers.push({ x, y: Math.min(ground(built, x, z), fy + 40), z, height: h });
     }
+  }
+  for (const f of planFloods(built, 4)) {
+    // Never through a grandstand: the mast moves behind it.
+    const st = stands.find(
+      (q) => Math.abs(q.x - f.x) < q.w / 2 + 3 && Math.abs(q.z - f.z) < q.d / 2 + 3,
+    );
+    const z = st ? st.z + Math.sign(f.z) * (st.d / 2 + 4) : f.z;
+    towers.push({ x: f.x, y: ground(built, f.x, z), z, height: f.height });
   }
   return towers;
 }

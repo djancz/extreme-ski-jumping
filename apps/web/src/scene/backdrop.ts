@@ -174,7 +174,7 @@ export class Backdrop {
         )
         .replace(
           '#include <opaque_fragment>',
-          'outgoingLight += vLit * uNight * vec3(1.6, 1.15, 0.62);\n#include <opaque_fragment>',
+          'outgoingLight += uNight * (max(vLit, 0.0) * vec3(1.6, 1.15, 0.62) + max(-vLit, 0.0) * diffuseColor.rgb * vec3(0.62, 0.56, 0.46));\n#include <opaque_fragment>',
         )
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = inHaze(gl_FragColor.rgb, vDist);');
     };
@@ -315,6 +315,9 @@ export class Backdrop {
     }
     if (parts.length === 0) return null;
     const mesh = new THREE.Mesh(mergeParts(parts), this.solid);
+    // Walls without lit windows stand in their own floodlight at night (aLit < 0).
+    const lit = mesh.geometry.getAttribute('aLit');
+    for (let i = 0; i < lit.count; i++) if (lit.getX(i) === 0) lit.setX(i, -1);
     mesh.name = 'landmarks';
     return mesh;
   }
