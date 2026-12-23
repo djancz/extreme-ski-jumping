@@ -9,6 +9,8 @@ import type { QualityTier } from './scene.ts';
 export interface SnowOptions {
   /** Corduroy of the piste machines, running down the hill. */
   groomed?: boolean;
+  /** Dark ground is forest seen from afar and gets a pattern of crowns. */
+  wooded?: boolean;
   roughness?: number;
   side?: THREE.Side;
 }
@@ -72,6 +74,13 @@ const FRAG_NORMAL = /* glsl */ `
     slope += grain.yz * 0.05 * close;
   #endif
   diffuseColor.rgb *= 1.0 + tone;
+  #ifdef SNOW_WOODED
+    /* where the ground is dark with woods: crowns and the snow between them */
+    float under = 1.0 - smoothstep(0.18, 0.6, vColor.g);
+    float fine = 1.0 - smoothstep(180.0, 620.0, dist);
+    float crowns = (snowNoise(p * 0.15).x - 0.5) * fine + (snowNoise(p * 0.04 + 7.0).x - 0.5) * 0.7;
+    diffuseColor.rgb *= 1.0 + under * (crowns * 0.75 - 0.12);
+  #endif
   normal = normalize(normal - (viewMatrix * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
 }
 #endif
@@ -99,7 +108,12 @@ export function snowMaterial(o: SnowOptions = {}): THREE.MeshStandardMaterial {
     roughness: o.roughness ?? 0.92,
     side: o.side ?? THREE.FrontSide,
   });
-  mat.defines = { ...mat.defines, SNOW_DETAIL: 1, ...(o.groomed ? { SNOW_GROOMED: '' } : {}) };
+  mat.defines = {
+    ...mat.defines,
+    SNOW_DETAIL: 1,
+    ...(o.groomed ? { SNOW_GROOMED: '' } : {}),
+    ...(o.wooded ? { SNOW_WOODED: '' } : {}),
+  };
   mat.userData['snow'] = true;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader

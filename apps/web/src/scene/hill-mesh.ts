@@ -162,9 +162,11 @@ function buildTerrain(built: BuiltHill, rng: () => number): THREE.Mesh {
       // Toward the edge of the near slopes the ground darkens under the woods, as
       // the land behind it does.
       if (woods) {
-        const out = Math.max(built.bounds.minX - x, x - built.bounds.maxX, Math.abs(z) - cw);
-        const k = Math.min(1, Math.max(0, (out - 90 * scale) / 170));
-        if (k > 0) c.lerp(UNDER_TREES, k * 0.8 * woods(x, z));
+        const beside = (Math.max(built.bounds.minX - x, Math.abs(z) - cw) - 90 * scale) / 170;
+        // Past the run-out the valley may rise at once: woods begin behind the stands.
+        const beyond = (x - built.bounds.maxX - 110) / 110;
+        const k = Math.min(1, Math.max(0, beside, beyond));
+        if (k > 0) c.lerp(UNDER_TREES, k * 0.9 * woods(x, z));
       }
       col.push(c.r, c.g, c.b);
     }
@@ -183,7 +185,7 @@ function buildTerrain(built: BuiltHill, rng: () => number): THREE.Mesh {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, snowMaterial({ roughness: 0.95 }));
+  const mesh = new THREE.Mesh(geo, snowMaterial({ roughness: 0.95, wooded: woods !== null }));
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
   return mesh;
