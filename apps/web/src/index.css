@@ -1777,3 +1777,242 @@ kbd {
 .tour .to-ai {
   white-space: nowrap;
 }
+
+/* ── Television graphics (Phase 14) ─────────────────────────────────────── */
+.flag {
+  width: 24px;
+  height: 16px;
+  flex: none;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+.tv-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.tv-lower {
+  min-width: 420px;
+  max-width: min(760px, calc(100vw - 32px));
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(13, 24, 36, 0.93);
+  color: #f3f7fc;
+  box-shadow: 0 8px 26px rgba(4, 10, 18, 0.4);
+}
+.tv-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px 9px 0;
+  font-size: 20px;
+}
+.tv-bib {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  min-width: 48px;
+  margin: -9px 0;
+  background: #f4f7fb;
+  color: #10202f;
+  font-weight: 800;
+}
+.tv-nation {
+  opacity: 0.7;
+  font-size: 14px;
+}
+.tv-slow {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: #ffcf5a;
+  color: #10202f;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tv-result {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.08);
+  font-variant-numeric: tabular-nums;
+}
+.tv-dist {
+  font-size: 24px;
+  font-weight: 800;
+}
+.tv-fall {
+  color: #ff9d8a;
+  font-weight: 700;
+}
+.tv-marks {
+  display: flex;
+  gap: 7px;
+  font-size: 14px;
+}
+.tv-marks i {
+  font-style: normal;
+}
+.tv-marks .tv-dropped {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.tv-wind {
+  font-size: 14px;
+  opacity: 0.85;
+}
+.tv-total {
+  margin-left: auto;
+  font-size: 22px;
+  font-weight: 700;
+}
+.tv-rank {
+  min-width: 40px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 800;
+}
+.tv-rank.tv-first {
+  border-radius: 6px;
+  background: #ffcf5a;
+  color: #10202f;
+}
+.tv-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  font-size: 15px;
+}
+.panel .tv-lead {
+  padding: 2px 0;
+  font-size: 14px;
+}
+.tv-line {
+  width: 22px;
+  height: 5px;
+  border-radius: 2px;
+  background: #c6ff3d;
+}
+.tv-board {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: 268px;
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  border-radius: 8px;
+  background: rgba(13, 24, 36, 0.88);
+  color: #f3f7fc;
+}
+.tv-board li,
+.se-table li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.tv-place {
+  width: 20px;
+  text-align: right;
+  font-weight: 700;
+}
+.tv-who {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-me {
+  background: rgba(121, 170, 255, 0.24);
+}
+.tv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(13, 24, 36, 0.88);
+  color: #f3f7fc;
+  pointer-events: auto;
+}
+.season {
+  margin-top: 8px;
+  padding: 10px 0;
+  border-radius: 8px;
+  background: rgba(20, 32, 46, 0.9);
+  color: #f3f7fc;
+  pointer-events: auto;
+}
+.season h3,
+.season h4,
+.season p,
+.season details,
+.season .btn {
+  margin: 4px 12px;
+}
+.season h3 {
+  font-size: 15px;
+}
+.season h4 {
+  font-size: 13px;
+}
+.season summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.season .btn {
+  font-size: 12px;
+  padding: 4px 9px;
+}
+.se-table,
+.se-calendar {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+.se-table li {
+  padding: 1px 12px;
+  font-size: 13px;
+}
+.se-calendar {
+  max-height: 210px;
+  overflow-y: auto;
+}
+.se-calendar li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 0;
+  font-size: 12px;
+}
+.se-calendar .se-next {
+  color: #ffcf5a;
+}
+.se-champion {
+  color: #ffcf5a;
+  font-weight: 700;
+}
+@media (max-width: 720px) {
+  .tv-lower {
+    min-width: 0;
+    width: calc(100vw - 24px);
+  }
+  .tv-result {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+}

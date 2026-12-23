@@ -14,6 +14,9 @@ import { msg } from '../i18n.ts';
  */
 export type CameraMode = 'side' | 'chase' | 'cockpit' | 'broadcast' | 'low' | 'overview';
 
+/** The two cameras only the broadcast cuts to: beside the takeoff, beside the landing. */
+export type AirMode = CameraMode | 'table' | 'finish';
+
 export const CAMERA_MODES: CameraMode[] = [
   'side',
   'chase',
@@ -147,7 +150,7 @@ export function introRig(
   );
 }
 
-export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose {
+export function cameraRig(mode: AirMode, view: SimState, built: BuiltHill): CameraPose {
   const waiting = mode === 'side' || mode === 'chase' || mode === 'broadcast';
   if (waiting && onStartBar(view)) return startRig(view, built);
   const pose = rawRig(mode, view, built);
@@ -163,7 +166,7 @@ export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): C
  * lower third — right under the result band at touchdown. The fan POV and the
  * overview stay absolute: their laziness IS the shot (a pan, a fixed frame).
  */
-export function ridesWithJumper(mode: CameraMode): boolean {
+export function ridesWithJumper(mode: AirMode): boolean {
   return mode === 'side' || mode === 'chase' || mode === 'cockpit' || mode === 'broadcast';
 }
 
@@ -240,7 +243,14 @@ export function travelDir(view: SimState, built: BuiltHill): { x: number; y: num
   return { x: Math.cos(a), y: Math.sin(a) };
 }
 
-function rawRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose {
+/** A camera on a stand: pans with the jumper and zooms to keep them the same size. */
+function operated(pos: Vec3, target: Vec3): CameraPose {
+  const d = Math.hypot(target.x - pos.x, target.y - pos.y, target.z - pos.z);
+  const fov = (360 / Math.PI) * Math.atan(6.5 / Math.max(1, d));
+  return { pos, target, fov: Math.min(40, Math.max(16, fov)), k: 14, firstPerson: false };
+}
+
+function rawRig(mode: AirMode, view: SimState, built: BuiltHill): CameraPose {
   const s = rigScale(built);
   // Close rigs scale gently: on a flying hill the jumper is still 1.8 m tall.
   const sq = Math.sqrt(s);
@@ -347,6 +357,14 @@ function rawRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose 
         k: 2.6,
         firstPerson: false,
       };
+    }
+    case 'table':
+      // On a stand beside the takeoff, panning: the push from close by.
+      return operated({ x: edge.x + 5 * sq, y: edge.y + 1.6, z: 12 * sq }, { x: px, y: py, z: 0 });
+    case 'finish': {
+      // Beside the slope below the K-point, looking up at the landing.
+      const at = built.poly.atS(built.poly.marks.tableEdgeS + built.def.kM + 24 * sq);
+      return operated({ x: at.x, y: at.y + 4 * sq, z: 22 * sq }, { x: px, y: py, z: 0 });
     }
     case 'overview':
       // Static establishing shot: the entire hill in one frame; the jumper

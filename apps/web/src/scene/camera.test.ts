@@ -156,7 +156,7 @@ describe('Phase 7 camera framing', () => {
       const built = buildHill(def);
       const t = terrainFor(built);
       for (const s of jumpStates(def.id)) {
-        for (const mode of CAMERA_MODES) {
+        for (const mode of [...CAMERA_MODES, 'table', 'finish'] as const) {
           const rig = cameraRig(mode, s, built);
           if (rig.firstPerson) continue;
           expect(

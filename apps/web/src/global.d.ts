@@ -67,6 +67,14 @@ export interface EsjDebug {
     flown: import('@esj/sim').Abilities;
   };
   renameAthlete(id: string, name: string): void;
+  /** The broadcast: what is on the air, and how many jumps are still unseen. */
+  showState(): {
+    view: import('./game/engine.ts').ShowView | null;
+    due: boolean;
+    unseen: number;
+    leadM: number | null;
+  };
+  seasonState(): import('./game/season.ts').SeasonState | null;
   /** M27: switch game mode ('quick'|'meet'|'comp'|'tournament'|'training'|'extreme'|'sandbox'). */
   setMode(v: string): void;
   /** M27: patch sandbox knobs (clamped, persisted; applies on the next run). */

@@ -195,6 +195,19 @@ stronger takeoff, milder gusts), `extreme` (fictional-hill physics with optional
    season progression driven by genuine skill + training minigame-free progression
    (unlock hills/competitions via results, not XP inflation).
 
+   Phase 14 shows an event as television does. The rivals before the player jump one after the other in
+   start order, then the player, then the player's takeoff and landing in slow motion, then the rest.
+   A rival's jump on screen is the very jump on the board, flown again from the same seeds. The board
+   lists only what has been on the air. Space goes on to the next jump, `R` straight to the player's
+   turn; the menu can cut the show down to the important jumps or switch it off. A bright line on the
+   slope marks the distance that takes the lead: the leader's points, a clean landing with marks of 18
+   and the wind of the moment.
+   The **World Cup season** visits all twenty real hills once, in the order of a usual winter rather than
+   of one particular year. Fifty men or forty women start, thirty jump a second round, the start order
+   is the standing in reverse, places 1–30 earn 100, 80, 60 … 1 points. The Four Hills are ranked on
+   their own by the points of the jumps. The season is stored after every event and belongs to the
+   athlete it was begun with.
+
 ## 7. Scoring (Phase 2+, configurable rulesets)
 
 - `ruleset-fis-v1`: distance points around K-point, 5-judge style scoring (sim-derived:
@@ -386,9 +399,9 @@ the neighbouring jumps and the chairlift.
 | Decision                        | Status                                      |
 | ------------------------------- | ------------------------------------------- |
 | Project license / open-sourcing | **decided** — MIT, public repo (2026-12-21) |
-| i18n languages beyond English   | deferred (English-first)                    |
+| i18n languages beyond English   | Czech (ADR-0018)                            |
 | Monetization                    | none                                        |
 | User accounts                   | none (local profiles)                       |
 | Hosting/deployment              | self-hosting prepared, nothing deployed     |
 | Naming of fictional hills       | proposals in hill catalog                   |
-| Character customization depth   | deferred to Phase 5 design pass             |
+| Character customization depth   | decided in Phases 11 and 13                 |

@@ -414,6 +414,17 @@ export function advanceStage(s: TourState): void {
   prepareStage(s, s.stageIdx);
 }
 
+/** The rest of an event the player is out of: a copy with every stage jumped. */
+export function playOut(s: TourState): TourState {
+  const c = structuredClone(s);
+  while (c.stageIdx < c.format.stageHills.length - 1) {
+    c.stageIdx += 1;
+    prepareStage(c, c.stageIdx);
+    c.revealed[c.stageIdx]!.fill(true);
+  }
+  return c;
+}
+
 // ── board views ─────────────────────────────────────────────────────────────
 
 export interface TourRow {

@@ -1149,6 +1149,18 @@ Scope: choose who to jump as, and rivals who differ (ADR-0020).
       replays, config hash and the server's re-simulation.
 - [x] **WP30 — boards per jumper**, rooms on equal terms by default, new careers on the new field.
 
+## Phase 14 — The event as a broadcast, World Cup season (2026-12-23)
+
+Scope: see the rivals jump, know what it takes to lead, and jump a whole winter.
+
+- [x] **WP31 — broadcast**: rivals' jumps flown again in start order with camera cuts, at 1×, 2× or 4×,
+      one by one or straight to the player; all, only the important ones, or none.
+- [x] **WP32 — graphics on screen**: name plate, result with judges' marks, leaders so far; the board
+      never shows a jump that has not been on the air. The line to beat on the slope.
+- [x] **WP33 — slow motion** of the player's takeoff and landing after their jump.
+- [x] **WP34 — World Cup season**: twenty events on the real hills, fifty men or forty women, thirty in the
+      second round, points for thirty places, the Four Hills counted on their own.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

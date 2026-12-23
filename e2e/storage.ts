@@ -12,6 +12,8 @@ const ORIGIN = `http://localhost:${Number(process.env['ESJ_E2E_WEB_PORT'] ?? 517
  * its own spec (controls.spec.ts), which starts from empty storage.
  */
 const CLASSIC: Record<string, string> = {
+  // Forty rivals on the air take ten minutes; broadcast.spec.ts turns them on.
+  'esj-show': 'off',
   'esj-takeoff': 'hold',
   'esj-vstyle': 'manual',
   'esj-startbar': 'off',
@@ -52,4 +54,6 @@ export const CLASSIC_CONTROLS = storage({ ...CLASSIC, ...TEST_GRAPHICS });
 export const CLASSIC_FULL = storage(CLASSIC);
 export const CLASSIC_LIGHT = storage({ ...CLASSIC, ...LIGHT_GRAPHICS });
 /** A first visit, except for the cheapest picture. */
-export const FIRST_VISIT = storage(LIGHT_GRAPHICS);
+export const FIRST_VISIT = storage({ ...LIGHT_GRAPHICS, 'esj-show': 'off' });
+/** The same with the broadcast of the rivals' jumps, as the game ships. */
+export const ON_AIR = storage(LIGHT_GRAPHICS);

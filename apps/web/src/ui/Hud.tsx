@@ -29,7 +29,9 @@ import {
   balanceControlHint,
   type BalanceControl,
 } from '../game/balance.ts';
+import { Broadcast, SeasonPanel } from './Broadcast.tsx';
 import { JumperEditor } from './JumperEditor.tsx';
+import { OUTCOME_TEXT, outcomeWord } from './outcome.ts';
 import { BalanceGauge } from './BalanceGauge.tsx';
 import { LiveCue, TimingBar } from './LiveCue.tsx';
 import { fx, isLang, LANG_LABELS, LANGS, msg, t } from '../i18n.ts';
@@ -247,6 +249,7 @@ function cueText(f: LiveFrame, s: HudSnapshot, k: (a: BindAction) => string): st
       return t('Crashed');
     case 'again': {
       if (mpRoundLive) return t('Jump stands — one attempt per round');
+      if (s.showDue) return t('{key} — on with the broadcast', { key: P });
       const R = k('restart');
       return s.retryHint === t('Press {key} to jump again', { key: R })
         ? t('{space} / {key} — jump again', { space: P, key: R })
@@ -269,19 +272,6 @@ const PHASE_TEXT: Record<string, string> = {
   outrun: msg('outrun'),
   stopped: msg('stopped'),
 };
-
-const OUTCOME_TEXT: Record<string, string> = {
-  telemark: msg('TELEMARK'),
-  landed: msg('LANDED'),
-  'jump-out': msg('JUMP-OUT'),
-  fall: msg('FALL'),
-  crash: msg('CRASH'),
-};
-
-/** Outcome as a plain word (lists and the theater title). */
-function outcomeWord(outcome: string): string {
-  return t(OUTCOME_TEXT[outcome] ?? outcome).toLowerCase();
-}
 
 function windText(s: HudSnapshot): string {
   const v = s.windAlongMs;
@@ -810,6 +800,12 @@ function Hud({ engine }: { engine: GameEngine }) {
     URL.revokeObjectURL(a.href);
   };
 
+  const fixedHills = s.mode === 'tournament' || s.mode === 'career' || s.mode === 'season';
+
+  // While a rival is on the air the screen belongs to the television graphics.
+  if (s.show)
+    return <Broadcast engine={engine} s={s} skipKey={kb('crouch')} allKey={kb('restart')} />;
+
   return (
     <>
       <DeviceNote />
@@ -857,12 +853,8 @@ function Hud({ engine }: { engine: GameEngine }) {
             {t('Hill')}
             <select
               data-testid="hud-hill-select"
-              disabled={mpRoundLive || s.mode === 'tournament' || s.mode === 'career'}
-              title={
-                s.mode === 'tournament' || s.mode === 'career'
-                  ? t('The tournament flies its own hill list')
-                  : undefined
-              }
+              disabled={mpRoundLive || fixedHills}
+              title={fixedHills ? t('The tournament flies its own hill list') : undefined}
               value={s.hillId}
               onChange={(e) => engine.setHill(e.target.value)}
             >
@@ -1132,6 +1124,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               <option value="meet">{t('5-Bot Meet')}</option>
               <option value="comp">{t('2-Round Competition')}</option>
               <option value="tournament">{t('Four Hills Tournament')}</option>
+              <option value="season">{t('World Cup season')}</option>
               <option value="career">{t('Career Season')}</option>
               <option value="extreme">{t('Extreme Challenge')}</option>
               <option value="sandbox">{t('Sandbox')}</option>
@@ -1142,7 +1135,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               {t('Field')}
               <select
                 data-testid="hud-difficulty-select"
-                disabled={mpRoundLive}
+                disabled={mpRoundLive || (s.season !== null && s.season.done > 0)}
                 value={s.difficulty}
                 onChange={(e) => engine.setDifficulty(e.target.value as DifficultyTier)}
               >
@@ -1151,6 +1144,20 @@ function Hud({ engine }: { engine: GameEngine }) {
                     {t(DIFFICULTY_LABELS[d])}
                   </option>
                 ))}
+              </select>
+            </label>
+          )}
+          {s.tour && (
+            <label>
+              {t("Rivals' jumps")}
+              <select
+                data-testid="hud-show-select"
+                value={s.showLevel}
+                onChange={(e) => engine.setShowLevel(e.target.value)}
+              >
+                <option value="all">{t('show all of them')}</option>
+                <option value="key">{t('only the important ones')}</option>
+                <option value="off">{t('just the board')}</option>
               </select>
             </label>
           )}
@@ -1288,6 +1295,11 @@ function Hud({ engine }: { engine: GameEngine }) {
         >
           {windText(s)}
         </p>
+        {s.leadM !== null && (
+          <p className="tv-lead" data-testid="hud-lead">
+            <i className="tv-line" /> {t('To lead: {m} m', { m: fx(s.leadM, 1) })}
+          </p>
+        )}
         <p className={`dim${camVisible ? '' : ' is-hidden'}`} data-testid="hud-camera">
           {t('cam')} {CAMERA_MODES.indexOf(s.cameraMode) + 1}/{CAMERA_MODES.length} {s.cameraLabel}{' '}
           · fps <span data-testid="hud-fps">{s.fps.toFixed(0)}</span>
@@ -1569,7 +1581,9 @@ function Hud({ engine }: { engine: GameEngine }) {
               <span className="retry" data-testid="hud-retry">
                 {s.mp.match?.phase === 'round'
                   ? t('Jump stands — one attempt per round')
-                  : `${s.retryHint} · ${t('{key} works too', { key: kb('crouch') })}`}
+                  : s.showDue
+                    ? t('{key} — on with the broadcast', { key: kb('crouch') })
+                    : `${s.retryHint} · ${t('{key} works too', { key: kb('crouch') })}`}
               </span>
               {!s.theater && s.replayAvailable && s.phase === 'stopped' && (
                 <button
@@ -1995,6 +2009,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         )}
 
         {s.career && (!clean || !running) && <CareerPanel career={s.career} engine={engine} />}
+        {s.season && (!clean || !running) && <SeasonPanel season={s.season} engine={engine} />}
 
         {s.tour && (!clean || !running) && <TourBoard tour={s.tour} />}
 

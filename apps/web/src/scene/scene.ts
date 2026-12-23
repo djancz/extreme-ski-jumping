@@ -13,6 +13,7 @@ import {
   impactDip,
   ridesWithJumper,
   speedFovK,
+  type AirMode,
   type CameraMode,
 } from './camera.ts';
 import { JumperRig } from './jumper.ts';
@@ -39,7 +40,7 @@ import { tierSettings, type GraphicsSettings } from '../game/graphics.ts';
 /** Replay Theater polyline capacity (M24): one point per snapshot + head. */
 const REPLAY_TRAIL_MAX = 4096;
 
-export type { CameraMode };
+export type { AirMode, CameraMode };
 export { CAMERA_MODES, CAMERA_LABELS } from './camera.ts';
 
 export type QualityTier = 'low' | 'medium' | 'high';
@@ -207,7 +208,7 @@ export class GameScene {
   // stopped pilot sitting in a static world costs zero shadow redraws.
   private shadowDirty = true;
   private lastPhase: SimState['phase'] | null = null;
-  private lastCameraMode: CameraMode | null = null;
+  private lastCameraMode: AirMode | null = null;
   // M44 trail hygiene: point counts drawn last frame, per trail.
   private replayTrailN = 0;
   private ghostTrailN = 0;
@@ -528,6 +529,7 @@ export class GameScene {
 
   /** Clear the stage of the previous hill and point camera and sun at this one. */
   private stageHill(built: BuiltHill): void {
+    this.setLeadLine(null);
     this.setTargetMarker(null); // old hill's ghost must not float over new terrain
     this.clearCorridorRibbon();
     if (this.gateLeadM !== null) this.setTakeoffGate(this.gateLeadM); // rebuilt hill, same gate
@@ -913,6 +915,54 @@ export class GameScene {
     this.scene.add(this.targetMarker);
   }
 
+  private leadLine: THREE.Mesh | null = null;
+
+  /** The line to beat: a bright band across the slope where the lead begins. */
+  setLeadLine(distanceM: number | null): void {
+    if (this.leadLine) {
+      this.scene.remove(this.leadLine);
+      this.leadLine.geometry.dispose();
+      (this.leadLine.material as THREE.Material).dispose();
+      this.leadLine = null;
+    }
+    if (!this.built || distanceM === null) return;
+    const poly = this.built.poly;
+    const s0 = poly.marks.tableEdgeS + distanceM;
+    if (s0 > poly.marks.endS - 1) return;
+    const pos: number[] = [];
+    const a = poly.atS(s0 - 0.25);
+    const b = poly.atS(s0 + 0.25);
+    const hw = halfWidth(this.built, s0);
+    for (const p of [a, b]) pos.push(p.x, p.y + 0.06, -hw, p.x, p.y + 0.06, hw);
+    // A short upright edge, so that the line is seen from low cameras too.
+    for (const lift of [0.06, 0.34]) pos.push(b.x, b.y + lift, -hw, b.x, b.y + lift, hw);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex([0, 2, 1, 1, 2, 3, 4, 6, 5, 5, 6, 7]);
+    this.leadLine = new THREE.Mesh(
+      g,
+      new THREE.MeshBasicMaterial({
+        color: 0xc6ff3d,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      }),
+    );
+    this.leadLine.name = 'lead-line';
+    this.leadLine.renderOrder = 3;
+    this.scene.add(this.leadLine);
+  }
+
+  /** The next frame is a cut: no dolly from the camera before. */
+  cut(): void {
+    this.cutNext = true;
+  }
+
   /** Kick for a takeoff push — a subtle pop so flight "starts" physically. */
   takeoffKick(quality: number): void {
     this.fovKick = 2 + quality * 1.5;
@@ -1043,7 +1093,7 @@ export class GameScene {
   update(
     view: SimState,
     dt: number,
-    cameraMode: CameraMode,
+    cameraMode: AirMode,
     overlayOn: boolean,
     wind: WindSample,
   ): void {

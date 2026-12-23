@@ -71,6 +71,37 @@ import {
 } from './records.ts';
 import { athleteById, readLook, seededLook } from '@esj/athletes';
 import { meetField, type FieldKind } from './rivals.ts';
+import {
+  AirPlayer,
+  airtime,
+  directorCut,
+  highlight,
+  isShowLevel,
+  leadDistance,
+  recordRival,
+  rivalsAround,
+  SHOW_SPEEDS,
+  type OnAir,
+  type ShowLevel,
+  type ShowSpeed,
+} from './broadcast.ts';
+import {
+  bookEvent,
+  CALENDAR,
+  decodeSeason,
+  encodeSeason,
+  eventField,
+  eventFormat,
+  eventResult,
+  eventSeed,
+  nextEvent,
+  SEASON_KEY,
+  seasonOver,
+  standings,
+  startSeason,
+  YOU,
+  type SeasonState,
+} from './season.ts';
 import { crowdCheer } from '../scene/people-look.ts';
 import {
   activeJumper,
@@ -118,6 +149,7 @@ import {
   stageRank,
   startTournament,
   waitingCount,
+  type TourRow,
   type TourState,
 } from './tournament.ts';
 import {
@@ -177,6 +209,7 @@ import {
 import {
   CAMERA_LABELS,
   CAMERA_MODES,
+  type AirMode,
   type CameraMode,
   GameScene,
   type QualityTier,
@@ -269,14 +302,69 @@ export interface LiveFrame {
   balance: (BalanceReading & { gust: GustWarning | null; x: number; y: number }) | null;
 }
 
+/** One jump on the air, as the graphics show it. */
+export interface ShowView {
+  kind: 'jump' | 'highlight';
+  name: string;
+  nation: string;
+  bib: number;
+  isPlayer: boolean;
+  /** Which of the jumps shown in this break it is. */
+  index: number;
+  of: number;
+  speed: ShowSpeed;
+  /** Known once they have landed. */
+  result: {
+    distanceM: number;
+    points: number;
+    total: number;
+    rank: number;
+    marks: readonly number[];
+    droppedHigh: number;
+    droppedLow: number;
+    windPoints: number;
+    outcome: string;
+  } | null;
+  leadM: number | null;
+}
+
+export interface SeasonLine {
+  place: number;
+  name: string;
+  nation: string;
+  points: number;
+  isPlayer: boolean;
+}
+
+export interface SeasonView {
+  women: boolean;
+  /** Competitions finished, and all of them. */
+  done: number;
+  of: number;
+  over: boolean;
+  /** Top ten, and the player when further down. */
+  standings: SeasonLine[];
+  fourHills: SeasonLine[] | null;
+  calendar: { hill: string; night: boolean; myPlace: number | null; winner: string | null }[];
+}
+
 /** All game modes. Extreme/Sandbox jumps are quarantined (records.ts). */
 export type GameMode =
-  'quick' | 'meet' | 'comp' | 'tournament' | 'career' | 'training' | 'extreme' | 'sandbox';
+  | 'quick'
+  | 'meet'
+  | 'comp'
+  | 'tournament'
+  | 'season'
+  | 'career'
+  | 'training'
+  | 'extreme'
+  | 'sandbox';
 export const GAME_MODES: readonly GameMode[] = [
   'quick',
   'meet',
   'comp',
   'tournament',
+  'season',
   'career',
   'training',
   'extreme',
@@ -587,6 +675,14 @@ export interface HudSnapshot {
   jumperPreview: boolean;
   /** The camera is flying over the venue. */
   intro: boolean;
+  /** What the broadcast is showing instead of the player's own run. */
+  show: ShowView | null;
+  /** The broadcast goes on by itself in a moment. */
+  showDue: boolean;
+  showLevel: ShowLevel;
+  /** Distance that takes the lead with the player's next (or current) jump. */
+  leadM: number | null;
+  season: SeasonView | null;
   /** Difficulty axis (M20): rival field strength for meet/competition modes. */
   difficulty: DifficultyTier;
   /** Player assist level (M20); anything but 'off' tags records (ADR-0007). */
@@ -905,7 +1001,7 @@ export class GameEngine {
     this.bindings = this.readBindings();
     this.controlPrefs = readControlPrefs(safeStorage(), import.meta.env.DEV);
     this.input = new InputController(this.bindings, {
-      onRestart: () => this.restart(),
+      onRestart: () => (this.onAir() ? this.skipShow() : this.restart()),
       onCycleCamera: () => this.cycleCamera(),
       onSetCamera: (i) => this.setCamera(i),
       onToggleOverlay: () => this.toggleOverlay(),
@@ -926,6 +1022,10 @@ export class GameEngine {
     this.weatherPref = this.readWeatherPref();
     this.saveCareer(); // M37: persist the profile on boot (fresh or loaded)
     this.jumper = decodeJumper(safeStorage()?.getItem(JUMPER_KEY) ?? null);
+    const show = safeStorage()?.getItem('esj-show');
+    if (isShowLevel(show)) this.showLevel = show;
+    const pace = Number(safeStorage()?.getItem('esj-show-speed'));
+    this.showSpeed = SHOW_SPEEDS.find((v) => v === pace) ?? 1;
     this.names = decodeNames(safeStorage()?.getItem(NAMES_KEY) ?? null) ?? {};
     this.dressJumper();
     // A career nobody has raced in yet takes the World Cup field.
@@ -1083,6 +1183,13 @@ export class GameEngine {
           active: this.active(),
           flown: { ...this.traitsNow },
         }),
+        showState: () => ({
+          view: this.showView(),
+          due: this.showDueMs !== null,
+          unseen: this.unseen.size,
+          leadM: this.leadM,
+        }),
+        seasonState: () => (this.season ? structuredClone(this.season) : null),
         renameAthlete: (id: string, name: string) => this.renameAthlete(id, name),
         setHill: (id: string) => this.setHill(id),
         tourState: () => this.tourMatrix(),
@@ -1241,6 +1348,7 @@ export class GameEngine {
    * `go` skips the wait — the dev hook and scripted pilots only.
    */
   restartNow(go = false): void {
+    this.showDueMs = null;
     this.closeTheater(); // a new attempt always takes the scene back from replay
     this.endLiveFollow(); // and from a remote stream: our own view owns the scene
     // M40: the ghost re-arms at this attempt's takeoff; its old readout dies.
@@ -1260,6 +1368,8 @@ export class GameEngine {
     this.audio.reset();
     this.curr = this.sim.getState();
     this.prev = this.curr;
+    this.endShow();
+    if (!go) this.beginShow(false);
     this.acc = 0;
     this.frames = [];
     this.trailSent = 0;
@@ -1629,13 +1739,22 @@ export class GameEngine {
    * decide which). Mid-attempt R keeps the solo convention: it retries.
    */
   private updateTour(roundDone: boolean): void {
-    if (this.mode !== 'tournament' && this.mode !== 'career') {
+    if (this.mode !== 'tournament' && this.mode !== 'career' && this.mode !== 'season') {
       this.tour = null;
       this.careerEvent = null;
       this.careerEventClean = true;
+      if (this.seasonNight) {
+        this.seasonNight = false;
+        this.scene.applyWeather(this.weatherSpec());
+      }
       return;
     }
-    const next = () => (this.mode === 'career' ? this.newCareerTour() : this.newTour());
+    const next = () =>
+      this.mode === 'career'
+        ? this.newCareerTour()
+        : this.mode === 'season'
+          ? this.newSeasonTour()
+          : this.newTour();
     const t = this.tour;
     if (!t) {
       this.tour = next();
@@ -1801,21 +1920,36 @@ export class GameEngine {
       tour.stageIdx === 0,
     );
     const final = tour.phase === 'final';
-    const rows = final ? overallBoard(tour) : stageBoard(tour);
+    const pending = this.unseen.size > 0;
+    const all = final && !pending ? overallBoard(tour) : stageBoard(tour);
+    const seen = (r: TourRow): boolean => r.revealed && !this.unseen.has(r.idx);
+    // Whoever has not been on the air waits below, in start order.
+    const rows = pending
+      ? [...all.filter(seen), ...all.filter((r) => !seen(r)).sort((a, b) => a.bib - b.bib)]
+      : all;
+    const bothRounds = !tour.format.qualifies && tour.stageIdx > 0;
+    if (bothRounds && !(final && !pending))
+      rows.sort((a, b) => Number(seen(b)) - Number(seen(a)) || (seen(a) ? b.total - a.total : 0));
     const viewRows: TourRowView[] = rows.map((r, i) => ({
-      rank: r.revealed ? (final ? i + 1 : stageRank(tour, tour.stageIdx, r.idx)) : null,
+      rank: seen(r)
+        ? (final && !pending) || pending || bothRounds
+          ? i + 1
+          : stageRank(tour, tour.stageIdx, r.idx)
+        : null,
       bib: r.bib,
       name: this.rivalName(r),
       country: r.isPlayer ? this.active().nation : r.country,
       isPlayer: r.isPlayer,
-      dist: r.cell?.distanceM ?? null,
-      pts: r.cell?.points ?? null,
-      total: r.total,
-      revealed: r.revealed,
+      dist: seen(r) ? (r.cell?.distanceM ?? null) : null,
+      pts: seen(r) ? (r.cell?.points ?? null) : null,
+      total: seen(r) ? r.total : 0,
+      revealed: seen(r),
     }));
     const myRank = stageRank(tour, tour.stageIdx, humanIdx(tour));
     let message: string | null = null;
-    if (tour.phase === 'eliminated') {
+    if (pending)
+      message = null; // no result before everybody has jumped
+    else if (tour.phase === 'eliminated') {
       message = t('Did not qualify — P{p} of {all}; top {top} advance.', {
         p: myRank ?? '?',
         all: fieldCount(tour),
@@ -1836,11 +1970,11 @@ export class GameEngine {
       phase: tour.phase,
       bib: playerBib(tour),
       fieldCount: fieldCount(tour),
-      waiting: waitingCount(tour),
+      waiting: Math.max(waitingCount(tour), this.unseen.size),
       cutTo: tour.stageIdx === 0 ? tour.format.cutTo : null,
       rows: viewRows,
       message,
-      showOverall: final,
+      showOverall: (final && !pending) || bothRounds,
       ghosts,
       ghostNote,
     };
@@ -1916,6 +2050,14 @@ export class GameEngine {
           next: tour.stageIdx + 1,
         });
       return t('{key} starts a new tournament', { key: R });
+    }
+    if (this.mode === 'season' && tour) {
+      if (tour.phase !== 'playing')
+        return seasonOver(this.season!)
+          ? t('{key} starts a new season', { key: R })
+          : t('{key} — on to the next hill', { key: R });
+      if (this.score === null) return t('Press {key} to jump again', { key: R });
+      return t('{key} starts round 2', { key: R });
     }
     if (this.mode === 'career' && tour) {
       const c = this.career;
@@ -2111,6 +2253,7 @@ export class GameEngine {
     }
     this.comp = null;
     this.tour = null; // M36: the field IS the tournament — a new field, a new event
+    if (this.season && this.season.results.length === 0) this.season = null;
     this.careerEvent = null; // M37: same convention — abandon the undecided weekend
     this.careerEventClean = true;
     this.restart();
@@ -2163,7 +2306,9 @@ export class GameEngine {
   }
 
   weatherId(): WeatherId {
-    return this.weatherPref === 'auto' ? weatherForAuto(this.hillId) : this.weatherPref;
+    if (this.weatherPref !== 'auto') return this.weatherPref;
+    // Evening competitions of the season are jumped under floodlights.
+    return this.seasonNight ? 'night' : weatherForAuto(this.hillId);
   }
 
   setWeather(v: string): void {
@@ -2179,6 +2324,7 @@ export class GameEngine {
   }
 
   cycleCamera(): void {
+    if (this.show) this.show.ownCamera = true;
     const i = CAMERA_MODES.indexOf(this.cameraMode);
     this.cameraMode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length]!;
     saveCameraPref(this.cameraMode);
@@ -2188,6 +2334,7 @@ export class GameEngine {
   setCamera(index: number): void {
     const mode = CAMERA_MODES[index];
     if (mode) {
+      if (this.show) this.show.ownCamera = true;
       this.cameraMode = mode;
       saveCameraPref(mode);
       this.notify();
@@ -2401,6 +2548,8 @@ export class GameEngine {
   /** T — watch the last jump back (or close the theater). */
   toggleTheater(): void {
     if (this.theater) this.closeTheater();
+    else if (this.show)
+      return; // one show at a time
     else if (this.lastReplay) this.openTheater(this.lastReplay);
   }
 
@@ -2486,6 +2635,417 @@ export class GameEngine {
   }
 
   /** Keys live only while the theater is open (T itself stays global). */
+  // ── The broadcast: rivals on the air ──────────────────────────────────────
+
+  private showLevel: ShowLevel = 'all';
+  private showSpeed: ShowSpeed = 1;
+  private show: {
+    queue: (number | OnAir)[];
+    player: AirPlayer;
+    index: number;
+    of: number;
+    /** The viewer picked a camera; the director stays out of it. */
+    ownCamera: boolean;
+    cut: AirMode | null;
+    landed: boolean;
+  } | null = null;
+  /** The show after the player's jump begins at this moment. */
+  private showDueMs: number | null = null;
+  /** Rivals whose jump the viewer has not seen: the board keeps quiet about them. */
+  private unseen = new Set<number>();
+  /** Break already shown, so that a repeated attempt does not show it again. */
+  private shownBreak = '';
+  private leadM: number | null = null;
+
+  /** Something is on the air, or about to be: Space and R steer the show. */
+  private onAir(): boolean {
+    return this.show !== null || this.showDueMs !== null;
+  }
+
+  setShowLevel(level: string): void {
+    if (!isShowLevel(level)) return;
+    this.showLevel = level;
+    this.storePref('esj-show', level);
+    if (level === 'off') this.skipShow();
+    this.notify();
+  }
+
+  setShowSpeed(speed: number): void {
+    const v = SHOW_SPEEDS.find((q) => q === speed);
+    if (!v) return;
+    this.showSpeed = v;
+    this.storePref('esj-show-speed', String(v));
+    this.notify();
+  }
+
+  private storePref(key: string, value: string): void {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* private mode */
+    }
+  }
+
+  /** The player has landed: the rivals behind them stay unseen until shown. */
+  private holdBack(): void {
+    if (!this.tour || this.showLevel === 'off') return;
+    this.unseen = new Set(rivalsAround(this.tour, true));
+  }
+
+  private beginShow(afterMe: boolean): void {
+    const tour = this.tour;
+    this.showDueMs = null;
+    if (!tour || this.showLevel === 'off') return;
+    const key = `${tour.seed}:${tour.stageIdx}:${afterMe}`;
+    const mine = tour.cells[tour.stageIdx]?.[humanIdx(tour)];
+    if (this.shownBreak === key || (!afterMe && (mine || tour.phase !== 'playing'))) return;
+    this.shownBreak = key;
+    const around = rivalsAround(tour, afterMe);
+    const queue: (number | OnAir)[] = airtime(tour, around, this.showLevel, afterMe);
+    if (afterMe && this.lastReplay) {
+      const slow = highlight(this.lastReplay, humanIdx(tour), this.score);
+      if (slow) queue.unshift(slow);
+    }
+    this.unseen = new Set(around);
+    const first = queue.shift();
+    if (first === undefined) {
+      this.unseen.clear();
+      return;
+    }
+    this.jumperPreview = false;
+    this.scene.setJumperPreview(false);
+    this.scene.skipIntro();
+    this.show = {
+      queue,
+      player: this.put(first),
+      index: 1,
+      of: queue.length + 1,
+      ownCamera: false,
+      cut: null,
+      landed: false,
+    };
+    this.stageItem();
+  }
+
+  private put(item: number | OnAir): AirPlayer {
+    return new AirPlayer(typeof item === 'number' ? recordRival(this.tour!, item) : item);
+  }
+
+  /** Dress and place the athlete of the item that has just come on. */
+  private stageItem(): void {
+    const { item } = this.show!.player;
+    const tour = this.tour!;
+    this.scene.resetVisual();
+    if (item.idx === humanIdx(tour)) this.dressJumper();
+    else {
+      const a = tour.athletes[item.idx]!;
+      // Jumpers with a lower number who got no airtime have jumped by now.
+      const bibs = tour.bibs[tour.stageIdx]!;
+      const waiting = new Set(this.show!.queue.filter((q) => typeof q === 'number'));
+      for (const i of [...this.unseen])
+        if (bibs[i]! < bibs[item.idx]! && !waiting.has(i)) this.unseen.delete(i);
+      this.dressAs({
+        look: a.athleteId
+          ? athleteById(a.athleteId)!.look
+          : seededLook(a.country, hashString(a.name)),
+        nation: a.country,
+        bib: bibs[item.idx]!,
+      });
+    }
+    this.show!.landed = false;
+    this.show!.cut = null;
+    this.scene.setLeadLine(this.showLead());
+    this.notify();
+  }
+
+  /** Total the leader has at this point of the broadcast, without `except`. */
+  private leaderTotal(except: number): number | null {
+    const tour = this.tour!;
+    let best: number | null = null;
+    tour.athletes.forEach((_, i) => {
+      if (i === except || this.unseen.has(i) || !tour.revealed[tour.stageIdx]?.[i]) return;
+      const total = this.totalNow(i);
+      if (total !== null && (best === null || total > best)) best = total;
+    });
+    return best;
+  }
+
+  /** Points that count in the present competition, with this stage's jump. */
+  private totalNow(i: number): number | null {
+    const tour = this.tour!;
+    const cell = tour.cells[tour.stageIdx]?.[i];
+    return cell ? cell.points + this.broughtAlong(i) : null;
+  }
+
+  private broughtAlong(i: number): number {
+    const tour = this.tour!;
+    return tour.format.qualifies || tour.stageIdx === 0 ? 0 : (tour.cells[0]![i]?.points ?? 0);
+  }
+
+  private showLead(): number | null {
+    const { item } = this.show!.player;
+    if (item.kind === 'highlight' || !item.score) return null;
+    const leader = this.leaderTotal(item.idx);
+    if (leader === null) return null;
+    return leadDistance(this.hillDef(), leader, this.broughtAlong(item.idx), item.score.windMs);
+  }
+
+  /** The line for the player's own jump follows the wind until the takeoff. */
+  private updateLeadLine(): void {
+    const tour = this.tour;
+    if (!tour || tour.cells[tour.stageIdx]?.[humanIdx(tour)]) {
+      if (this.leadM !== null) this.scene.setLeadLine((this.leadM = null));
+      return;
+    }
+    if (this.curr.phase !== 'inrun') return;
+    const leader = this.leaderTotal(humanIdx(tour));
+    const wind = this.sim.sampleWind().alongMs;
+    this.leadWind = this.atStart ? wind : this.leadWind + (wind - this.leadWind) * 0.08;
+    const next =
+      leader === null
+        ? null
+        : leadDistance(this.hillDef(), leader, this.broughtAlong(humanIdx(tour)), this.leadWind);
+    if (next !== this.leadM) this.scene.setLeadLine((this.leadM = next));
+  }
+  private leadWind = 0;
+
+  /** One frame of the show; false when the player's own run is on screen. */
+  private stepShow(dt: number, now: number): boolean {
+    if (this.showDueMs !== null && now >= this.showDueMs) this.beginShow(true);
+    const show = this.show;
+    if (!show || this.theater) return false;
+    const { player } = show;
+    const cut = player.advance(dt, this.showSpeed);
+    if (player.done) {
+      this.nextOnAir();
+      return this.show !== null;
+    }
+    const view = player.view();
+    const landingS = player.from('landing');
+    if (player.item.kind === 'jump' && landingS !== null && landingS >= 0 && !show.landed) {
+      show.landed = true;
+      this.unseen.delete(player.item.idx);
+      const e = player.item.file.events.find((q) => q.kind === 'landing');
+      if (e?.kind === 'landing') {
+        const { kM, hsM } = this.hillDef();
+        this.audio.landingEvent(
+          e.normalImpactMs,
+          e.outcome,
+          e.telemarkQuality,
+          this.scene.envStats().crowd,
+        );
+        this.scene.landingKick(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
+        this.scene.cheer(crowdCheer(e.outcome, e.distanceM, kM, hsM));
+      }
+      this.notify();
+    }
+    const wanted = show.ownCamera
+      ? this.cameraMode
+      : (player.segment.camera ??
+        directorCut(view, player.from('takeoff'), landingS, player.item.idx));
+    if (cut || (wanted !== show.cut && show.cut !== null)) this.scene.cut();
+    show.cut = wanted;
+    const wind = { alongMs: player.item.score?.windMs ?? 0, verticalMs: 0 };
+    this.scene.update(view, dt, wanted, false, wind);
+    this.audio.frame({
+      phase: view.phase,
+      speedMs: view.speed,
+      gapM: view.heightAboveSurfaceM,
+      closing: view.phase === 'flight' && view.vy < 0,
+      wobble: view.wobble,
+      gateDistM: null,
+      gateTimeS: null,
+      windAlongMs: wind.alongMs,
+      weather: this.weatherId(),
+      crowd: this.scene.envStats().crowd,
+    });
+    return true;
+  }
+
+  private nextOnAir(): void {
+    const show = this.show;
+    if (!show) return;
+    this.unseen.delete(show.player.item.idx);
+    const next = show.queue.shift();
+    if (next === undefined) {
+      this.endShow();
+      return;
+    }
+    show.index++;
+    show.player = this.put(next);
+    this.stageItem();
+  }
+
+  /** Space: the next jump. Before the show has begun it begins at once. */
+  skipShown(): void {
+    if (this.show) this.nextOnAir();
+    else if (this.showDueMs !== null) this.showDueMs = 0;
+  }
+
+  /** R: straight to the player's own turn, or to the final board. */
+  skipShow(): void {
+    if (this.showDueMs !== null && this.tour)
+      this.shownBreak = `${this.tour.seed}:${this.tour.stageIdx}:true`;
+    this.showDueMs = null;
+    this.endShow();
+  }
+
+  /** Give the scene back to the player's own run. */
+  private endShow(): void {
+    this.unseen.clear();
+    if (!this.show) return;
+    this.show = null;
+    this.scene.setLeadLine(null);
+    this.leadM = null;
+    this.scene.resetVisual();
+    this.dressJumper();
+    this.audio.reset();
+    this.notify();
+  }
+
+  private showView(): ShowView | null {
+    const show = this.show;
+    const tour = this.tour;
+    if (!show || !tour) return null;
+    const { item } = show.player;
+    const a = tour.athletes[item.idx]!;
+    const isPlayer = item.idx === humanIdx(tour);
+    const s = item.score;
+    const total = this.totalNow(item.idx) ?? 0;
+    const rank =
+      1 +
+      tour.athletes.filter(
+        (_, i) =>
+          i !== item.idx &&
+          !this.unseen.has(i) &&
+          tour.revealed[tour.stageIdx]?.[i] &&
+          (this.totalNow(i) ?? -Infinity) > total,
+      ).length;
+    return {
+      kind: item.kind,
+      name: isPlayer ? this.active().name || t('YOU') : this.rivalName(a),
+      nation: isPlayer ? this.active().nation : a.country,
+      bib: tour.bibs[tour.stageIdx]![item.idx]!,
+      isPlayer,
+      index: show.index,
+      of: show.of,
+      speed: this.showSpeed,
+      result:
+        s && (show.landed || item.kind === 'highlight')
+          ? {
+              distanceM: s.distanceM,
+              points: s.totalPoints,
+              total,
+              rank,
+              marks: s.judgeScores,
+              droppedHigh: s.droppedHigh,
+              droppedLow: s.droppedLow,
+              windPoints: s.windPoints,
+              outcome: item.file.header.outcome ?? '',
+            }
+          : null,
+      leadM: this.showLead(),
+    };
+  }
+
+  // ── World Cup season ──────────────────────────────────────────────────────
+
+  private season: SeasonState | null = null;
+  private seasonNight = false;
+  private seasonRead = false;
+
+  private newSeasonTour(): TourState {
+    if (!this.seasonRead) {
+      this.seasonRead = true;
+      this.season = decodeSeason(safeStorage()?.getItem(SEASON_KEY) ?? null);
+    }
+    if (!this.season || seasonOver(this.season))
+      this.season = startSeason(
+        Date.now() >>> 1,
+        this.active().women,
+        this.difficulty,
+        this.jumper.pick,
+      );
+    else if (this.jumper.pick !== this.season.pick || this.active().women !== this.season.women) {
+      // A season is jumped to its end by the one who began it.
+      this.jumper = { ...this.jumper, pick: this.season.pick, women: this.season.women };
+      this.storePref(JUMPER_KEY, encodeJumper(this.jumper));
+      this.dressJumper();
+      this.refreshPb();
+    }
+    const season = this.season;
+    const field = eventField(season);
+    const tour = startTournament(eventSeed(season), season.difficulty, this.profileId, {
+      format: eventFormat(season),
+      athletes: field.athletes,
+      playerSeedPlace: field.playerPlace,
+    });
+    this.seasonNight = nextEvent(season)!.night === true;
+    this.flyHill(stageHillId(tour));
+    this.scene.applyWeather(this.weatherSpec());
+    return tour;
+  }
+
+  private bookSeasonEvent(): void {
+    if (this.mode !== 'season' || !this.season || !this.tour) return;
+    if (this.tour.phase === 'playing') return;
+    if (bookEvent(this.season, eventResult(this.tour)))
+      this.storePref(SEASON_KEY, encodeSeason(this.season));
+  }
+
+  /** Throw the season away and begin a new one. */
+  resetSeason(): void {
+    this.season = null;
+    this.tour = null;
+    this.storePref(SEASON_KEY, '');
+    this.endShow();
+    this.restart();
+  }
+
+  private seasonView(): SeasonView | null {
+    if (this.mode !== 'season' || !this.season) return null;
+    // While the rest is still being shown, the standing is the one from before.
+    const hold = this.unseen.size > 0 || this.showDueMs !== null;
+    const s = hold && this.tour?.phase !== 'playing' ? this.seasonBefore() : this.season;
+    const name = (key: string): string =>
+      key === YOU ? this.active().name || t('YOU') : this.jumperName(key);
+    const table = (fourHills: boolean): SeasonLine[] => {
+      const rows = standings(s, fourHills).map((q, i) => ({
+        place: i + 1,
+        name: name(q.key),
+        nation: q.key === YOU ? this.active().nation : athleteById(q.key)!.nation,
+        points: q.points,
+        isPlayer: q.key === YOU,
+      }));
+      const top = rows.slice(0, 10);
+      const me = rows.find((q) => q.isPlayer)!;
+      return top.includes(me) ? top : [...top, me];
+    };
+    const four = CALENDAR.map((e, i) => (e.fourHills ? i : -1)).filter((i) => i >= 0);
+    const inFour = s.results.length > four[0]! && s.results.length <= four.at(-1)! + 1;
+    return {
+      women: s.women,
+      done: s.results.length,
+      of: CALENDAR.length,
+      over: seasonOver(s),
+      standings: table(false),
+      fourHills: inFour ? table(true) : null,
+      calendar: CALENDAR.map((e, i) => {
+        const board = s.results[i]?.board;
+        return {
+          hill: getHill(e.hillId).name.replace(/\s*HS\d+$/, ''),
+          night: e.night === true,
+          myPlace: board ? board.findIndex((b) => b.key === YOU) + 1 : null,
+          winner: board ? name(board[0]!.key) : null,
+        };
+      }),
+    };
+  }
+
+  private seasonBefore(): SeasonState {
+    return { ...this.season!, results: this.season!.results.slice(0, -1) };
+  }
+
   // ── My jumper ─────────────────────────────────────────────────────────────
 
   private jumper: MyJumper = DEFAULT_JUMPER;
@@ -2524,7 +3084,10 @@ export class GameEngine {
   private swapJumper(): void {
     const mine = this.tour ? this.tour.cells[0]?.[humanIdx(this.tour)] : null;
     if (this.mode === 'career' && mine) this.careerEventClean = false;
-    else this.tour = null;
+    else if (this.mode !== 'season' || !this.season?.results.length) {
+      this.tour = null;
+      if (this.mode === 'season') this.season = null; // nothing jumped yet: a fresh one
+    }
     this.comp = null;
     this.refreshPb();
     if (!this.atStart || this.theater) return; // the next attempt picks it up
@@ -2653,6 +3216,11 @@ export class GameEngine {
     if (!this.input.queued.primary) return;
     this.input.queued.primary = false;
     if (this.theater) return; // the theater owns Space (play/pause)
+    if (this.onAir()) {
+      this.input.consumeHold();
+      this.skipShown();
+      return;
+    }
     const act = primaryAction({
       phase: this.curr.phase,
       atStart: this.atStart,
@@ -2954,6 +3522,7 @@ export class GameEngine {
           this.rec = null;
         }
         this.mpAutoSubmit();
+        if (this.tour && this.showLevel !== 'off') this.showDueMs = performance.now() + 2500;
         this.notify();
       }
     }
@@ -3045,6 +3614,8 @@ export class GameEngine {
       // M37: a career weekend books the INSTANT it decides — no dodging a
       // true finish by switching modes or settings after the fact.
       this.bookCareerWeekend();
+      this.bookSeasonEvent();
+      this.holdBack();
     }
   }
 
@@ -3383,6 +3954,11 @@ export class GameEngine {
       traitsOff: isPlain(this.flownTraits()) && !isPlain(this.active().traits),
       jumperPreview: this.jumperPreview,
       intro: this.scene.introRunning,
+      show: this.showView(),
+      showDue: this.showDueMs !== null,
+      showLevel: this.showLevel,
+      leadM: this.leadM,
+      season: this.seasonView(),
       difficulty: this.difficulty,
       assist: this.assist,
       weather: this.weatherPref,
@@ -3530,6 +4106,19 @@ export class GameEngine {
       rec?.seg('hud');
       this.hudAccum += dt;
       if (this.hudAccum >= 1 / 30) {
+        this.hudAccum = 0;
+        this.notify();
+      }
+      this.emitLive();
+      this.raf = requestAnimationFrame(this.frame);
+      rec?.end();
+      return;
+    }
+
+    if (this.stepShow(dt, now)) {
+      rec?.seg('hud');
+      this.hudAccum += dt;
+      if (this.hudAccum >= 1 / 20) {
         this.hudAccum = 0;
         this.notify();
       }
@@ -3702,6 +4291,7 @@ export class GameEngine {
     this.hudAccum += dt;
     if (this.hudAccum >= 0.12) {
       this.hudAccum = 0;
+      this.updateLeadLine();
       this.notify();
     }
     this.emitLive();
