@@ -271,11 +271,68 @@ body {
   border-color: #fff;
   box-shadow: 0 0 0 2px var(--esj-accent, #79aaff);
 }
+.je-buttons .btn {
+  font-size: 12px;
+  padding: 4px 9px;
+}
 .je-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
   margin: 6px 0;
+}
+
+.je-traits {
+  margin: 6px 0;
+}
+.trait-bar {
+  display: inline-flex;
+  gap: 3px;
+}
+.trait-bar i {
+  width: 14px;
+  height: 9px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.trait-bar .tb-mid {
+  width: 4px;
+  background: rgba(255, 255, 255, 0.55);
+}
+.trait-bar .tb-high {
+  background: var(--esj-good);
+}
+.trait-bar .tb-low {
+  background: var(--esj-warn);
+}
+.trait-num {
+  min-width: 22px;
+  text-align: right;
+}
+.trait-step {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(121, 170, 255, 0.4);
+  border-radius: 5px;
+  background: rgba(121, 170, 255, 0.14);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.trait-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.je-file {
+  position: relative;
+  overflow: hidden;
+}
+.je-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
 /* M42: Controls remapping panel — one row per action, keys shown as data. */

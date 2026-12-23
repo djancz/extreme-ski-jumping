@@ -3,6 +3,7 @@ import { clamp, createRng, type Rng } from '@esj/shared';
 import {
   createSimulation,
   PROFILES,
+  type Abilities,
   type PlayerCommand,
   type ProfileId,
   type SimEvent,
@@ -106,6 +107,8 @@ export interface RunOptions {
   windOverride?: Partial<WindRegime>;
   gravityScale?: number;
   assist?: 'off' | 'standard' | 'beginner';
+  /** Traits of the jumper (zero-sum, `@esj/sim`). */
+  abilities?: Abilities;
   skill?: Partial<PolicySkill>;
   /** Emulate a binary-keyboard human (reaction delay, deadband) for tuning gates. */
   humanKeyboard?: Partial<HumanKeyboard>;
@@ -198,6 +201,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
     windOverride: opts.windOverride,
     physicsOverrides: opts.gravityScale ? { gravityScale: opts.gravityScale } : undefined,
     assist: opts.assist,
+    abilities: opts.abilities,
   });
 
   const events: SimEvent[] = [];

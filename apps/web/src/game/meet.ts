@@ -1,6 +1,6 @@
 import { runJumpOnHill, type JumpResult } from '@esj/headless';
 import type { HillDefinition } from '@esj/hills';
-import type { ProfileId } from '@esj/sim';
+import type { Abilities, ProfileId } from '@esj/sim';
 import { computeJumpScore, type JumpScore, type ScoredOutcome } from '@esj/scoring';
 import { scaleBots, type DifficultyTier } from './difficulty.ts';
 
@@ -25,6 +25,9 @@ export interface BotDef {
   timingSigmaM: number;
   alphaSigmaDeg: number;
   telemarkSkipChance: number;
+  /** Set for athletes of the World Cup field: who they are and what they can do. */
+  athleteId?: string;
+  abilities?: Abilities;
 }
 
 export const BOTS: readonly BotDef[] = [
@@ -67,6 +70,7 @@ export const BOTS: readonly BotDef[] = [
 
 export interface Competitor {
   name: string;
+  athleteId?: string;
   country: string;
   isPlayer: boolean;
   distanceM: number;
@@ -106,8 +110,9 @@ export function buildMeet(
   difficulty: DifficultyTier,
   /** Only the first (strongest) rivals; default the whole roster. */
   count = BOTS.length,
+  bots: readonly BotDef[] = BOTS,
 ): MeetResult[] {
-  const roster = scaleBots(difficulty, BOTS.slice(0, count));
+  const roster = scaleBots(difficulty, bots.slice(0, count));
   return roster.map((b, i) => {
     const k = jumpIndex * 7 + i;
     const r = runJumpOnHill(hill, {
@@ -120,10 +125,12 @@ export function buildMeet(
         alphaSigmaDeg: b.alphaSigmaDeg,
         telemarkSkipChance: b.telemarkSkipChance,
       },
+      abilities: b.abilities,
     });
     const score = scoreJumpResult(hill, r, 8000 + k);
     return {
       name: b.name,
+      ...(b.athleteId ? { athleteId: b.athleteId } : {}),
       country: b.country,
       isPlayer: false,
       distanceM: r.distanceM,
@@ -144,6 +151,7 @@ export function playerRank(bots: MeetResult[], playerPoints: number | null): num
 
 export interface CompEntry {
   name: string;
+  athleteId?: string;
   country: string;
   isPlayer: boolean;
   /** Per-round measured distance; null = not jumped yet. */
@@ -174,6 +182,7 @@ export function compPlayerRank(entries: CompEntry[]): number | null {
 
 /** Live multi-round competition state (1 round = quick meet, 2 = competition). */
 export interface MeetState {
+  bots: readonly BotDef[];
   rounds: number;
   roundIdx: number; // current round, 0-based
   /** fields[r] = bot results of round r (only for jumped/started rounds). */
@@ -182,8 +191,9 @@ export interface MeetState {
   playerDist: (number | null)[];
 }
 
-export function newMeetState(rounds: number): MeetState {
+export function newMeetState(rounds: number, bots: readonly BotDef[] = BOTS): MeetState {
   return {
+    bots,
     rounds,
     roundIdx: 0,
     fields: [],
@@ -199,14 +209,16 @@ export function jumpRound(
   jumpIndex: number,
   roundIdx: number,
   difficulty: DifficultyTier,
+  bots: readonly BotDef[] = BOTS,
 ): MeetResult[] {
-  return buildMeet(hill, profileId, jumpIndex + roundIdx * 991, difficulty);
+  return buildMeet(hill, profileId, jumpIndex + roundIdx * 991, difficulty, bots.length, bots);
 }
 
 /** All competitors with per-round results (null = round not jumped yet). */
 export function meetEntries(s: MeetState): CompEntry[] {
-  const rows: CompEntry[] = BOTS.map((b, i) => ({
+  const rows: CompEntry[] = s.bots.map((b, i) => ({
     name: b.name,
+    ...(b.athleteId ? { athleteId: b.athleteId } : {}),
     country: b.country,
     isPlayer: false,
     dist: Array.from({ length: s.rounds }, (_, r) => s.fields[r]?.[i]?.distanceM ?? null) as (

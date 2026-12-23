@@ -1,6 +1,6 @@
 # ADR-0015: Phase-5 field composition and career persistence
 
-- Status: accepted (2026-12-10): AI-jumper fields with ghost seasoning, local career
+- Status: accepted (2026-12-10), field and names extended by ADR-0020: AI-jumper fields with ghost seasoning, local career
   profile with server-side MP records, engine-first build order.
 - Date: 2026-12-10
 

@@ -144,3 +144,20 @@ describe('room book (esj-mp-v1 lobby + M32 seats)', () => {
     expect(b.reclaim('c3', 's1', 'K7MQP')).toEqual({ ok: false, error: 'bad-session' });
   });
 });
+
+describe('looks and abilities (Phase 13)', () => {
+  it('keeps a look with its seat and equal terms unless the host says otherwise', () => {
+    const book = new RoomBook();
+    book.create('c1', 'A', 'ABCDE', 's1');
+    book.create('c2', 'B', 'FGHJK', 's2', true);
+    expect(book.snapshot('ABCDE')!.traits).toBe(false);
+    expect(book.snapshot('FGHJK')!.traits).toBe(true);
+    const jumper = { nation: 'CZE', look: { suit: 1 } };
+    expect(book.setJumper('c1', jumper)).toBe('ABCDE');
+    book.markDisconnected('c1');
+    expect(book.snapshot('ABCDE')!.players[0]!.jumper).toEqual(jumper);
+    book.joinSpectator('c3', 'W', 'ABCDE');
+    expect(book.setJumper('c3', jumper)).toBeNull(); // nobody watches in costume
+    expect(book.setJumper('nobody', jumper)).toBeNull();
+  });
+});

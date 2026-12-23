@@ -19,6 +19,29 @@ describe('submission gate (M30 recompute + M31 authoritative re-sim)', () => {
     expect(b.entry.points).toBeCloseTo(a.entry.points, 10); // same file → same judges
   });
 
+  it('takes abilities only in a room that allows them, and only as flown', () => {
+    const abilities = { push: 2, glide: 0, balance: -1, landing: -1 };
+    const j = genuineJump({ abilities });
+    const physics = { assist: 'off', abilities: [2, 0, -1, -1] };
+    const open = verifySubmission(j.json, j.claim, physics, true);
+    expect(open.ok, open.ok ? '' : open.detail).toBe(true);
+    // Equal terms: refused, and saying nothing about them does not help either.
+    expect(verifySubmission(j.json, j.claim, physics)).toMatchObject({ error: 'bad-config' });
+    expect(verifySubmission(j.json, j.claim, PHYSICS)).toMatchObject({ error: 'bad-config' });
+    // Not adding up, or not the ones it was flown with.
+    for (const bad of [
+      [2, 2, 2, 2],
+      [2, 0, 0, -2],
+      [3, 0, -1, -2],
+    ])
+      expect(
+        verifySubmission(j.json, j.claim, { assist: 'off', abilities: bad }, true),
+      ).toMatchObject({ error: 'bad-config' });
+    // A plain jumper is welcome everywhere.
+    const plain = genuineJump();
+    expect(verifySubmission(plain.json, plain.claim, PHYSICS, true).ok).toBe(true);
+  });
+
   it('a header distance lie dies at the re-sim — the M31 point', () => {
     const j = genuineJump();
     const tampered = {

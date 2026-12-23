@@ -82,6 +82,55 @@ describe('mp protocol v1 (esj-mp-v1)', () => {
     expect(sanitizeName('J', 'Fallback')).toBe('J');
   });
 
+  it('carries looks as flat data and refuses anything else (Phase 13)', () => {
+    const jumper = { nation: 'CZE', look: { suit: 0x112233, pattern: 'yoke' } };
+    const create = { t: 'create', name: 'A', traits: true, jumper };
+    expect(parseClientMessage(JSON.stringify(create))).toEqual(create);
+    expect(parseClientMessage('{"t":"create","name":"A","traits":"yes"}')).toEqual({
+      t: 'create',
+      name: 'A',
+    });
+    const join = { t: 'join', code: 'ABCDE', name: 'B', jumper };
+    expect(parseClientMessage(JSON.stringify(join))).toEqual(join);
+    expect(parseClientMessage(JSON.stringify({ t: 'jumper', jumper }))).toEqual({
+      t: 'jumper',
+      jumper,
+    });
+    for (const bad of [
+      null,
+      { nation: 'cze', look: {} },
+      { nation: 'CZE', look: [] },
+      { nation: 'CZE', look: { a: { b: 1 } } },
+      { nation: 'CZE', look: { 'a b': 1 } },
+      { nation: 'CZE', look: { a: 'x'.repeat(30) } },
+      {
+        nation: 'CZE',
+        look: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`k${i}`, i])),
+      },
+    ])
+      expect(parseClientMessage(JSON.stringify({ t: 'jumper', jumper: bad }))).toBeNull();
+    const room = (players: unknown[]): string =>
+      JSON.stringify({
+        t: 'room',
+        code: 'ABCDE',
+        youId: 'a',
+        traits: true,
+        players,
+        spectators: [],
+      });
+    const got = parseServerMessage(
+      room([
+        { id: 'a', name: 'A', jumper },
+        { id: 'b', name: 'B' },
+      ]),
+    );
+    expect(got).toMatchObject({ traits: true, players: [{ id: 'a', jumper }, { id: 'b' }] });
+    // A look from a newer client costs nobody the room.
+    expect(parseServerMessage(room([{ id: 'a', name: 'A', jumper: 7 }]))).toMatchObject({
+      players: [{ id: 'a', name: 'A' }],
+    });
+  });
+
   it('M30: match frames parse only in exact shape', () => {
     expect(parseClientMessage('{"t":"ready"}')).toEqual({ t: 'ready' });
     expect(parseClientMessage('{"t":"rematch"}')).toEqual({ t: 'rematch' });
@@ -106,6 +155,12 @@ describe('mp protocol v1 (esj-mp-v1)', () => {
       physics: { assist: 'off' },
     };
     expect(parseClientMessage(JSON.stringify(submit))).toEqual(submit);
+    const able = { ...submit, physics: { assist: 'off', abilities: [1, 0, 0, -1] } };
+    expect(parseClientMessage(JSON.stringify(able))).toEqual(able);
+    for (const abilities of [[1, 2], 'x', [1, 0, 0, '1']])
+      expect(
+        parseClientMessage(JSON.stringify({ ...submit, physics: { assist: 'off', abilities } })),
+      ).toBeNull();
     // M31: the physics declaration is part of the submit frame.
     expect(parseClientMessage(JSON.stringify({ ...submit, physics: undefined }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ ...submit, physics: {} }))).toBeNull();

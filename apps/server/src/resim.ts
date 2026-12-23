@@ -30,13 +30,15 @@ import { getHill } from '@esj/hills';
 import { hashString } from '@esj/shared';
 import { configHashString, type ReplayFile } from '@esj/replay';
 import {
+  abilityTag,
   createSimulation,
   PROFILE_IDS,
+  readAbilities,
   type SimConfig,
   type SimEvent,
   type SimState,
 } from '@esj/sim';
-import type { MpErrorCode, ScoreClaim } from '@esj/net';
+import type { MpErrorCode, ScoreClaim, SubmitPhysics } from '@esj/net';
 
 /** Assist levels a submission may declare (mirrors sim AssistLevel). */
 export const RESIM_ASSISTS: readonly string[] = ['off', 'standard', 'beginner'];
@@ -101,10 +103,13 @@ function refused(
  * measurement harness so measured deltas always come from the production
  * path.
  */
-export function runResim(file: ReplayFile, physics: { assist: string }): RunOutcome {
+export function runResim(file: ReplayFile, physics: SubmitPhysics): RunOutcome {
   if (!RESIM_PROFILES.includes(file.header.profileId))
     return refused('bad-config', `profile ${file.header.profileId} is not replayable`);
   if (!RESIM_ASSISTS.includes(physics.assist)) return refused('bad-config', 'unknown assist level');
+  const [push, glide, balance, land] = physics.abilities ?? [0, 0, 0, 0];
+  const abilities = readAbilities({ push, glide, balance, landing: land });
+  if (!abilities) return refused('bad-config', 'abilities do not add up');
   let hill;
   try {
     hill = getHill(file.header.hillId);
@@ -125,6 +130,7 @@ export function runResim(file: ReplayFile, physics: { assist: string }): RunOutc
       tickRateHz: file.header.tickRateHz,
       windSeed: file.header.windSeed,
       assist: physics.assist,
+      abilities: abilityTag(abilities),
     }),
   );
   if (expectedHash !== file.header.configHash)
@@ -136,6 +142,7 @@ export function runResim(file: ReplayFile, physics: { assist: string }): RunOutc
     windSeed: file.header.windSeed,
     tickRateHz: file.header.tickRateHz,
     assist: physics.assist as SimConfig['assist'],
+    abilities,
   });
   for (const run of file.commands) sim.pushCommand(run.startTick, run.command);
 
@@ -227,7 +234,7 @@ function flightCorridor(file: ReplayFile): {
 export function resimValidate(
   file: ReplayFile,
   score: ScoreClaim,
-  physics: { assist: string },
+  physics: SubmitPhysics,
 ): ResimResult {
   const run = runResim(file, physics);
   if (!run.ok) return run;

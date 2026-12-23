@@ -1,9 +1,10 @@
-import type { ProfileId } from '@esj/sim';
+import type { Abilities, ProfileId } from '@esj/sim';
 import { runJumpOnHill } from '@esj/headless';
 import { getHill } from '@esj/hills';
 import { createRng, type Rng } from '@esj/shared';
 import { scaleBots, type DifficultyTier } from './difficulty.ts';
-import { BOTS, scoreJumpResult } from './meet.ts';
+import { BOTS, scoreJumpResult, type BotDef } from './meet.ts';
+import { cupField, type FieldKind } from './rivals.ts';
 import { msg, t } from '../i18n.ts';
 
 /**
@@ -23,8 +24,12 @@ import { msg, t } from '../i18n.ts';
  * Provenance: AI skill is the measured keyboard-human σ ladder (physics.md
  * §anchors) — elite σ extrapolated from BOTS toward a
  * club tail; approximated athlete skill, never presented as a real athlete.
- * All competitors are FICTIONAL athletes (no real-name likenesses), like the
- * M9 meet roster; difficulty tiers scale the whole field via difficulty.ts.
+ * All competitors are invented: the older circuit below, or the World Cup field
+ * of `@esj/athletes` (rivals.ts). Difficulty tiers scale the whole field via
+ * difficulty.ts.
+ *
+ * The same machine runs a World Cup weekend (Phase 14): its first round counts
+ * and cuts the field, and the second starts in reverse order of the first.
  */
 
 export type TournamentProfile = ProfileId;
@@ -32,8 +37,12 @@ export type TournamentProfile = ProfileId;
 export interface TournamentFormat {
   id: string;
   name: string;
-  /** [0] = qualification hill; [1..4] = the four cup rounds, one jump each. */
+  /** One hill per stage; stage 0 cuts the field, everybody jumps once a stage. */
   stageHills: readonly string[];
+  /** Stage 0 only decides who goes on (qualification); false = its points count. */
+  qualifies: boolean;
+  /** Start order after the cut: drawn, or the reverse of the standings so far. */
+  order: 'drawn' | 'reverse';
   /** AI starters; the human joins the field on top of this count. */
   fieldSize: number;
   /** Qualification rank cut: top N advance (human among them). */
@@ -50,6 +59,8 @@ export const FOUR_HILLS: TournamentFormat = {
     'innsbruck-128', // cup round 3
     'bischofshofen-142', // cup round 4
   ],
+  qualifies: true,
+  order: 'drawn',
   fieldSize: 40,
   cutTo: 30,
 };
@@ -71,12 +82,18 @@ export interface TourAthlete {
   timingSigmaM: number;
   alphaSigmaDeg: number;
   telemarkSkipChance: number;
+  /** World Cup field: who they are and what they can do. */
+  athleteId?: string;
+  abilities?: Abilities;
 }
 
 export interface TourState {
+  format: TournamentFormat;
   seed: number;
   difficulty: DifficultyTier;
   profileId: TournamentProfile;
+  /** Player's place in the standings behind the start order (reverse order). */
+  playerSeedPlace: number;
   /** Roster order is skill order (elite first); last row is always YOU. */
   athletes: TourAthlete[];
   /** 0 = qualification, 1..4 = cup rounds. */
@@ -109,15 +126,6 @@ const NAMED_SLOTS: ReadonlyMap<number, (typeof BOTS)[number]> = new Map([
   [16, BOTS[3]!], // T. Gruber
   [25, BOTS[4]!], // J. Duval
 ]);
-
-/** M38: the recurring named circuit — every event field contains these five
- *  fictional pros at their ladder slots, so head-to-head records against
- *  them are real per-event results (career.ts rivalry views read the stored
- *  weekend boards and match these names). */
-export const RECURRING_RIVALS: readonly { name: string; country: string }[] = BOTS.map((b) => ({
-  name: b.name,
-  country: b.country,
-}));
 
 /** Fictional fillers, stable across tournaments (a recurring AI circuit —
  *  the rivalry seeds M38 hangs off). None are real athletes. */
@@ -184,31 +192,32 @@ function slotSkill(i: number): {
   };
 }
 
-/** Full field: `fieldSize` AI athletes (named bots at their ladder slots,
- *  fillers between) + the player row last. Pure and deterministic. */
-export function tournamentRoster(difficulty: DifficultyTier): TourAthlete[] {
+/** The older invented circuit: named bots at their ladder slots, fillers between. */
+function classicField(): BotDef[] {
   let fillerAt = 0;
-  const raw: {
-    name: string;
-    country: string;
-    timingSigmaM: number;
-    alphaSigmaDeg: number;
-    telemarkSkipChance: number;
-  }[] = [];
-  for (let i = 0; i < FOUR_HILLS.fieldSize; i++) {
+  return Array.from({ length: FOUR_HILLS.fieldSize }, (_, i) => {
     const named = NAMED_SLOTS.get(i);
-    if (named) {
-      raw.push({
+    if (named)
+      return {
         name: named.name,
         country: named.country,
         ...slotSkill(i),
         timingSigmaM: named.timingSigmaM,
-      });
-    } else {
-      const f = FILLER[fillerAt++ % FILLER.length]!;
-      raw.push({ name: f.name, country: f.country, ...slotSkill(i) });
-    }
-  }
+      };
+    const f = FILLER[fillerAt++ % FILLER.length]!;
+    return { name: f.name, country: f.country, ...slotSkill(i) };
+  });
+}
+
+/** Full field: AI athletes in skill order + the player row last. Pure. */
+export function tournamentRoster(
+  difficulty: DifficultyTier,
+  kind: FieldKind = 'classic',
+  /** Athlete the player jumps as; not in the field a second time. */
+  taken: string | null = null,
+  size = FOUR_HILLS.fieldSize,
+): TourAthlete[] {
+  const raw = kind === 'classic' ? classicField() : cupField(kind, taken, size);
   const athletes: TourAthlete[] = scaleBots(difficulty, raw).map((b, i) => ({
     id: `ai-${i}`,
     name: b.name,
@@ -217,6 +226,8 @@ export function tournamentRoster(difficulty: DifficultyTier): TourAthlete[] {
     timingSigmaM: b.timingSigmaM,
     alphaSigmaDeg: b.alphaSigmaDeg,
     telemarkSkipChance: b.telemarkSkipChance,
+    ...(b.athleteId ? { athleteId: b.athleteId } : {}),
+    ...(b.abilities ? { abilities: b.abilities } : {}),
   }));
   athletes.push({
     id: 'you',
@@ -259,12 +270,19 @@ function stageSeed(seed: number, stageIdx: number, slot: number): number {
  *  behind you hasn't jumped yet as far as your turn is concerned. */
 function prepareStage(s: TourState, stageIdx: number): void {
   const you = humanIdx(s);
-  const hill = getHill(FOUR_HILLS.stageHills[stageIdx]!);
+  const hill = getHill(s.format.stageHills[stageIdx]!);
   const field =
     stageIdx === 0
       ? s.athletes.map((_, i) => i).filter((i) => i !== you)
       : (s.qualified ?? []).filter((i) => i !== you);
-  const order = shuffle([...field, you], createRng(stageSeed(s.seed, stageIdx, 991)));
+  // Reverse order: the best so far starts last. In stage 0 the field stands in
+  // order of strength, and the player keeps the place given at the start.
+  const order =
+    s.format.order === 'drawn'
+      ? shuffle([...field, you], createRng(stageSeed(s.seed, stageIdx, 991)))
+      : stageIdx === 0
+        ? startList(field, you, s.playerSeedPlace)
+        : [...rankedStage(s, stageIdx - 1).filter((i) => s.qualified!.includes(i))].reverse();
   const bibs = new Array<number>(s.athletes.length).fill(0);
   order.forEach((idx, i) => (bibs[idx] = i + 1));
   const playerBib = bibs[you]!;
@@ -283,6 +301,7 @@ function prepareStage(s: TourState, stageIdx: number): void {
         alphaSigmaDeg: a.alphaSigmaDeg,
         telemarkSkipChance: a.telemarkSkipChance,
       },
+      abilities: a.abilities,
     });
     const score = scoreJumpResult(hill, r, stageSeed(s.seed, stageIdx, bibs[idx]! * 3 + 2));
     if (!Number.isFinite(r.distanceM) || !Number.isFinite(score.totalPoints)) {
@@ -298,16 +317,54 @@ function prepareStage(s: TourState, stageIdx: number): void {
   s.bibs[stageIdx] = bibs;
 }
 
+/** Weakest first, with the player at their place of the standings (1 = leader). */
+function startList(field: number[], you: number, place: number): number[] {
+  const byRank = [...field];
+  byRank.splice(Math.min(byRank.length, Math.max(0, place - 1)), 0, you);
+  return byRank.reverse();
+}
+
+export interface TournamentOptions {
+  format?: TournamentFormat;
+  field?: FieldKind;
+  taken?: string | null;
+  /** Roster in order of strength, when somebody else has put it together. */
+  athletes?: TourAthlete[];
+  /** Place in the standings that sets the player's start number. */
+  playerSeedPlace?: number;
+}
+
+/** What a rival's recorded jump needs to be flown again for the viewers. */
+export function rivalRun(
+  s: TourState,
+  stageIdx: number,
+  idx: number,
+): { hillId: string; seed: number; windSeed: number; judgeSeed: number; athlete: TourAthlete } {
+  const bib = s.bibs[stageIdx]![idx]!;
+  return {
+    hillId: s.format.stageHills[stageIdx]!,
+    seed: stageSeed(s.seed, stageIdx, bib * 3),
+    windSeed: stageSeed(s.seed, stageIdx, bib * 3 + 1),
+    judgeSeed: stageSeed(s.seed, stageIdx, bib * 3 + 2),
+    athlete: s.athletes[idx]!,
+  };
+}
+
 export function startTournament(
   seed: number,
   difficulty: DifficultyTier,
   profileId: TournamentProfile,
+  o: TournamentOptions = {},
 ): TourState {
+  const format = o.format ?? FOUR_HILLS;
   const s: TourState = {
+    format,
+    playerSeedPlace: o.playerSeedPlace ?? 1,
     seed,
     difficulty,
     profileId,
-    athletes: tournamentRoster(difficulty),
+    athletes:
+      o.athletes ?? tournamentRoster(difficulty, o.field, o.taken ?? null, format.fieldSize),
     stageIdx: 0,
     phase: 'playing',
     cells: [],
@@ -341,9 +398,9 @@ export function recordHumanJump(s: TourState, cell: TourCell): void {
   cells[humanIdx(s)] = cell;
   revealed.fill(true);
   if (stage === 0) {
-    s.qualified = rankedStage(s, 0).slice(0, FOUR_HILLS.cutTo);
+    s.qualified = rankedStage(s, 0).slice(0, s.format.cutTo);
     s.phase = s.qualified.includes(humanIdx(s)) ? 'playing' : 'eliminated';
-  } else if (stage === FOUR_HILLS.stageHills.length - 1) {
+  } else if (stage === s.format.stageHills.length - 1) {
     s.phase = 'final';
   }
 }
@@ -362,20 +419,21 @@ export function advanceStage(s: TourState): void {
 export interface TourRow {
   idx: number;
   name: string;
+  athleteId?: string;
   country: string;
   isPlayer: boolean;
   bib: number;
   /** null while the athlete owes this stage's jump. */
   cell: TourCell | null;
   revealed: boolean;
-  /** Cup-round point sum so far (qualification excluded, as in the real
+  /** Point sum so far (a qualification excluded, as in the real
    *  format; cells not yet revealed never leak into totals). */
   total: number;
 }
 
 export function cupTotal(s: TourState, idx: number): number {
   let t = 0;
-  for (let st = 1; st < FOUR_HILLS.stageHills.length; st++) {
+  for (let st = s.format.qualifies ? 1 : 0; st < s.format.stageHills.length; st++) {
     const cell = s.cells[st]?.[idx];
     if (cell && (st < s.stageIdx || s.revealed[st]?.[idx])) t += cell.points;
   }
@@ -387,6 +445,7 @@ function rowOf(s: TourState, stage: number, idx: number): TourRow {
   return {
     idx,
     name: a.name,
+    ...(a.athleteId ? { athleteId: a.athleteId } : {}),
     country: a.country,
     isPlayer: a.isPlayer,
     bib: s.bibs[stage]?.[idx] ?? 0,
@@ -445,9 +504,10 @@ export function playerBib(s: TourState): number {
 }
 
 export function stageLabel(s: TourState): string {
+  if (!s.format.qualifies) return t('Round {i}', { i: s.stageIdx + 1 });
   return s.stageIdx === 0 ? t('Qualification') : t('Cup round {i}/4', { i: s.stageIdx });
 }
 
 export function stageHillId(s: TourState): string {
-  return FOUR_HILLS.stageHills[s.stageIdx]!;
+  return s.format.stageHills[s.stageIdx]!;
 }

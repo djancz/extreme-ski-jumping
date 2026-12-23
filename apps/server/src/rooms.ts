@@ -11,7 +11,7 @@
  * `leave` releases it forever. Spectators are ephemeral (connection ids): a
  * watcher who drops simply watches again.
  */
-import { isRoomCode, type MpErrorCode, type MpPlayer } from '@esj/net';
+import { isRoomCode, type MpErrorCode, type MpJumper, type MpPlayer } from '@esj/net';
 
 export const MAX_PLAYERS = 8;
 export const MAX_SPECTATORS = 32;
@@ -22,6 +22,8 @@ export interface Room {
   players: MpPlayer[];
   /** Ephemeral watchers. Id = connection id. */
   spectators: MpPlayer[];
+  /** Abilities count here; the host decides when creating the room. */
+  traits: boolean;
 }
 
 export type JoinResult = { ok: true; code: string } | { ok: false; error: MpErrorCode };
@@ -56,13 +58,14 @@ export class RoomBook {
 
   /** Create a room with its host as first player. `code` and `seatId` are
    *  injected upstream (crypto there, deterministic in tests). */
-  create(connId: string, name: string, code: string, seatId: string): JoinResult {
+  create(connId: string, name: string, code: string, seatId: string, traits = false): JoinResult {
     if (this.membership.has(connId)) return { ok: false, error: 'already-in-room' };
     if (!isRoomCode(code) || this.rooms.has(code)) return { ok: false, error: 'room-full' }; // collision: caller regenerates
     const room: Room = {
       code: code.toUpperCase(),
       players: [{ id: seatId, name, connected: true }],
       spectators: [],
+      traits,
     };
     this.rooms.set(room.code, room);
     this.membership.set(connId, { code: room.code, seat: seatId, player: true });
@@ -87,6 +90,15 @@ export class RoomBook {
       return { ok: false, error: 'room-full' };
     }
     return { ok: true, code: room.code };
+  }
+
+  /** Remember how a pilot's jumper looks; watchers have none. */
+  setJumper(connId: string, jumper: MpJumper): string | null {
+    const m = this.membership.get(connId);
+    const player = m?.player && this.rooms.get(m.code)?.players.find((p) => p.id === m.seat);
+    if (!m || !player) return null;
+    player.jumper = jumper;
+    return m.code;
   }
 
   /** Join as spectator even when player slots remain (invite-link spectating). */
@@ -191,6 +203,7 @@ export class RoomBook {
       code: room.code,
       players: room.players.map((p) => ({ ...p })),
       spectators: room.spectators.map((p) => ({ ...p })),
+      traits: room.traits,
     };
   }
 

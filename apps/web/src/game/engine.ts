@@ -13,6 +13,12 @@ import {
   isProfileId,
   PROFILES,
   TAKEOFF_PRESS_WINDOW_M,
+  ABILITY_KEYS,
+  abilityTag,
+  applyAbilities,
+  isPlain,
+  NO_ABILITIES,
+  type Abilities,
   tuningLabels,
   unsteadinessDeg,
   type AssistLevel,
@@ -55,15 +61,30 @@ import {
   PointerVelocityEstimator,
   type FlightControlMode,
 } from './flight-control.ts';
-import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
-import { seededLook } from '@esj/athletes';
+import {
+  bestFor,
+  createRecordStore,
+  isRecord,
+  jumperOf,
+  OWN_JUMPER,
+  type JumpRecordEntry,
+} from './records.ts';
+import { athleteById, readLook, seededLook } from '@esj/athletes';
+import { meetField, type FieldKind } from './rivals.ts';
 import { crowdCheer } from '../scene/people-look.ts';
 import {
+  activeJumper,
   cleanName,
   decodeJumper,
+  decodeNames,
   DEFAULT_JUMPER,
   encodeJumper,
+  encodeNames,
   JUMPER_KEY,
+  NAMES_KEY,
+  shownName,
+  type ActiveJumper,
+  type AthleteNames,
   type MyJumper,
 } from './my-jumper.ts';
 import { ReplayTheater, theaterTrailPoints, THEATER_SPEEDS, type TheaterSpeed } from './theater.ts';
@@ -112,6 +133,7 @@ import {
   decodeCareer,
   divisionOf,
   encodeCareer,
+  fieldOf,
   rivalryRecords,
   seasonPoints,
   seasonStanding,
@@ -473,6 +495,8 @@ export interface HudSnapshot {
   balanceControl: BalanceControl;
   /** One sentence on lost balance for the result band; null = nothing. */
   balanceNote: string | null;
+  /** Best jump here by another jumper, when it beats the active one's. */
+  hillRecord: { name: string; points: number; distanceM: number } | null;
   /** Several unassisted falls in a row: offer the Standard assist. */
   assistHint: boolean;
   landing: { distanceM: number; outcome: LandingOutcome; crashed: boolean; timeS: number } | null;
@@ -554,6 +578,12 @@ export interface HudSnapshot {
   controlsCustom: string[];
   /** The player's jumper, and whether the scene is showing them off. */
   jumper: MyJumper;
+  /** Names the player gave to athletes of the field. */
+  names: AthleteNames;
+  /** Whoever is on the hill, resolved from the two above. */
+  active: ActiveJumper;
+  /** Abilities are switched off here (a room flown on equal terms, sandbox). */
+  traitsOff: boolean;
   jumperPreview: boolean;
   /** The camera is flying over the venue. */
   intro: boolean;
@@ -896,7 +926,10 @@ export class GameEngine {
     this.weatherPref = this.readWeatherPref();
     this.saveCareer(); // M37: persist the profile on boot (fresh or loaded)
     this.jumper = decodeJumper(safeStorage()?.getItem(JUMPER_KEY) ?? null);
+    this.names = decodeNames(safeStorage()?.getItem(NAMES_KEY) ?? null) ?? {};
     this.dressJumper();
+    // A career nobody has raced in yet takes the World Cup field.
+    if (!this.career.seasons[0]!.weekends.length) this.career.field = this.fieldKind();
     this.scene.applyWeather(this.weatherSpec());
     this.sim = this.createSim();
     this.newRecorder();
@@ -992,6 +1025,7 @@ export class GameEngine {
         this.liveKey = key;
         this.liveName = snap.players.find((p) => p.id === from)?.name ?? 'a pilot';
         this.liveHillId = hillId;
+        this.dressAs(snap.players.find((p) => p.id === from)?.jumper ?? {});
         feed = new LiveFeed();
         this.liveFeed = feed;
         // Visual swap only: the local simulation keeps its own hill.
@@ -1043,7 +1077,13 @@ export class GameEngine {
         },
         setProfile: (id: ProfileId) => this.setProfile(id),
         setJumper: (patch: Partial<MyJumper>) => this.setJumper(patch),
-        jumperState: () => ({ ...this.jumper, preview: this.jumperPreview }),
+        jumperState: () => ({
+          ...this.jumper,
+          preview: this.jumperPreview,
+          active: this.active(),
+          flown: { ...this.traitsNow },
+        }),
+        renameAthlete: (id: string, name: string) => this.renameAthlete(id, name),
         setHill: (id: string) => this.setHill(id),
         tourState: () => this.tourMatrix(),
         // M37: the raw stored profile — panel numbers must recompute from it.
@@ -1141,7 +1181,8 @@ export class GameEngine {
         mpState: () => this.mp.getSnapshot(),
         // M33 tolerance/E2E hook: what the live spectating view follows now.
         followState: () => (this.liveKey ? { name: this.liveName, key: this.liveKey } : null),
-        mpCreate: (name?: string, rounds?: number) => this.mp.createRoom(name ?? 'Pilot', rounds),
+        mpCreate: (name?: string, rounds?: number, traits?: boolean) =>
+          this.mp.createRoom(name ?? 'Pilot', rounds, traits),
         mpJoin: (code: string, name?: string, spectate?: boolean) =>
           this.mp.joinRoom(code, name ?? 'Pilot', spectate ?? false),
         mpLeave: () => this.mp.leave(),
@@ -1151,7 +1192,14 @@ export class GameEngine {
         // and jumpIndex, one named tier at a time (≈5 ms).
         field: (tier: string) =>
           isDifficultyTier(tier)
-            ? buildMeet(this.hillDef(), this.profileId, this.jumpIndex, tier).map((r) => ({
+            ? buildMeet(
+                this.hillDef(),
+                this.profileId,
+                this.jumpIndex,
+                tier,
+                undefined,
+                meetField(this.fieldKind(), this.jumper.pick),
+              ).map((r) => ({
                 name: r.name,
                 distanceM: r.distanceM,
                 points: r.points,
@@ -1205,6 +1253,7 @@ export class GameEngine {
     // M36: stage advance (with its hill swap) must run BEFORE the sim is
     // built, so the new attempt starts on the next tournament hill.
     this.updateTour(roundDone);
+    this.dressJumper(); // a new start number
     this.sim = this.createSim();
     this.newRecorder();
     this.parkOnBar(go);
@@ -1618,10 +1667,18 @@ export class GameEngine {
 
   /** Fresh event on a new seed — every tournament draws its own field order. */
   private newTour(): TourState {
-    const t = startTournament(90000 + this.jumpIndex * 7919, this.difficulty, this.profileId);
+    const t = startTournament(90000 + this.jumpIndex * 7919, this.difficulty, this.profileId, {
+      field: this.fieldKind(),
+      taken: this.jumper.pick,
+    });
     this.flyHill(stageHillId(t));
     this.askGhosts(stageHillId(t));
     return t;
+  }
+
+  /** Men or women, by the jumper on the hill. */
+  private fieldKind(): Exclude<FieldKind, 'classic'> {
+    return this.active().women ? 'women' : 'men';
   }
 
   /** Swap the flown hill in place (called inside restart paths — no restart). */
@@ -1649,6 +1706,7 @@ export class GameEngine {
    *  (ADR-0015) — but the wipe is an explicit button, never automatic. */
   resetCareer(): void {
     this.career = readCareerStore(true);
+    this.career.field = this.fieldKind();
     this.careerEvent = null;
     this.careerEventClean = true;
     if (this.mode === 'career') this.tour = null;
@@ -1662,7 +1720,10 @@ export class GameEngine {
     const ev = currentEvent(this.career);
     this.careerEvent = ev;
     this.careerEventClean = true;
-    const t = startTournament(ev.seed, DIVISIONS[ev.divisionIdx]!.tier, this.profileId);
+    const t = startTournament(ev.seed, DIVISIONS[ev.divisionIdx]!.tier, this.profileId, {
+      field: fieldOf(this.career),
+      taken: this.jumper.pick,
+    });
     this.flyHill(stageHillId(t));
     this.askGhosts(stageHillId(t));
     return t;
@@ -1722,6 +1783,11 @@ export class GameEngine {
     };
   }
 
+  /** Name of a competitor as this player wants to read it. */
+  private rivalName(r: { name: string; athleteId?: string }): string {
+    return (r.athleteId && this.names[r.athleteId]) || r.name;
+  }
+
   /** Pure board snapshot for the HUD, recomputed from state on each notify. */
   private tourView(): TourView | null {
     const tour = this.tour;
@@ -1739,8 +1805,8 @@ export class GameEngine {
     const viewRows: TourRowView[] = rows.map((r, i) => ({
       rank: r.revealed ? (final ? i + 1 : stageRank(tour, tour.stageIdx, r.idx)) : null,
       bib: r.bib,
-      name: r.name,
-      country: r.country,
+      name: this.rivalName(r),
+      country: r.isPlayer ? this.active().nation : r.country,
       isPlayer: r.isPlayer,
       dist: r.cell?.distanceM ?? null,
       pts: r.cell?.points ?? null,
@@ -1753,17 +1819,17 @@ export class GameEngine {
       message = t('Did not qualify — P{p} of {all}; top {top} advance.', {
         p: myRank ?? '?',
         all: fieldCount(tour),
-        top: FOUR_HILLS.cutTo,
+        top: tour.format.cutTo,
       });
     } else if (final && rows[0]) {
       const top = rows[0];
-      const event = t(FOUR_HILLS.name);
+      const event = t(tour.format.name);
       message = top.isPlayer
         ? t('You win the {event}', { event })
-        : t('{name} wins the {event}', { name: top.name, event });
+        : t('{name} wins the {event}', { name: this.rivalName(top), event });
     }
     return {
-      format: t(FOUR_HILLS.name),
+      format: t(tour.format.name),
       stageLabel: stageLabel(tour),
       hillId: stageHillId(tour),
       hillName: this.hillDef().name,
@@ -1771,7 +1837,7 @@ export class GameEngine {
       bib: playerBib(tour),
       fieldCount: fieldCount(tour),
       waiting: waitingCount(tour),
-      cutTo: tour.stageIdx === 0 ? FOUR_HILLS.cutTo : null,
+      cutTo: tour.stageIdx === 0 ? tour.format.cutTo : null,
       rows: viewRows,
       message,
       showOverall: final,
@@ -1788,7 +1854,7 @@ export class GameEngine {
       seed: t.seed,
       phase: t.phase,
       stageIdx: t.stageIdx,
-      cutTo: FOUR_HILLS.cutTo,
+      cutTo: t.format.cutTo,
       athletes: t.athletes.map((a) => ({ name: a.name, isPlayer: a.isPlayer })),
       qualifiedNames: t.qualified?.map((i) => t.athletes[i]!.name) ?? null,
       cells: t.cells.map((stage) => stage.map((c) => (c ? { ...c } : null))),
@@ -1823,12 +1889,14 @@ export class GameEngine {
           this.jumpIndex,
           cur.roundIdx,
           this.difficulty,
+          cur.bots,
         );
         return;
       }
     }
-    this.comp = newMeetState(rounds);
-    this.comp.fields[0] = jumpRound(hill, this.profileId, this.jumpIndex, 0, this.difficulty);
+    const bots = meetField(this.fieldKind(), this.jumper.pick);
+    this.comp = newMeetState(rounds, bots);
+    this.comp.fields[0] = jumpRound(hill, this.profileId, this.jumpIndex, 0, this.difficulty, bots);
   }
 
   /** What pressing R does right now. */
@@ -1841,7 +1909,7 @@ export class GameEngine {
       if (tour.phase !== 'playing') return t('{key} starts a new tournament', { key: R });
       if (this.score === null) return t('Press {key} to jump again', { key: R });
       if (tour.stageIdx === 0) return t('Cut is in — {key} starts cup round 1', { key: R });
-      if (tour.stageIdx < FOUR_HILLS.stageHills.length - 1)
+      if (tour.stageIdx < tour.format.stageHills.length - 1)
         return t('Cup round {i} done — {key} starts round {next}', {
           i: tour.stageIdx,
           key: R,
@@ -1862,7 +1930,7 @@ export class GameEngine {
       }
       if (this.score === null) return t('Press {key} to jump again', { key: R });
       if (tour.stageIdx === 0) return t('Cut is in — {key} starts cup round 1', { key: R });
-      if (tour.stageIdx < FOUR_HILLS.stageHills.length - 1)
+      if (tour.stageIdx < tour.format.stageHills.length - 1)
         return t('Cup round {i} done — {key} starts round {next}', {
           i: tour.stageIdx,
           key: R,
@@ -2179,7 +2247,13 @@ export class GameEngine {
   }
 
   private profile(): TuningProfile {
-    return PROFILES[this.profileId]!;
+    const key = `${this.profileId}|${abilityTag(this.traitsNow)}`;
+    if (this.flownProfile?.key !== key)
+      this.flownProfile = {
+        key,
+        profile: applyAbilities(PROFILES[this.profileId]!, this.traitsNow),
+      };
+    return this.flownProfile.profile;
   }
 
   private built(): BuiltHill {
@@ -2215,9 +2289,23 @@ export class GameEngine {
     this.liveFeed = null;
     this.liveHillId = null;
     this.setSceneHill(null);
+    this.dressJumper();
+  }
+
+  /** Traits the running simulation was built with, and the profile they give. */
+  private traitsNow: Abilities = NO_ABILITIES;
+  private flownProfile: { key: string; profile: TuningProfile } | null = null;
+
+  /** Traits that count for the next jump: none in the sandbox and in a room
+   *  flown on equal terms. */
+  private flownTraits(): Abilities {
+    if (this.mode === 'sandbox') return NO_ABILITIES;
+    const room = this.mp.getSnapshot();
+    return room.code !== null && !room.traits ? NO_ABILITIES : this.active().traits;
   }
 
   private createSim(): Simulation {
+    this.traitsNow = this.flownTraits();
     // M27 sandbox: labeled physics deviations, applied only while sandbox mode
     // is selected — knobs persist but never leak into other modes' physics.
     const sandbox = this.mode === 'sandbox' ? sandboxSimConfig(this.sandboxParams) : null;
@@ -2227,6 +2315,7 @@ export class GameEngine {
       windSeed: 1000 + this.jumpIndex,
       tickRateHz: TICK_HZ,
       assist: this.assist,
+      abilities: this.traitsNow,
       ...(sandbox
         ? {
             physicsOverrides: sandbox.physicsOverrides,
@@ -2242,6 +2331,7 @@ export class GameEngine {
 
   /** Fresh replay recording for the jump about to be simulated (ADR-0006). */
   private newRecorder(): void {
+    const who = this.active();
     const windSeed = 1000 + this.jumpIndex;
     this.rec = new ReplayRecorder(
       {
@@ -2250,6 +2340,13 @@ export class GameEngine {
         tickRateHz: TICK_HZ,
         snapshotEveryTicks: SNAPSHOT_EVERY_TICKS,
         windSeed,
+        ...(isPlain(this.traitsNow)
+          ? {}
+          : { abilities: ABILITY_KEYS.map((k) => this.traitsNow[k]) }),
+        ...(who.name ? { player: who.name } : {}),
+        ...(who.nation ? { nation: who.nation } : {}),
+        ...(this.bibNumber() === null ? {} : { bib: this.bibNumber()! }),
+        look: { ...who.look },
         configHash: hashString(
           configHashString({
             hillId: this.hillId,
@@ -2257,6 +2354,7 @@ export class GameEngine {
             tickRateHz: TICK_HZ,
             windSeed,
             assist: this.assist,
+            abilities: abilityTag(this.traitsNow),
             // M27: sandbox deviations change physics — the hash says so.
             physicsTag:
               this.mode === 'sandbox'
@@ -2329,6 +2427,7 @@ export class GameEngine {
     if (file.header.hillId !== this.hillId) this.setHill(file.header.hillId);
     this.ghost?.reset(); // the ghost waits for a live takeoff, not a playback
     this.theater = new ReplayTheater(file);
+    this.dressAs(file.header);
     this.replayError = null;
     window.addEventListener('keydown', this.onTheaterKey);
     this.scene.resetVisual();
@@ -2342,6 +2441,7 @@ export class GameEngine {
     window.removeEventListener('keydown', this.onTheaterKey);
     if (!was) return;
     this.scene.setReplayTrail(null);
+    this.dressJumper();
     this.curr = this.sim.getState(); // hand the scene back to the live sim
     this.prev = this.curr;
     this.notify();
@@ -2389,9 +2489,15 @@ export class GameEngine {
   // ── My jumper ─────────────────────────────────────────────────────────────
 
   private jumper: MyJumper = DEFAULT_JUMPER;
+  private names: AthleteNames = {};
   private jumperPreview = false;
 
+  private active(): ActiveJumper {
+    return activeJumper(this.jumper, this.names);
+  }
+
   setJumper(patch: Partial<MyJumper>): void {
+    const before = this.active();
     this.jumper = {
       ...this.jumper,
       ...patch,
@@ -2403,7 +2509,62 @@ export class GameEngine {
       /* private mode: the look lasts for this tab */
     }
     this.dressJumper();
+    const now = this.active();
+    // Somebody else, or somebody who flies differently: the parked run is built
+    // anew, and the rivals are drawn again without the athlete just taken.
+    if (
+      now.key !== before.key ||
+      now.women !== before.women ||
+      abilityTag(now.traits) !== abilityTag(before.traits)
+    )
+      this.swapJumper();
     this.notify();
+  }
+
+  private swapJumper(): void {
+    const mine = this.tour ? this.tour.cells[0]?.[humanIdx(this.tour)] : null;
+    if (this.mode === 'career' && mine) this.careerEventClean = false;
+    else this.tour = null;
+    this.comp = null;
+    this.refreshPb();
+    if (!this.atStart || this.theater) return; // the next attempt picks it up
+    const preview = this.jumperPreview;
+    this.restart();
+    if (preview) this.setJumperPreview(true);
+  }
+
+  /** Rename an athlete of the field, here only; empty gives the name back. */
+  renameAthlete(id: string, name: string): void {
+    const next = { ...this.names };
+    const clean = cleanName(name);
+    if (clean.trim()) next[id] = clean;
+    else delete next[id];
+    this.storeNames(next);
+  }
+
+  private storeNames(names: AthleteNames): void {
+    this.names = names;
+    try {
+      localStorage.setItem(NAMES_KEY, encodeNames(names));
+    } catch {
+      /* private mode */
+    }
+    this.notify();
+  }
+
+  namesJson(): string {
+    return encodeNames(this.names);
+  }
+
+  /** Take over names from a file; false when it is not one. */
+  loadNames(json: string): boolean {
+    const names = decodeNames(json);
+    if (names) this.storeNames({ ...this.names, ...names });
+    return names !== null;
+  }
+
+  resetNames(): void {
+    this.storeNames({});
   }
 
   /** A made-up jumper in the colours of the chosen nation. */
@@ -2425,9 +2586,27 @@ export class GameEngine {
     this.notify();
   }
 
+  /** Start number of the current event, or null outside one. */
+  private bibNumber(): number | null {
+    return this.tour && this.tour.phase !== 'eliminated' ? playerBib(this.tour) || null : null;
+  }
+
+  /** Dress the scene's jumper as the one on the hill, and tell the room. */
   private dressJumper(): void {
-    this.scene.setJumperLook(this.jumper.look);
-    this.scene.setJumperBib(null, this.jumper.nation);
+    const who = this.active();
+    this.scene.setJumperLook(who.look);
+    this.scene.setJumperBib(this.bibNumber(), who.nation);
+    const key = JSON.stringify([who.nation, who.look]);
+    if (key === this.toldLook) return;
+    this.toldLook = key;
+    this.mp.setJumper({ nation: who.nation, look: { ...who.look } });
+  }
+  private toldLook = '';
+
+  /** Dress the scene's jumper as somebody else: a pilot of the room, a replay. */
+  private dressAs(who: { look?: unknown; nation?: string; bib?: number }): void {
+    this.scene.setJumperLook(readLook(who.look) ?? DEFAULT_JUMPER.look);
+    this.scene.setJumperBib(who.bib ?? null, who.nation ?? '');
   }
 
   private readonly onTheaterKey = (e: KeyboardEvent): void => {
@@ -2796,6 +2975,7 @@ export class GameEngine {
     // config hash, prove) the physics environment this jump came from.
     this.mp.submitJump(encodeReplay(this.lastReplay), this.lastScoreClaim, {
       assist: this.assist,
+      ...(isPlain(this.traitsNow) ? {} : { abilities: ABILITY_KEYS.map((k) => this.traitsNow[k]) }),
     });
     // M32: sent or queued behind a dropout — either way the outcome is pending
     // from the server, and the turn must not phantom-restart while waiting.
@@ -2836,6 +3016,8 @@ export class GameEngine {
       tsMs: Date.now(),
       assist: this.assist,
       mode: this.mode,
+      ...(this.active().key === OWN_JUMPER ? {} : { jumper: this.active().key }),
+      ...(isPlain(this.traitsNow) ? {} : { traits: abilityTag(this.traitsNow) }),
     };
     this.newRecord = isRecord(this.records.load(), entry);
     this.lastEntry = {
@@ -2846,7 +3028,7 @@ export class GameEngine {
       hillId: def.id,
     };
     this.records.add(entry);
-    this.pbEntry = bestFor(this.records.load(), def.id, this.profileId);
+    this.refreshPb();
     if (this.comp && this.comp.fields[this.comp.roundIdx]) {
       const r = this.comp.roundIdx;
       this.comp.playerPts[r] = this.score.totalPoints;
@@ -2893,9 +3075,26 @@ export class GameEngine {
     }
   }
 
+  private hillBest: JumpRecordEntry | null = null;
+
+  /** The best jump of any jumper here, when it is not the active one's own. */
+  private hillRecordView(): HudSnapshot['hillRecord'] {
+    const e = this.hillBest;
+    if (!e || jumperOf(e) === this.active().key) return null;
+    return { name: this.jumperName(jumperOf(e)), points: e.points, distanceM: e.distanceM };
+  }
+
+  /** Name for a key of the record boards. */
+  private jumperName(key: string): string {
+    const a = athleteById(key);
+    return a ? shownName(a, this.names) : this.jumper.name || t('My jumper');
+  }
+
   private refreshPb(): void {
     const def = this.hillDef();
-    this.pbEntry = bestFor(this.records.load(), def.id, this.profileId);
+    const all = this.records.load();
+    this.pbEntry = bestFor(all, def.id, this.profileId, this.active().key);
+    this.hillBest = bestFor(all, def.id, this.profileId);
   }
 
   /**
@@ -2920,13 +3119,20 @@ export class GameEngine {
       profileId: this.profileId,
       windSeed,
       timingOffsetM: timingErrM,
+      abilities: this.traitsNow,
     });
-    const ref = runJumpOnHill(hill, { hillId: hill.id, profileId: this.profileId, windSeed });
+    const ref = runJumpOnHill(hill, {
+      hillId: hill.id,
+      profileId: this.profileId,
+      windSeed,
+      abilities: this.traitsNow,
+    });
     const calm = runJumpOnHill(hill, {
       hillId: hill.id,
       profileId: this.profileId,
       windSeed,
       windOverride: { baseHeadwindMs: 0, crosswindMs: 0, gustiness: 0 },
+      abilities: this.traitsNow,
     });
     this.attribution = buildAttribution(
       {
@@ -3084,6 +3290,7 @@ export class GameEngine {
       attribution: this.attribution,
       score: this.score,
       pb: this.pbEntry,
+      hillRecord: this.hillRecordView(),
       newRecord: this.newRecord,
       meeting: this.comp !== null,
       meetRound: this.comp ? this.comp.roundIdx + 1 : 0,
@@ -3095,8 +3302,8 @@ export class GameEngine {
         this.score !== null,
       meet: this.comp
         ? compStandings(meetEntries(this.comp)).map((s) => ({
-            name: s.row.name,
-            country: s.row.country,
+            name: this.rivalName(s.row),
+            country: s.row.isPlayer ? this.active().nation : s.row.country,
             dist: s.row.dist,
             pts: s.row.pts,
             total: s.total,
@@ -3171,6 +3378,9 @@ export class GameEngine {
       bindings: this.bindings,
       controlsCustom: customSummary(this.bindings),
       jumper: this.jumper,
+      names: this.names,
+      active: this.active(),
+      traitsOff: isPlain(this.flownTraits()) && !isPlain(this.active().traits),
       jumperPreview: this.jumperPreview,
       intro: this.scene.introRunning,
       difficulty: this.difficulty,

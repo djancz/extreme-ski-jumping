@@ -28,6 +28,16 @@ export interface MpPlayer {
   id: string;
   name: string;
   connected?: boolean;
+  /** How this pilot's jumper looks to the others (Phase 13). */
+  jumper?: MpJumper;
+}
+
+/** Looks on the wire: flat data, only its shape is checked here. The client
+ *  reads it field by field with `@esj/athletes`; it never touches a result. */
+export interface MpJumper {
+  /** Three-letter code, or empty. */
+  nation: string;
+  look: Record<string, string | number>;
 }
 
 // ── match views (M30 rounds & submissions) ─────────────────────────────────
@@ -81,6 +91,13 @@ export type MpErrorCode =
   | 'bad-session'
   | 'seat-taken';
 
+/** What the client says it flew with; the config hash of the replay proves it. */
+export interface SubmitPhysics {
+  assist: string;
+  /** push, glide, balance, landing; absent = the plain jumper. */
+  abilities?: number[];
+}
+
 // ── client → server ─────────────────────────────────────────────────────────
 
 /** The exact observables the client's score was computed from (M30): the
@@ -99,15 +116,18 @@ export interface ScoreClaim {
 }
 
 export type ClientMsg =
-  | { t: 'create'; name: string; rounds?: number }
+  /** `traits`: jumpers in this room keep their abilities; off by default. */
+  | { t: 'create'; name: string; rounds?: number; traits?: boolean; jumper?: MpJumper }
   /** `session` (M32) reclaims the seat a previous connection held in this
    *  room — standings and identity survive the dropout. It is an opaque
    *  server-issued token; shape is validated here, ownership by the domain. */
-  | { t: 'join'; code: string; name: string; session?: string }
+  | { t: 'join'; code: string; name: string; session?: string; jumper?: MpJumper }
+  /** Dressed differently while in the room. */
+  | { t: 'jumper'; jumper: MpJumper }
   | { t: 'leave' }
   | { t: 'ready' }
   | { t: 'rematch' }
-  | { t: 'submit'; replay: string; score: ScoreClaim; physics: { assist: string } }
+  | { t: 'submit'; replay: string; score: ScoreClaim; physics: SubmitPhysics }
   /** Live spectating (M33): the current jumper streams its own sim state so
    *  watchers can follow the flight in 3-D. Ephemeral by design — the server
    *  relays it to the room and drops it from anyone not on turn; no frame
@@ -161,6 +181,8 @@ export type ServerMsg =
       /** Your room's session token (pilots only): store it and send it in a
        *  later `join` to reclaim this seat after a dropout (M32). */
       session?: string;
+      /** Abilities count in this room. */
+      traits?: boolean;
       players: MpPlayer[];
       spectators: MpPlayer[];
     }
@@ -198,6 +220,24 @@ export function sanitizeName(raw: unknown, fallback = 'Pilot'): string {
   const clean = raw.replace(/[\u0000-\u001f\u007f]/g, '').trim();
   if (clean.length === 0) return fallback;
   return clean.slice(0, NAME_MAX);
+}
+
+function parseJumper(v: unknown): MpJumper | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  const nation = o['nation'];
+  const raw = o['look'];
+  if (!str(nation) || !/^([A-Z]{3})?$/.test(nation)) return null;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const entries = Object.entries(raw);
+  if (entries.length > 24) return null;
+  const look: MpJumper['look'] = {};
+  for (const [k, x] of entries) {
+    if (!/^[a-zA-Z0-9]{1,24}$/.test(k)) return null;
+    if (!num(x) && !(str(x) && x.length <= 24)) return null;
+    look[k] = x;
+  }
+  return { nation, look };
 }
 
 export function isRoomCode(v: unknown): v is string {
@@ -299,7 +339,15 @@ export function parseClientMessage(raw: string): ClientMsg | null {
       if (!str(m['name'])) return null;
       const rounds = m['rounds'];
       if (rounds !== undefined && !(num(rounds) && rounds >= 1 && rounds <= 5)) return null;
-      return { t: 'create', name: sanitizeName(m['name']), ...(rounds ? { rounds } : {}) };
+      const jumper = m['jumper'] === undefined ? undefined : parseJumper(m['jumper']);
+      if (jumper === null) return null;
+      return {
+        t: 'create',
+        name: sanitizeName(m['name']),
+        ...(rounds ? { rounds } : {}),
+        ...(m['traits'] === true ? { traits: true } : {}),
+        ...(jumper ? { jumper } : {}),
+      };
     }
     case 'join': {
       // A mistyped code is a human/domain mistake, not a protocol violation:
@@ -310,12 +358,19 @@ export function parseClientMessage(raw: string): ClientMsg | null {
       if (!str(m['name']) || !str(m['code']) || m['code'].length > 24) return null;
       const session = m['session'];
       if (session !== undefined && !(str(session) && session.length <= 64)) return null;
+      const jumper = m['jumper'] === undefined ? undefined : parseJumper(m['jumper']);
+      if (jumper === null) return null;
       return {
         t: 'join',
         code: (m['code'] as string).trim().toUpperCase(),
         name: sanitizeName(m['name']),
         ...(session ? { session } : {}),
+        ...(jumper ? { jumper } : {}),
       };
+    }
+    case 'jumper': {
+      const jumper = parseJumper(m['jumper']);
+      return jumper && { t: 'jumper', jumper };
     }
     case 'leave':
       return { t: 'leave' };
@@ -333,7 +388,14 @@ export function parseClientMessage(raw: string): ClientMsg | null {
       if (typeof p !== 'object' || p === null) return null;
       const assist = (p as Record<string, unknown>)['assist'];
       if (!str(assist) || assist.length > 16) return null;
-      return { t: 'submit', replay: m['replay'], score, physics: { assist } };
+      const ab = (p as Record<string, unknown>)['abilities'];
+      if (ab !== undefined && !(Array.isArray(ab) && ab.length === 4 && ab.every(num))) return null;
+      return {
+        t: 'submit',
+        replay: m['replay'],
+        score,
+        physics: { assist, ...(ab ? { abilities: ab as number[] } : {}) },
+      };
     }
     case 'pose': {
       const pose = parsePose(m);
@@ -388,7 +450,14 @@ export function parseServerMessage(raw: string): ServerMsg | null {
           if (!str(q['id']) || !str(q['name'])) return null;
           const connected = q['connected'];
           if (connected !== undefined && typeof connected !== 'boolean') return null;
-          out.push({ id: q['id'], name: q['name'], ...(connected === false ? { connected } : {}) });
+          // A look this client cannot read is no reason to lose the room.
+          const jumper = q['jumper'] === undefined ? null : parseJumper(q['jumper']);
+          out.push({
+            id: q['id'],
+            name: q['name'],
+            ...(connected === false ? { connected } : {}),
+            ...(jumper ? { jumper } : {}),
+          });
         }
         return out;
       };
@@ -403,6 +472,7 @@ export function parseServerMessage(raw: string): ServerMsg | null {
         code: m['code'],
         youId: m['youId'],
         ...(session ? { session } : {}),
+        ...(m['traits'] === true ? { traits: true } : {}),
         players,
         spectators,
       };

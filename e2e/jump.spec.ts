@@ -330,7 +330,7 @@ test.describe('playable prototype — full jump loop', () => {
     await expect(meet).toBeVisible();
     await expect(meet.locator('p')).toHaveCount(6); // 5 bots + player placeholder
     const meetText = await meet.innerText();
-    expect(meetText).toContain('Solheim');
+    expect(meetText).toContain('Embracher'); // the leader of the men's field
     expect(meetText).toContain('YOU');
 
     const { last } = await flyJump(page, { shots: false });

@@ -7,7 +7,11 @@ interface Jumper {
   nation: string;
   look: { suit: number; suit2: number; hair: string; pattern: string };
   preview: boolean;
+  pick: string | null;
+  active: { key: string; name: string; nation: string; traits: Traits };
+  flown: Traits;
 }
+type Traits = { push: number; glide: number; balance: number; landing: number };
 type EsjWindow = {
   __esj?: { jumperState(): Jumper; probe(): { phase: string; atStart: boolean; speedMs: number } };
 };
@@ -59,6 +63,34 @@ test('the player dresses a jumper, sees them, and finds them again', async ({ pa
   expect((await state(page)).look).not.toEqual(mine.look);
   await page.getByTestId('je-reset').click();
   expect((await state(page)).look.hair).toBe('short');
+});
+
+test('an athlete of the field jumps with abilities of their own', async ({ page }) => {
+  await page.goto('/');
+  await boot(page);
+  await page.getByTestId('hud-jumper-toggle').click();
+  await page.getByTestId('je-pick').selectOption('m02');
+  const star = await state(page);
+  expect(star.active.key).toBe('m02');
+  expect(star.active.nation).toBe('NOR');
+  expect(star.flown).toEqual(star.active.traits); // the parked run is already theirs
+  expect(Object.values(star.flown).reduce((a, b) => a + b, 0)).toBe(0);
+  expect(star.preview).toBe(true); // still being looked at
+  await page.getByTestId('je-rename').fill('Můj Favorit');
+  expect((await state(page)).active.name).toBe('Můj Favorit');
+
+  // Back to the own jumper: points move between the traits, the sum stays zero.
+  await page.getByTestId('je-pick').selectOption('');
+  expect((await state(page)).active.key).toBe('own');
+  await page.getByTestId('je-push-more').click();
+  await expect(page.getByTestId('je-left')).toContainText('1');
+  expect((await state(page)).flown.push).toBe(0); // not before it is paid for
+  await page.getByTestId('je-landing-less').click();
+  expect((await state(page)).flown).toEqual({ push: 1, glide: 0, balance: 0, landing: -1 });
+
+  await page.reload();
+  await boot(page);
+  expect((await state(page)).flown).toEqual({ push: 1, glide: 0, balance: 0, landing: -1 });
 });
 
 test('starting a jump ends the fitting', async ({ page }) => {

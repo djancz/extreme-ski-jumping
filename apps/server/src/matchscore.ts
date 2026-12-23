@@ -18,7 +18,7 @@
 import { getHill } from '@esj/hills';
 import { computeJumpScore, type ScoredOutcome } from '@esj/scoring';
 import { decodeReplay } from '@esj/replay';
-import type { MpErrorCode, ScoreClaim } from '@esj/net';
+import type { MpErrorCode, ScoreClaim, SubmitPhysics } from '@esj/net';
 import type { ScoredCell } from './matches.ts';
 import { resimValidate } from './resim.ts';
 
@@ -43,7 +43,9 @@ function bad(detail: string): ScoredSubmission {
 export function verifySubmission(
   replayJson: string,
   score: ScoreClaim,
-  physics: { assist: string },
+  physics: SubmitPhysics,
+  /** The room lets jumpers keep their abilities. */
+  traits = false,
 ): ScoredSubmission {
   let file;
   try {
@@ -70,6 +72,13 @@ export function verifySubmission(
     return bad('implausible distance');
   if (score.flight.length === 0 || score.flight.length > 500_000) return bad('flight samples');
   if (Math.abs(score.avgWindMs) > 60) return bad('implausible wind');
+
+  if (!traits && physics.abilities?.some((v) => v !== 0))
+    return {
+      ok: false,
+      error: 'bad-config',
+      detail: 'this room is flown with equal abilities',
+    };
 
   // M31: re-sim under the anchor; its landing verdict is authoritative.
   const res = resimValidate(file, score, physics);

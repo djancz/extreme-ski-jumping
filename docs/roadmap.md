@@ -1139,6 +1139,16 @@ Scope: every real hill in its real land, recognisable at a glance (ADR-0019).
 - [x] **WP26 — venues as data**: position, bearing, landmarks, inrun types, neighbouring jumps, lifts.
 - [x] **WP27 — opening flight** over the venue.
 
+## Phase 13 — Athletes and abilities (2026-12-23)
+
+Scope: choose who to jump as, and rivals who differ (ADR-0020).
+
+- [x] **WP28 — the field**: fifty men and forty women with altered names, looks and traits of their own;
+      renaming, names as a file.
+- [x] **WP29 — abilities**: four zero-sum traits in the simulation, balanced by a gate, carried through
+      replays, config hash and the server's re-simulation.
+- [x] **WP30 — boards per jumper**, rooms on equal terms by default, new careers on the new field.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

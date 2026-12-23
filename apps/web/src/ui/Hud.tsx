@@ -760,7 +760,7 @@ function Hud({ engine }: { engine: GameEngine }) {
   );
   const [mpName, setMpName] = useState(() => {
     try {
-      return localStorage.getItem('esj-mp-name') || 'Pilot';
+      return localStorage.getItem('esj-mp-name') || s.active.name || 'Pilot';
     } catch {
       return 'Pilot';
     }
@@ -769,6 +769,7 @@ function Hud({ engine }: { engine: GameEngine }) {
     () => new URLSearchParams(window.location.search).get('room') ?? '',
   );
   const [mpRounds, setMpRounds] = useState(3);
+  const [mpTraits, setMpTraits] = useState(false);
   // Local join hint: an empty code field must answer instantly, without a
   // server round trip that a player cannot tell apart from a stale code.
   const [mpJoinNote, setMpJoinNote] = useState<string | null>(null);
@@ -914,6 +915,8 @@ function Hud({ engine }: { engine: GameEngine }) {
           <JumperEditor
             engine={engine}
             jumper={s.jumper}
+            names={s.names}
+            traitsOff={s.traitsOff}
             open={s.jumperPreview}
             disabled={mpRoundLive || !!s.theater || (!s.atStart && s.phase !== 'stopped')}
           />
@@ -1260,6 +1263,15 @@ function Hud({ engine }: { engine: GameEngine }) {
         {s.pb && !s.training && !s.challenge && !s.sandbox && (
           <p className="pb" data-testid="hud-pb">
             ★ {t('PB {pts} pts', { pts: fx(s.pb.points, 1) })} · {fx(s.pb.distanceM, 1)} m
+          </p>
+        )}
+        {s.hillRecord && !s.training && !s.challenge && !s.sandbox && (
+          <p className="dim" data-testid="hud-hill-record">
+            {t('Hill record: {name}, {pts} pts · {m} m', {
+              name: s.hillRecord.name,
+              pts: fx(s.hillRecord.points, 1),
+              m: fx(s.hillRecord.distanceM, 1),
+            })}
           </p>
         )}
         {s.labels.map((l) => (
@@ -1799,7 +1811,7 @@ function Hud({ engine }: { engine: GameEngine }) {
                   <button
                     type="button"
                     data-testid="hud-mp-create"
-                    onClick={() => mpGo((name) => engine.mp.createRoom(name, mpRounds))}
+                    onClick={() => mpGo((name) => engine.mp.createRoom(name, mpRounds, mpTraits))}
                   >
                     {t('Create room')}
                   </button>
@@ -1834,6 +1846,15 @@ function Hud({ engine }: { engine: GameEngine }) {
                       setMpRounds(Math.max(1, Math.min(5, Number(e.target.value) || 3)))
                     }
                   />
+                </label>
+                <label className="mp-traits">
+                  <input
+                    type="checkbox"
+                    data-testid="hud-mp-traits"
+                    checked={mpTraits}
+                    onChange={(e) => setMpTraits(e.target.checked)}
+                  />
+                  {t('Jumpers keep their abilities')}
                 </label>
                 {mpJoinNote && (
                   <p className="drill-fail" data-testid="hud-mp-join-note">
@@ -1876,6 +1897,11 @@ function Hud({ engine }: { engine: GameEngine }) {
                   {t('…or open')} <b>{window.location.host}</b>{' '}
                   {t('on the other device and type code')} <code>{s.mp.code}</code>
                 </p>
+                {s.mp.traits && (
+                  <p className="dim" data-testid="hud-mp-traits-on">
+                    {t('Jumpers keep their abilities')}
+                  </p>
+                )}
                 <p data-testid="hud-mp-count">
                   {t('{a} jumping · {b} watching', {
                     a: s.mp.players.length,

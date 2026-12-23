@@ -706,5 +706,40 @@ export const CS: Record<string, string | readonly [string, string, string]> = {
   'hair style': 'účes',
   'hair colour': 'barva vlasů',
   Height: 'Výška',
-  'Looks only: every jumper flies the same.': 'Mění se jen vzhled, všichni skokani létají stejně.',
+
+  // Athletes and abilities
+  'Takeoff|trait': 'Odraz',
+  'Flight|trait': 'Let',
+  'Stability|trait': 'Stabilita',
+  'Landing|trait': 'Doskok',
+  '{trait}: one less': '{trait}: ubrat',
+  '{trait}: one more': '{trait}: přidat',
+  'Every strength is paid for elsewhere: the sum stays zero.':
+    'Každá přednost se jinde zaplatí, součet je vždy nula.',
+  'Give out {n} more points': [
+    'Rozděl ještě {n} bod',
+    'Rozděl ještě {n} body',
+    'Rozděl ještě {n} bodů',
+  ],
+  'Take back {n} points': ['Uber ještě {n} bod', 'Uber ještě {n} body', 'Uber ještě {n} bodů'],
+  'Save names': 'Uložit jména',
+  'Load names': 'Načíst jména',
+  'Original names': 'Původní jména',
+  'Names loaded': 'Jména načtena',
+  'Not a file with names': 'Tohle není soubor se jmény',
+  'Jump as': 'Skáču jako',
+  'a jumper of my own': 'vlastní skokan',
+  'Men|field': 'Muži',
+  'Women|field': 'Ženy',
+  'No. {n} of the World Cup': '{n}. místo Světového poháru',
+  'These athletes are not real people and their names are altered. You can write your own names; they stay in this browser until you save them to a file.':
+    'Závodníci nejsou skuteční lidé a jejich jména jsou pozměněná. Můžeš napsat svoje, zůstanou jen v tomhle prohlížeči, dokud je neuložíš do souboru.',
+  'Races with': 'Závodí mezi',
+  men: 'muži',
+  women: 'ženami',
+  'Abilities do not count here: everybody flies on equal terms.':
+    'Schopnosti se tady nepočítají, všichni letí za stejných podmínek.',
+  'Hill record: {name}, {pts} pts · {m} m': 'Rekord můstku: {name}, {pts} b. · {m} m',
+  'Round {i}': '{i}. kolo',
+  'Jumpers keep their abilities': 'Skokani mají své schopnosti',
 };

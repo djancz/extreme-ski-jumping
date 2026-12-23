@@ -61,7 +61,12 @@ export interface EsjDebug {
   resetBindings(): void;
   /** Change the player's jumper; read them back with the preview flag. */
   setJumper(patch: Partial<import('./game/my-jumper.ts').MyJumper>): void;
-  jumperState(): import('./game/my-jumper.ts').MyJumper & { preview: boolean };
+  jumperState(): import('./game/my-jumper.ts').MyJumper & {
+    preview: boolean;
+    active: import('./game/my-jumper.ts').ActiveJumper;
+    flown: import('@esj/sim').Abilities;
+  };
+  renameAthlete(id: string, name: string): void;
   /** M27: switch game mode ('quick'|'meet'|'comp'|'tournament'|'training'|'extreme'|'sandbox'). */
   setMode(v: string): void;
   /** M27: patch sandbox knobs (clamped, persisted; applies on the next run). */
