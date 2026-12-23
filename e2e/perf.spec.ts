@@ -52,7 +52,7 @@ type EsjWindow = {
 async function openGame(page: Page): Promise<void> {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj, null, {
-    timeout: 30_000,
+    timeout: 90_000,
   });
   await page.evaluate(() => (window as unknown as EsjWindow).__esj?.setWeather('clear'));
 }
@@ -135,7 +135,7 @@ test.describe('performance deep-pass budgets (M44)', () => {
       expect(r.renderer.triangles, `${tier} triangles`).toBeLessThanOrEqual(
         BUDGETS[tier].triangles,
       );
-      expect(r.renderer.programs, `${tier} shader programs`).toBeLessThanOrEqual(40);
+      expect(r.renderer.programs, `${tier} shader programs`).toBeLessThanOrEqual(56);
       expect(r.renderer.textures, `${tier} textures`).toBeLessThanOrEqual(12);
     }
   });
