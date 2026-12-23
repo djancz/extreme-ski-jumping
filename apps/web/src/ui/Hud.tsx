@@ -20,6 +20,13 @@ import { ACTION_LABELS, BIND_ACTIONS, labelList, type BindAction } from '../game
 import { THEATER_SPEEDS } from '../game/theater.ts';
 import { WEATHER_IDS, WEATHERS, type WeatherId } from '../game/weather.ts';
 import type { TakeoffScheme, VScheme } from '../game/controls.ts';
+import {
+  BALANCE_CONTROL_LABELS,
+  BALANCE_CONTROLS,
+  balanceControlHint,
+  type BalanceControl,
+} from '../game/balance.ts';
+import { BalanceGauge } from './BalanceGauge.tsx';
 import { LiveCue, TimingBar } from './LiveCue.tsx';
 
 /** M43 option A: the honest small-device notice.
@@ -195,6 +202,11 @@ function cueText(f: LiveFrame, s: HudSnapshot, k: (a: BindAction) => string): st
       return press ? `JUMP — ${P} at the gate` : `RELEASE ${P} at the gate`;
     case 'flight': {
       const v = s.controls.v === 'manual' ? ` · hold ${k('vOpen')} for the V` : '';
+      if (f.balance?.zone === 'lost') return 'Balance lost!';
+      if (s.balanceOn)
+        return s.balanceControl === 'keys'
+          ? `Keep your balance: ${k('pitchUp')} lean back · ${k('pitchDown')} lean forward${v}`
+          : `Keep your balance: mouse up leans back, down leans forward${v}`;
       if (s.flightControl === 'hold')
         return `${k('pitchUp')} ${k('pitchDown')} trim the skis — follow the rising band${v}`;
       if (s.flightControl === 'keyboard')
@@ -714,6 +726,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               value={s.profileId}
               onChange={(e) => engine.setProfile(e.target.value as ProfileId)}
             >
+              <option value="sport">Sport (default)</option>
               <option value="realistic">realistic</option>
               <option value="arcade">arcade</option>
               <option value="extreme">extreme</option>
@@ -957,25 +970,51 @@ function Hud({ engine }: { engine: GameEngine }) {
               </select>
             </label>
           )}
-          <label>
-            Fly
-            <select
-              data-testid="hud-control-select"
-              aria-describedby="hud-control-hint"
-              disabled={mpRoundLive}
-              value={s.flightControl}
-              onChange={(e) => engine.setFlightControl(e.target.value as FlightControlMode)}
-            >
-              {FLIGHT_MODES.map((m) => (
-                <option key={m} value={m}>
-                  {FLIGHT_MODE_LABELS[m]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="dim control-hint" id="hud-control-hint" data-testid="hud-control-hint">
-            {flightModeHint(s.flightControl, kb('pitchUp'), kb('pitchDown'))}
-          </p>
+          {s.balanceOn ? (
+            <>
+              <label>
+                Fly
+                <select
+                  data-testid="hud-balance-select"
+                  aria-describedby="hud-control-hint"
+                  disabled={mpRoundLive}
+                  value={s.balanceControl}
+                  onChange={(e) => engine.setBalanceControl(e.target.value as BalanceControl)}
+                >
+                  {BALANCE_CONTROLS.map((c) => (
+                    <option key={c} value={c}>
+                      {BALANCE_CONTROL_LABELS[c]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="dim control-hint" id="hud-control-hint" data-testid="hud-control-hint">
+                {balanceControlHint(s.balanceControl, kb('pitchUp'), kb('pitchDown'))}
+              </p>
+            </>
+          ) : (
+            <>
+              <label>
+                Fly
+                <select
+                  data-testid="hud-control-select"
+                  aria-describedby="hud-control-hint"
+                  disabled={mpRoundLive}
+                  value={s.flightControl}
+                  onChange={(e) => engine.setFlightControl(e.target.value as FlightControlMode)}
+                >
+                  {FLIGHT_MODES.map((m) => (
+                    <option key={m} value={m}>
+                      {FLIGHT_MODE_LABELS[m]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="dim control-hint" id="hud-control-hint" data-testid="hud-control-hint">
+                {flightModeHint(s.flightControl, kb('pitchUp'), kb('pitchDown'))}
+              </p>
+            </>
+          )}
           <div className="mp-assist-row">
             {!mpOpen && s.mp.code === null && (
               <button
@@ -1050,10 +1089,9 @@ function Hud({ engine }: { engine: GameEngine }) {
       {/* Phase 7: the α gauge has its own right-centre anchor — boards can no
           longer cover it (review H3: ghost/meet boards hid 74 % of it). */}
       <div className="alpha-dock">
-        {(s.flightControl === 'keyboard' ||
-          s.flightControl === 'hold' ||
-          s.overlayOn ||
-          !s.ribbonVisible) &&
+        {(s.overlayOn ||
+          (!s.balanceOn &&
+            (s.flightControl === 'keyboard' || s.flightControl === 'hold' || !s.ribbonVisible))) &&
           s.phase === 'flight' &&
           (() => {
             // Style corridor gauge (M16): α needle, the rising efficiency
@@ -1134,6 +1172,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         }
       />
       <TimingBar engine={engine} keyLabel={kb('crouch')} />
+      <BalanceGauge engine={engine} upKey={kb('pitchUp')} downKey={kb('pitchDown')} />
 
       {s.atStart && !s.theater && (
         <div className="start-card" data-testid="hud-start-card">
@@ -1159,7 +1198,18 @@ function Hud({ engine }: { engine: GameEngine }) {
                 : 'hold, release at the gate'}
             </li>
             <li>
-              {s.flightControl === 'follow' || s.flightControl === 'drag' ? (
+              {s.balanceOn ? (
+                s.balanceControl === 'keys' ? (
+                  <>
+                    <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd> keep your balance in the
+                    air
+                  </>
+                ) : (
+                  <>
+                    <kbd>Mouse</kbd> up and down to keep your balance in the air
+                  </>
+                )
+              ) : s.flightControl === 'follow' || s.flightControl === 'drag' ? (
                 <>
                   <kbd>Mouse</kbd>{' '}
                   {s.flightControl === 'follow'
@@ -1228,6 +1278,16 @@ function Hud({ engine }: { engine: GameEngine }) {
             {OUTCOME_TEXT[s.landing.outcome] ?? s.landing.outcome}
           </div>
           <div className="outcome-note">{outcomeNote(s.landing.distanceM, s.kM, s.hsM)}</div>
+          {s.balanceNote && (
+            <div className="balance-note" data-testid="hud-balance-note">
+              {s.balanceNote}
+            </div>
+          )}
+          {s.assistHint && (
+            <div className="balance-note dim" data-testid="hud-assist-hint">
+              Too wild? Assist: Standard in the menu does half the balancing for you.
+            </div>
+          )}
           {s.rank !== null && s.meeting && (
             <div className="rank" data-testid="hud-rank">
               P{s.rank}/{s.meet.length}
@@ -1893,11 +1953,15 @@ function Hud({ engine }: { engine: GameEngine }) {
         data-testid="hud-keys"
       >
         {`${kb('crouch')} go · jump · telemark · `}
-        {s.flightControl === 'hold' || s.flightControl === 'keyboard'
-          ? `${kb('pitchUp')} ${kb('pitchDown')} ${s.flightControl === 'hold' ? 'trim' : 'pitch'}`
-          : s.flightControl === 'follow'
-            ? 'aim the ribbon with the mouse (centre = ride it)'
-            : 'mouse up/down = pitch rate'}
+        {s.balanceOn
+          ? s.balanceControl === 'keys'
+            ? `${kb('pitchUp')} ${kb('pitchDown')} balance`
+            : 'mouse up/down = balance'
+          : s.flightControl === 'hold' || s.flightControl === 'keyboard'
+            ? `${kb('pitchUp')} ${kb('pitchDown')} ${s.flightControl === 'hold' ? 'trim' : 'pitch'}`
+            : s.flightControl === 'follow'
+              ? 'aim the ribbon with the mouse (centre = ride it)'
+              : 'mouse up/down = pitch rate'}
         {s.controls.v === 'manual' ? ` · ${kb('vOpen')} style` : ''}
         {` · ${kb('telemark')} telemark · ${kb('restart')} restart · ${kb('cycleCamera')} camera · ${kb('overlay')} debug · ${kb('mute')} sound`}
         {s.muted ? ' · MUTED' : ''} · {kb('stats')} record book

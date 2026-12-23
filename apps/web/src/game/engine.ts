@@ -10,9 +10,11 @@ import { clampSeedInput, nextSeedRoll, parseProcSeed, resolveProcHill } from './
 import { ghostInfo, ghostRejectReason, GhostRunner } from './ghost.ts';
 import {
   createSimulation,
+  isProfileId,
   PROFILES,
   TAKEOFF_PRESS_WINDOW_M,
   tuningLabels,
+  unsteadinessDeg,
   type AssistLevel,
   type LandingOutcome,
   type PhaseId,
@@ -35,6 +37,7 @@ import {
   configHashString,
   decodeReplay,
   encodeReplay,
+  quantizeCommand,
   ReplayRecorder,
   type ReplayFile,
 } from '@esj/replay';
@@ -155,6 +158,20 @@ import {
 } from './bindings.ts';
 import { FrameRecorder, type SegmentStat } from './perf.ts';
 import {
+  ASSIST_HINT_FALLS,
+  GUST_WARN_S,
+  gustWarning,
+  isBalanceControl,
+  keyShift,
+  mouseShift,
+  readBalance,
+  tumbleReason,
+  unsettledNote,
+  type BalanceControl,
+  type BalanceReading,
+  type GustWarning,
+} from './balance.ts';
+import {
   AttitudeHold,
   autoV,
   MP_AUTO_GO_S,
@@ -191,6 +208,9 @@ export interface LiveFrame {
   bandDeg: number;
   /** Attitude-hold target (keyboard 'hold' scheme in flight), else null. */
   targetDeg: number | null;
+  /** Balance profiles in flight: the reading, the announced gust, and where the
+   *  jumper is on screen (0..1) so the gauge can ride beside them. */
+  balance: (BalanceReading & { gust: GustWarning | null; x: number; y: number }) | null;
 }
 
 /** All game modes. Extreme/Sandbox jumps are quarantined (records.ts). */
@@ -217,12 +237,25 @@ export const GHOST_MODES: readonly GameMode[] = ['quick', 'training', 'extreme',
 /** Persisted physics profile (Phase 7: player choices survive reloads). */
 function readProfilePref(): ProfileId {
   try {
-    const v = localStorage.getItem('esj-profile');
-    if (v === 'realistic' || v === 'arcade' || v === 'extreme') return v;
+    // A key of its own since Phase 8: whatever was stored before Sport existed
+    // was a choice between the old profiles, so everyone starts on Sport once.
+    const v = localStorage.getItem('esj-physics');
+    if (isProfileId(v)) return v;
   } catch {
     /* private mode */
   }
-  return 'realistic';
+  return 'sport';
+}
+
+/** Flight controls of the balance profiles (Phase 8). */
+function readBalanceControl(): BalanceControl {
+  try {
+    const v = localStorage.getItem('esj-balance-control');
+    if (isBalanceControl(v)) return v;
+  } catch {
+    /* private mode */
+  }
+  return 'keys';
 }
 
 /** Persisted camera rig (Phase 7: choices survive reloads). */
@@ -392,6 +425,13 @@ export interface HudSnapshot {
   controls: ControlPrefs;
   /** Attitude-hold target (keyboard 'hold' flight scheme), else null. */
   attitudeTargetDeg: number | null;
+  /** The physics profile has balance dynamics (Phase 8). */
+  balanceOn: boolean;
+  balanceControl: BalanceControl;
+  /** One sentence on lost balance for the result band; null = nothing. */
+  balanceNote: string | null;
+  /** Several unassisted falls in a row: offer the Standard assist. */
+  assistHint: boolean;
   landing: { distanceM: number; outcome: LandingOutcome; crashed: boolean; timeS: number } | null;
   /** Projected landing distance if current style is held (flight only). */
   predDistanceM: number | null;
@@ -541,6 +581,8 @@ export interface E2eProbe {
   crouchHeld: boolean;
   /** Phase 7: parked on the start bar (sim not stepping until go). */
   atStart: boolean;
+  /** Phase 8: balance state; null on profiles without it. */
+  balance: { devDeg: number; rateDegS: number; tumble: number } | null;
   assist: AssistLevel;
   /** Wind factor of the last computed score (M22), for live sheet assertion. */
   windFactor: number | null;
@@ -651,6 +693,15 @@ export class GameEngine {
   /** When the room started waiting for this parked pilot (performance.now). */
   private mpParkedMs: number | null = null;
   private readonly attitude = new AttitudeHold();
+  // Balance profiles (Phase 8, ADR-0017).
+  private balanceControl: BalanceControl = readBalanceControl();
+  private weightShift = 0;
+  /** Strongest gust of the last second, for explaining a tumble. */
+  private gustPeak = { ms: 0, timeS: -9 };
+  /** Why this jump lost its balance or its telemark; null = nothing to say. */
+  private balanceNote: string | null = null;
+  /** Unassisted falls in a row — the result then offers the Standard assist. */
+  private fallStreak = 0;
   private readonly liveSubs = new Set<(f: LiveFrame) => void>();
   private readonly live: LiveFrame = {
     phase: 'inrun',
@@ -660,6 +711,7 @@ export class GameEngine {
     alphaDeg: 0,
     bandDeg: 0,
     targetDeg: null,
+    balance: null,
   };
   /** Sim time of the last press refused as too early (HUD flash). */
   private earlyPressT: number | null = null;
@@ -1107,6 +1159,9 @@ export class GameEngine {
     this.earlyPressT = null;
     this.attitude.reset();
     this.followLoop.reset();
+    this.weightShift = 0;
+    this.gustPeak = { ms: 0, timeS: -9 };
+    this.balanceNote = null;
     this.input.releaseAll();
     this.landing = null;
     this.attribution = null;
@@ -1333,7 +1388,7 @@ export class GameEngine {
   setProfile(id: ProfileId): void {
     this.profileId = id;
     try {
-      localStorage.setItem('esj-profile', id); // Phase 7: choices survive reloads
+      localStorage.setItem('esj-physics', id); // Phase 7: choices survive reloads
     } catch {
       /* private mode */
     }
@@ -1809,6 +1864,18 @@ export class GameEngine {
     this.pointerPrevY = e.clientY;
   };
 
+  /** Keys or mouse for the balance profiles (persisted; input layer only). */
+  setBalanceControl(c: BalanceControl): void {
+    this.balanceControl = c;
+    this.weightShift = 0;
+    try {
+      localStorage.setItem('esj-balance-control', c);
+    } catch {
+      /* not critical */
+    }
+    this.notify();
+  }
+
   /**
    * Difficulty axis 1 (M20): rival field strength. The rivals ARE the axis,
    * so switching regenerates the field — an in-progress competition restarts
@@ -2241,6 +2308,18 @@ export class GameEngine {
     return () => this.liveSubs.delete(fn);
   };
 
+  /** Balance gauge data for this rendered frame (null outside such a flight). */
+  private balanceFrame(): LiveFrame['balance'] {
+    const s = this.curr;
+    const b = this.profile().balance;
+    if (!b || s.phase !== 'flight' || s.balanceDeg === undefined || this.theater) return null;
+    return {
+      ...readBalance(s.balanceDeg, s.balanceRateDegS ?? 0, s.tumble ?? 0, b),
+      gust: s.tumble === 0 ? gustWarning(this.sim.sampleGustAhead(GUST_WARN_S)) : null,
+      ...this.scene.screenOf(s.x, s.y + 0.9),
+    };
+  }
+
   private emitLive(): void {
     const s = this.curr;
     const f = this.live;
@@ -2250,6 +2329,7 @@ export class GameEngine {
     f.alphaDeg = (s.alphaRad * 180) / Math.PI;
     f.bandDeg = s.styleBandDeg;
     f.targetDeg = s.phase === 'flight' ? this.attitude.target : null;
+    f.balance = this.balanceFrame();
     const tk = this.profile().takeoff;
     const bar =
       s.phase === 'inrun' && !this.atStart && !this.theater
@@ -2297,7 +2377,18 @@ export class GameEngine {
         cmd.takeoff = true;
         this.takeoffPressed = true;
       }
-      if (this.flightControl === 'follow') {
+      if (this.curr.balanceDeg !== undefined) {
+        // Phase 8: the player shifts their weight; nothing holds the attitude.
+        if (this.curr.takeoffPending || this.curr.tumble !== 0) {
+          this.weightShift = 0;
+        } else {
+          this.weightShift =
+            this.balanceControl === 'keys'
+              ? keyShift(this.weightShift, held.pitchUp, held.pitchDown, SIM_DT)
+              : mouseShift(this.pointerNy, this.curr.balanceRateDegS ?? 0);
+        }
+        cmd.pitch = this.weightShift;
+      } else if (this.flightControl === 'follow') {
         // M18 aim model: pointer height aims relative to the ribbon the
         // player sees; the loop flies the ski attitude to that aim.
         this.followLoop.setPitchRate(this.profile().stability.pitchRateDegS);
@@ -2345,10 +2436,25 @@ export class GameEngine {
     if (relevant) {
       // Replay capture rides the same stream: the recorder stores its own
       // quantized projection, so reusing/mutating `cmd` afterwards is safe.
-      this.rec?.command(this.sim.tick, cmd);
-      this.sim.pushCommand(this.sim.tick, cmd);
+      // The simulation gets exactly what the replay stores: balance amplifies
+      // even a rounding difference (ADR-0017).
+      const flown = quantizeCommand(cmd);
+      this.rec?.command(this.sim.tick, flown);
+      this.sim.pushCommand(this.sim.tick, flown);
     }
     this.input.clearQueued();
+  }
+
+  /** Balance half of the landing verdict: why it went down, and how often. */
+  private noteLandingBalance(outcome: LandingOutcome): void {
+    const b = this.profile().balance;
+    if (!b) return;
+    const down = outcome === 'fall' || outcome === 'crash';
+    this.fallStreak = down && this.assist === 'off' ? this.fallStreak + 1 : 0;
+    if (this.balanceNote !== null || outcome === 'telemark') return;
+    const dev = this.curr.balanceDeg ?? 0;
+    const unsteady = unsteadinessDeg(dev, this.curr.balanceRateDegS ?? 0, b);
+    this.balanceNote = unsettledNote(dev, unsteady, b);
   }
 
   private handleEvents(events: SimEvent[]): void {
@@ -2388,7 +2494,20 @@ export class GameEngine {
           this.ribbonShown = false;
         }
         this.notify();
+      } else if (e.kind === 'tumble') {
+        const g = this.gustPeak;
+        this.balanceNote = tumbleReason({
+          direction: e.direction,
+          takeoffErrMs: this.takeoffPressed ? (this.takeoff?.errMs ?? null) : null,
+          ageS: this.takeoffT === null ? 9 : e.timeS - this.takeoffT,
+          gustMs: e.timeS - g.timeS <= 1 ? g.ms : 0,
+        });
+        this.audio.tumbleEvent();
+        this.scene.clearCorridorRibbon();
+        this.ribbonShown = false;
+        this.notify();
       } else if (e.kind === 'landing') {
+        this.noteLandingBalance(e.outcome);
         this.scene.clearCorridorRibbon();
         this.ribbonShown = false;
         this.landing = {
@@ -2683,6 +2802,10 @@ export class GameEngine {
       ribbonVisible: this.tweaks.ribbon !== 'off',
       controls: { ...this.controlPrefs },
       attitudeTargetDeg: s.phase === 'flight' ? this.attitude.target : null,
+      balanceOn: this.profile().balance !== undefined,
+      balanceControl: this.balanceControl,
+      balanceNote: this.balanceNote,
+      assistHint: this.fallStreak >= ASSIST_HINT_FALLS && this.assist === 'off',
       landing: this.landing,
       predDistanceM: this.curr.phase === 'flight' ? this.predSmoothed : null,
       // The lock lasts exactly as long as the stance does (it used to linger
@@ -2840,6 +2963,10 @@ export class GameEngine {
       bindings: this.bindings,
       crouchHeld: this.input.held.crouchHeld,
       atStart: this.atStart,
+      balance:
+        s.balanceDeg === undefined
+          ? null
+          : { devDeg: s.balanceDeg, rateDegS: s.balanceRateDegS ?? 0, tumble: s.tumble ?? 0 },
       difficulty: this.difficulty,
       assist: this.assist,
       windFactor: this.score?.windFactor ?? null,
@@ -2966,6 +3093,12 @@ export class GameEngine {
       if (this.curr.phase === 'flight') {
         this.flightWindSum += this.sim.sampleWind().alongMs;
         this.flightWindTicks++;
+        if (this.curr.balanceDeg !== undefined && this.curr.tumble === 0) {
+          const g = this.sim.sampleGustAhead(0);
+          const p = this.gustPeak;
+          if (Math.abs(g) >= Math.abs(p.ms) || this.curr.timeS - p.timeS > 1)
+            this.gustPeak = { ms: g, timeS: this.curr.timeS };
+        }
       }
       const evs = this.sim.drainEvents();
       if (this.rec) for (const e of evs) this.rec.event(e);
@@ -3005,6 +3138,8 @@ export class GameEngine {
       if (raw !== null) {
         this.predSmoothed =
           this.predSmoothed === null ? raw : this.predSmoothed + (raw - this.predSmoothed) * 0.18;
+      } else if ((this.curr.tumble ?? 0) !== 0) {
+        this.predSmoothed = null; // nothing to project once balance is gone
       }
       if (this.curr.telemarkStance && !this.wasStance) this.teleLockedT = this.curr.timeS;
       this.wasStance = this.curr.telemarkStance;
@@ -3031,6 +3166,12 @@ export class GameEngine {
         this.ribbonShown &&
         Math.abs((this.curr.alphaRad * 180) / Math.PI - this.curr.styleBandDeg) <=
           this.profile().stability.comfortHalfWidthDeg,
+    );
+    // Snow streaks show the gust that is about to arrive (Phase 8).
+    this.scene.setGust(
+      this.curr.phase === 'flight' && this.curr.balanceDeg !== undefined
+        ? this.sim.sampleGustAhead(GUST_WARN_S)
+        : 0,
     );
     rec?.seg('scene');
     this.scene.update(view, dt, this.cameraMode, this.overlayOn, wind);

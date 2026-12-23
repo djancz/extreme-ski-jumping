@@ -375,9 +375,11 @@ body {
   }
 }
 
+/* Above the cue pill: the upper half belongs to the jumper and their gauge. */
 .toast {
   position: absolute;
-  top: 18%;
+  bottom: 176px;
+  white-space: nowrap;
   left: 50%;
   transform: translateX(-50%);
   font-size: 22px;
@@ -978,7 +980,6 @@ b.minus {
 }
 
 .toast-lock {
-  top: 23%;
   font-weight: 700;
   animation: dist-pop 0.3s ease-out;
 }
@@ -1412,6 +1413,119 @@ kbd {
 }
 .btn-ghost {
   background: transparent;
+}
+
+/* Balance gauge: placed by transform beside the jumper (BalanceGauge.tsx). */
+.balance {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 9;
+  --bl: #3cd67e;
+}
+.balance[data-zone='warn'] {
+  --bl: #ffc93c;
+}
+.balance[data-zone='danger'],
+.balance[data-zone='lost'] {
+  --bl: #ff5a4d;
+}
+.bl-track {
+  position: absolute;
+  left: 0;
+  top: -70px;
+  width: 14px;
+  height: 140px;
+  border-radius: 8px;
+  background: rgba(13, 24, 34, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-top: 4px solid #ff5a4d;
+  border-bottom: 4px solid #ff5a4d;
+  box-sizing: border-box;
+}
+.bl-safe {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  top: 50%;
+  height: 40px;
+  margin-top: -20px;
+  border-radius: 6px;
+  background: rgba(60, 214, 126, 0.32);
+}
+.bl-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  background: var(--bl);
+  border: 2px solid #ffffff;
+  box-sizing: border-box;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+.bl-key {
+  position: absolute;
+  right: 14px;
+  opacity: 0.25;
+  white-space: nowrap;
+}
+.bl-key kbd {
+  background: rgba(13, 24, 34, 0.85);
+}
+.bl-key-back {
+  top: -66px;
+}
+.bl-key-forward {
+  top: 40px;
+}
+.balance[data-lean='back'] .bl-key-back,
+.balance[data-lean='forward'] .bl-key-forward {
+  opacity: 1;
+}
+.balance[data-lean='back'] .bl-key-back kbd,
+.balance[data-lean='forward'] .bl-key-forward kbd {
+  background: var(--bl);
+  color: #0d1822;
+}
+.balance[data-zone='lost'] .bl-key {
+  opacity: 0;
+}
+.bl-gust {
+  position: absolute;
+  left: 7px;
+  top: 80px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(13, 24, 34, 0.85);
+  color: #bfe0ff;
+  font:
+    700 12px/1.6 system-ui,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0;
+}
+.balance[data-gust='back'] .bl-gust::after {
+  content: ' ↑';
+}
+.balance[data-gust='forward'] .bl-gust::after {
+  content: ' ↓';
+}
+.balance-note {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--esj-warn);
+}
+.balance-note.dim {
+  color: inherit;
 }
 
 /* The α gauge's own anchor (right centre) — no board can cover it now. */

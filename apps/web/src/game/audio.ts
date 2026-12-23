@@ -267,6 +267,12 @@ export class GameAudio {
     this.swell(w.gain, w.durS, w.centerHz);
   }
 
+  /** Balance lost in the air (Phase 8): the crowd gasps, the air tears. */
+  tumbleEvent(): void {
+    this.swell(0.2, 0.7, 480);
+    this.swell(0.14, 1.3, 1500);
+  }
+
   landingEvent(
     normalMs: number,
     outcome: string,

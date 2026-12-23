@@ -215,8 +215,8 @@ function rawRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose 
       }
       const h = view.phase === 'flight' ? Math.min(16, Math.max(0, view.heightAboveSurfaceM)) : 0;
       return {
-        pos: { x: px - 2.5 * sq, y: py + 4.2 * sq - 0.25 * h, z: 19 * sq + 1.1 * h },
-        target: { x: px + 4.5 * sq, y: py - 1.2 - 0.36 * h, z: 0 },
+        pos: { x: px - 2.5 * sq, y: py + 4.2 * sq - 0.2 * h, z: 17 * sq + h },
+        target: { x: px + 4.5 * sq, y: py - 1.2 - 0.32 * h, z: 0 },
         fov: 40,
         k: 3.2,
         firstPerson: false,

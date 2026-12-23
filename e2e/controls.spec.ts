@@ -8,6 +8,11 @@ import { expect, test, type Page } from '@playwright/test';
  * classic scheme via the config's storage state).
  */
 test.use({ storageState: { cookies: [], origins: [] } });
+// Sport is the default since Phase 8 and has a spec of its own (balance.spec.ts);
+// these tests cover the scheme with the attitude-hold flight of `realistic`.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('esj-physics', 'realistic'));
+});
 
 interface Probe {
   phase: string;

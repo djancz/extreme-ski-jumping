@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { SimState } from '@esj/sim';
 import {
+  isTumbling,
   blendPose,
   BODY,
   POSES,
@@ -276,7 +277,8 @@ export class JumperRig {
     let skiAngle = surfaceAngleRad;
     if (view.phase === 'flight') {
       // Skis ride the sim's chord line; wobble shakes them a little.
-      skiAngle = view.chordRad + Math.sin(this.phaseAgeS * 13) * view.wobble * 0.05;
+      const shake = isTumbling(view) ? 0 : view.wobble * 0.05;
+      skiAngle = view.chordRad + Math.sin(this.phaseAgeS * 13) * shake;
     }
     this.group.rotation.set(this.rig.roll, 0, skiAngle);
     this.apply(this.rig);

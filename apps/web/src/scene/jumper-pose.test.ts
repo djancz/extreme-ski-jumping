@@ -4,6 +4,7 @@ import {
   blendPose,
   BODY,
   dist,
+  isTumbling,
   onStartBar,
   POSES,
   PUSH_OFF_M,
@@ -260,5 +261,29 @@ describe('start bar (Phase 8)', () => {
     expect(at(PUSH_OFF_M - 0.01).torso).toBeCloseTo(POSES.tuck.torso, 1);
     for (let s = 0.1; s < PUSH_OFF_M; s += 0.1)
       expect(at(s).torso).toBeLessThanOrEqual(at(s - 0.05).torso + 1e-9);
+  });
+});
+
+describe('balance on the body (Phase 8)', () => {
+  const ctx = { phaseAgeS: 2, outcome: null };
+  const fly = (balanceDeg: number, tumble = 0) =>
+    targetPose(
+      state({ phase: 'flight', balanceDeg, tumble, vy: -5, heightAboveSurfaceM: 9, timeS: 0 }),
+      ctx,
+    );
+
+  it('leans the way it tips and spreads the arms only when in trouble', () => {
+    expect(fly(10).torso).toBeGreaterThan(fly(0).torso);
+    expect(fly(-10).torso).toBeLessThan(fly(0).torso);
+    expect(fly(2).armSpread).toBeCloseTo(fly(0).armSpread, 2);
+    expect(fly(14).armSpread).toBeGreaterThan(fly(0).armSpread + 0.4);
+    expect(fly(-14).armSpread).toBeGreaterThan(fly(0).armSpread + 0.4);
+  });
+
+  it('a tumble takes over the pose, also for spectators who only see the ski line', () => {
+    expect(fly(40, 1).hipY).toBeCloseTo(POSES.tumble.hipY, 6);
+    expect(isTumbling(state({ phase: 'flight', chordRad: 2.5 }))).toBe(true);
+    expect(isTumbling(state({ phase: 'flight', chordRad: -0.7 }))).toBe(false);
+    expect(isTumbling(state({ phase: 'outrun', tumble: 1 }))).toBe(false);
   });
 });

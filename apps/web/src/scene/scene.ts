@@ -6,6 +6,7 @@ import { applySurfaceDetail, buildHillGroup, disposeGroup, halfWidth } from './h
 import { cameraRig, followStep, ridesWithJumper, speedFovK, type CameraMode } from './camera.ts';
 import { JumperRig } from './jumper.ts';
 import { DebugOverlay } from './debug-overlay.ts';
+import { GustStreaks } from './gust-streaks.ts';
 import { Windsock } from './windsock.ts';
 import { planEnvironment, type EnvironmentPlan } from './environment.ts';
 import { buildEnvironmentGroup } from './environment-mesh.ts';
@@ -124,6 +125,9 @@ export class GameScene {
   private ghostView: SimState | null = null;
   private hillGroup: THREE.Group | null = null;
   private windsock: Windsock | null = null;
+  private readonly gusts = new GustStreaks();
+  private gustMs = 0;
+  private readonly screenV = new THREE.Vector3();
   private targetMarker: THREE.LineSegments | null = null;
   private ribbon: THREE.Group | null = null;
   private ribbonFillMat: THREE.MeshBasicMaterial | null = null;
@@ -251,7 +255,7 @@ export class GameScene {
     this.sun.shadow.normalBias = 0.6;
     this.scene.add(this.sun, this.sun.target);
 
-    this.scene.add(this.jumper.group, this.overlay.group);
+    this.scene.add(this.jumper.group, this.overlay.group, this.gusts.mesh);
     this.contactShadow.name = 'contact-shadow';
     this.contactShadow.renderOrder = 1;
     this.scene.add(this.contactShadow);
@@ -509,6 +513,7 @@ export class GameScene {
     this.clearReplayTrail();
     this.clearGhost();
     this.windsock?.reset();
+    this.gusts.reset();
     this.cutNext = true;
   }
 
@@ -914,6 +919,17 @@ export class GameScene {
     ];
   }
 
+  /** The gust about to reach the jumper (m/s, + = headwind); 0 = none. */
+  setGust(ms: number): void {
+    this.gustMs = ms;
+  }
+
+  /** Where a point of the jump plane sits on screen, 0..1 from the top left. */
+  screenOf(x: number, y: number): { x: number; y: number } {
+    const v = this.screenV.set(x, y, 0).project(this.camera);
+    return { x: 0.5 + v.x / 2, y: 0.5 - v.y / 2 };
+  }
+
   /** Gate proximity pulse — legs-up cue just before the release point. */
   private updateGatePulse(view: SimState, dt: number): void {
     if (this.gateS === null) return;
@@ -974,6 +990,7 @@ export class GameScene {
     const rig = cameraRig(cameraMode, view, this.built);
     this.jumper.setFirstPerson(rig.firstPerson);
     this.windsock?.setWind(wind.alongMs, wind.verticalMs, dt);
+    this.gusts.update(view.x, view.y, view.phase === 'flight' ? this.gustMs : 0, dt);
 
     this.desiredPos.set(rig.pos.x, rig.pos.y, rig.pos.z);
     this.desiredTarget.set(rig.target.x, rig.target.y, rig.target.z);

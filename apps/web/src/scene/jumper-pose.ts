@@ -133,6 +133,19 @@ export const POSES = {
     vOpen: 1,
     roll: 0,
   },
+  /** Balance lost: folded and flailing while the body turns over (Phase 8). */
+  tumble: {
+    hipX: 0.08,
+    hipY: BODY.ankleY + 0.52,
+    torso: 40 * D,
+    neck: 22 * D,
+    armPitch: -20 * D,
+    armSpread: 62 * D,
+    elbow: 45 * D,
+    split: 0.22,
+    vOpen: 0.7,
+    roll: 0,
+  },
   /** Landing preparation: body rising out of the flight position, arms opening. */
   prep: {
     hipX: 0.42,
@@ -231,6 +244,13 @@ export function onStartBar(view: Pick<SimState, 'phase' | 'trackS' | 'speed'>): 
   return view.phase === 'inrun' && view.trackS < 0.02 && view.speed < 0.05;
 }
 
+/** Out of control in the air. The flag travels in local states and replays; a
+ *  spectated pose has only the ski line, which no controlled flight turns this
+ *  far. */
+export function isTumbling(view: Pick<SimState, 'tumble' | 'chordRad' | 'phase'>): boolean {
+  return view.phase === 'flight' && ((view.tumble ?? 0) !== 0 || Math.abs(view.chordRad) > 1.2);
+}
+
 export interface PoseContext {
   /** Seconds since the current phase began (renderer-tracked). */
   phaseAgeS: number;
@@ -254,6 +274,14 @@ export function targetPose(view: SimState, ctx: PoseContext): PoseParams {
       return lerpPose(POSES.stand, POSES.tuck, tuck);
     }
     case 'flight': {
+      if (isTumbling(view)) {
+        const p = { ...POSES.tumble };
+        const flail = Math.sin(view.timeS * 17);
+        p.armPitch += flail * 0.7;
+        p.armSpread += Math.cos(view.timeS * 13) * 0.35;
+        p.split += flail * 0.12;
+        return p;
+      }
       // Takeoff extension: the first ~0.3 s unfold the tuck into the flight
       // position; V follows the sim's own opening.
       const ext = smooth(ctx.phaseAgeS / 0.32);
@@ -263,6 +291,16 @@ export function targetPose(view: SimState, ctx: PoseContext): PoseParams {
       const wob = view.wobble * Math.sin(ctx.phaseAgeS * 13);
       p.armSpread += wob * 0.25;
       p.torso += wob * 0.05;
+      if (view.balanceDeg !== undefined) {
+        // Balancing (Phase 8): the body leans the way it is tipping and the
+        // arms come out to catch it — the trouble is readable on the jumper.
+        const e = Math.max(-1, Math.min(1, view.balanceDeg / 18));
+        const strain = smooth((Math.abs(e) - 0.15) / 0.7);
+        p.torso += e * 0.5 * ext;
+        p.hipY += strain * 0.12;
+        p.armSpread += strain * (0.75 + 0.25 * Math.sin(view.timeS * 9));
+        p.armPitch += strain * 0.9;
+      }
       if (view.telemarkStance) {
         p = lerpPose(p, POSES.telemark, 0.85);
       } else if (view.vy < 0 && ctx.phaseAgeS > 0.6) {

@@ -39,7 +39,7 @@ export function rolloutFlight(
   wind: WindVelocity,
   style: RolloutStyle = { kind: 'hold' },
 ): FlightPath | null {
-  if (view.phase !== 'flight') return null;
+  if (view.phase !== 'flight' || (view.tumble ?? 0) !== 0) return null;
   const env = hill.environment;
   const rho = airDensity(env.altitudeM, env.temperatureC) * profile.airDensityScale;
   const g = GRAVITY * profile.gravityScale;
@@ -77,6 +77,10 @@ export function rolloutFlight(
       alpha = clamp((bandAt(x) + style.offsetDeg) * DEG_TO_RAD, -15 * DEG_TO_RAD, 55 * DEG_TO_RAD);
       vOpen = 1;
       wobble = 0;
+    } else if (view.balanceDeg !== undefined) {
+      // Balance profiles (ADR-0017): the trim follows the airflow and the band,
+      // so "as it is now" means the same lean, not the same ski line.
+      alpha = clamp((bandAt(x) + view.balanceDeg) * DEG_TO_RAD, -15 * DEG_TO_RAD, 55 * DEG_TO_RAD);
     } else {
       alpha = clamp(chord - Math.atan2(vay, vax), -15 * DEG_TO_RAD, 55 * DEG_TO_RAD);
     }
@@ -145,7 +149,9 @@ export function corridorPaths(
   wind: WindVelocity,
 ): CorridorPaths | null {
   const half = profile.stability.comfortHalfWidthDeg;
-  const center = rolloutFlight(view, hill, built, profile, wind, { kind: 'band', offsetDeg: 3 });
+  // Balance profiles ride the trim itself; the older ones a little above it.
+  const offsetDeg = profile.balance ? 0 : 3;
+  const center = rolloutFlight(view, hill, built, profile, wind, { kind: 'band', offsetDeg });
   const low = rolloutFlight(view, hill, built, profile, wind, { kind: 'band', offsetDeg: -half });
   const high = rolloutFlight(view, hill, built, profile, wind, { kind: 'band', offsetDeg: half });
   if (!center || !low || !high) return null;

@@ -40,6 +40,9 @@ const CLASSIC_CONTROLS = {
         { name: 'esj-startbar', value: 'off' },
         { name: 'esj-flight-control', value: 'keyboard' },
         { name: 'esj-hud', value: 'full' },
+        // The default game is Sport since Phase 8 (balance.spec.ts); the feature
+        // suites script the older kinematic flight.
+        { name: 'esj-physics', value: 'realistic' },
       ],
     },
   ],

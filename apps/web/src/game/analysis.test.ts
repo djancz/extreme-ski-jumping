@@ -136,3 +136,32 @@ describe('corridor ribbon paths (M17)', () => {
     expect(paths!.high.landingM!).toBeLessThanOrEqual(center! + 1);
   });
 });
+
+describe('projection with balance dynamics (Phase 8)', () => {
+  it('a settled Sport flight lands near its projection; a tumble has none', () => {
+    const edgeS = built.poly.marks.tableEdgeS;
+    const sim = createSimulation({ hill: proto100, profileId: 'sport', windSeed: 9 });
+    let pressed = false;
+    let mid: { state: SimState; wind: WindVelocity } | null = null;
+    let landingM = 0;
+    for (let i = 0; i < 240 * 40 && landingM === 0; i++) {
+      const s = sim.getState();
+      if (s.phase === 'inrun') sim.pushCommand(sim.tick, { crouch: true });
+      if (!pressed && s.trackS > edgeS - 2.4) {
+        sim.pushCommand(sim.tick, { takeoff: true });
+        pressed = true;
+      }
+      if (s.phase === 'flight') {
+        const p = s.balanceDeg! + 0.3 * s.balanceRateDegS!;
+        sim.pushCommand(sim.tick, { pitch: Math.max(-1, Math.min(1, -p / 6)), vOpen: 1 });
+        if (!mid && s.vOpen === 1 && s.vy < -8) mid = { state: s, wind: sim.sampleWind() };
+      }
+      sim.step(1);
+      for (const e of sim.drainEvents()) if (e.kind === 'landing') landingM = e.distanceM;
+    }
+    const p = predictLandingM(mid!.state, proto100, built, PROFILES.sport, mid!.wind);
+    expect(Math.abs(p! - landingM)).toBeLessThan(6);
+    const lost = { ...mid!.state, tumble: 1 };
+    expect(predictLandingM(lost, proto100, built, PROFILES.sport, mid!.wind)).toBeNull();
+  });
+});
