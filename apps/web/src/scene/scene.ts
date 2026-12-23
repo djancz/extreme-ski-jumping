@@ -20,10 +20,13 @@ import { SPINNER } from './theme-props.ts';
 import { themeOf } from './themes.ts';
 import { Windsock } from './windsock.ts';
 import { planEnvironment, type EnvironmentPlan } from './environment.ts';
+import { Backdrop } from './backdrop.ts';
 import { buildEnvironmentGroup } from './environment-mesh.ts';
 import { GroundShadow } from './ground-shadow.ts';
 import { newPulse } from './people.ts';
 import { SkyDome } from './sky.ts';
+import { loadSurroundings, surroundingsOf } from './surroundings-store.ts';
+import { forgetTerrain } from './terrain.ts';
 import { SkiTracks, SnowSpray, sprayRate } from './snow-effects.ts';
 import { applySnowDetail } from './snow-material.ts';
 import { createRng, hashString } from '@esj/shared';
@@ -158,6 +161,10 @@ export class GameScene {
   private readonly light = new THREE.Vector3(0, -1, 0);
   private cheerAgeS = Number.POSITIVE_INFINITY;
   private readonly sky = new SkyDome(3400);
+  /** Drawn first, with a camera of its own: the sky and the real land around. */
+  private readonly far = new THREE.Scene();
+  private readonly farCamera = new THREE.PerspectiveCamera(50, 1, 25, 40_000);
+  private backdrop: Backdrop | null = null;
   private replayTrail: THREE.Line | null = null;
   private ghostTrail: THREE.Line | null = null;
   // Weather & time-of-day (M26, cosmetic-only): light staging + seeded snow.
@@ -241,9 +248,11 @@ export class GameScene {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     mount.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 260, 2400);
-    this.scene.add(this.sky.mesh);
+    this.far.add(this.sky.mesh);
+    // Two passes per frame, counted together (perfStats).
+    this.renderer.autoClear = false;
+    this.renderer.info.autoReset = false;
     this.camera = new THREE.PerspectiveCamera(
       50,
       mount.clientWidth / Math.max(1, mount.clientHeight),
@@ -298,6 +307,15 @@ export class GameScene {
     }
     if (prev.envTier !== g.envTier && this.hillGroup) {
       applySnowDetail(this.hillGroup, g.envTier);
+      if (this.backdrop && this.built) {
+        this.far.remove(this.backdrop.group);
+        this.backdrop.dispose();
+        this.backdrop = Backdrop.for(this.built, g.envTier);
+        if (this.backdrop) {
+          this.far.add(this.backdrop.group);
+          this.backdrop.setWeather(this.weather, this.light);
+        }
+      }
     }
     this.sky.setQuality(g.envTier);
     if (this.ribbon) this.ribbon.visible = g.ribbon;
@@ -318,10 +336,10 @@ export class GameScene {
    */
   gfxStats(): { pixelRatio: number; shadows: boolean; triangles: number } {
     let triangles = 0;
-    this.scene.traverseVisible((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      triangles += meshTriangles(o);
-    });
+    for (const pass of [this.far, this.scene])
+      pass.traverseVisible((o) => {
+        if (o instanceof THREE.Mesh) triangles += meshTriangles(o);
+      });
     return {
       pixelRatio: this.renderer.getPixelRatio(),
       shadows: this.renderer.shadowMap.enabled,
@@ -386,6 +404,7 @@ export class GameScene {
       if (o === this.overlay.group) return 'debug-overlay';
       if (o === this.snow) return 'snowfall';
       if (o === this.sky.mesh) return 'sky';
+      if (o === this.backdrop?.group) return 'backdrop';
       return o.name || o.type;
     };
     const rows: { name: string; tris: number; meshes: number }[] = [];
@@ -397,7 +416,7 @@ export class GameScene {
       }
       for (const c of o.children) visit(c, acc);
     };
-    for (const child of this.scene.children) {
+    for (const child of [...this.far.children, ...this.scene.children]) {
       const acc = { tris: 0, meshes: 0 };
       visit(child, acc);
       rows.push({ name: label(child), tris: Math.round(acc.tris), meshes: acc.meshes });
@@ -460,9 +479,28 @@ export class GameScene {
 
   setHill(built: BuiltHill): void {
     this.markShadowDirty();
+    // The real land around the hill arrives a moment later on the first visit;
+    // then the slopes and everything on them are built once more to meet it.
+    if (!surroundingsOf(built.def.id))
+      void loadSurroundings(built.def.id).then((got) => {
+        if (!got) return;
+        forgetTerrain(built);
+        if (this.built === built) this.buildVenue(built);
+      });
+    this.buildVenue(built);
+    this.stageHill(built);
+  }
+
+  /** Slopes, buildings, people, mountains: everything that stands still. */
+  private buildVenue(built: BuiltHill): void {
+    this.markShadowDirty();
     if (this.hillGroup) {
       this.scene.remove(this.hillGroup);
       disposeGroup(this.hillGroup);
+    }
+    if (this.backdrop) {
+      this.far.remove(this.backdrop.group);
+      this.backdrop.dispose();
     }
     if (this.windsock) {
       this.scene.remove(this.windsock.group);
@@ -470,10 +508,9 @@ export class GameScene {
       this.windsock = null;
     }
     this.built = built;
-    this.setTargetMarker(null); // old hill's ghost must not float over new terrain
-    this.clearCorridorRibbon();
+    this.backdrop = Backdrop.for(built, this.gfx.envTier);
+    if (this.backdrop) this.far.add(this.backdrop.group);
     this.rebuildEnvironment();
-    if (this.gateLeadM !== null) this.setTakeoffGate(this.gateLeadM); // rebuilt hill, same gate
     this.hillGroup = buildHillGroup(built);
     applySnowDetail(this.hillGroup, this.gfx.envTier);
     this.scene.add(this.hillGroup);
@@ -483,7 +520,14 @@ export class GameScene {
     const k = built.poly.atS(built.poly.marks.kPointS);
     this.windsock = new Windsock(k.x, k.y, halfWidth(built, built.poly.marks.kPointS) + 2.5);
     this.scene.add(this.windsock.group);
+    this.applyWeather(this.weather);
+  }
 
+  /** Clear the stage of the previous hill and point camera and sun at this one. */
+  private stageHill(built: BuiltHill): void {
+    this.setTargetMarker(null); // old hill's ghost must not float over new terrain
+    this.clearCorridorRibbon();
+    if (this.gateLeadM !== null) this.setTakeoffGate(this.gateLeadM); // rebuilt hill, same gate
     this.jumper.reset();
     this.clearSnowMarks();
     this.overlay.clearTrail();
@@ -620,9 +664,9 @@ export class GameScene {
     this.markShadowDirty(); // the sun moved: every cast shadow moved with it
     const fog = this.scene.fog as THREE.Fog;
     fog.color.set(w.fogColor);
-    (this.scene.background as THREE.Color).set(w.fogColor);
-    fog.near = 260 * w.fogFarK;
-    fog.far = this.baseFogFar * w.fogFarK;
+    // In front of real mountains the haze belongs to the distance (backdrop.ts).
+    fog.near = (this.backdrop ? 500 : 260) * w.fogFarK;
+    fog.far = (this.backdrop ? 7000 : this.baseFogFar) * w.fogFarK;
     const az = (w.sunAzimuthDeg * Math.PI) / 180;
     const el = (w.sunElevationDeg * Math.PI) / 180;
     const r = 470;
@@ -637,6 +681,7 @@ export class GameScene {
     this.sun.target.updateMatrixWorld();
     this.light.subVectors(this.sun.target.position, this.sun.position).normalize();
     this.sky.setWeather(w, _sunDir.copy(this.light).negate());
+    this.backdrop?.setWeather(w, this.light);
     this.hemi.color.set(w.hemiSky);
     this.hemi.groundColor.set(w.hemiGround);
     this.hemi.intensity = w.hemiIntensity;
@@ -1105,7 +1150,6 @@ export class GameScene {
       this.camera.updateProjectionMatrix();
     }
 
-    this.sky.mesh.position.copy(this.camera.position);
     this.sky.tick(this.pulse.uTime.value);
     this.overlay.update(view, surf.y, overlayOn);
     this.recorder?.seg('snow');
@@ -1121,7 +1165,31 @@ export class GameScene {
     }
     this.shadowDirty = false;
     this.recorder?.seg('render');
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
+  }
+
+  /** The far land and the sky, then the venue in front of them. */
+  private renderFrame(): void {
+    const c = this.camera;
+    const f = this.farCamera;
+    f.position.copy(c.position);
+    f.quaternion.copy(c.quaternion);
+    if (f.fov !== c.fov || f.aspect !== c.aspect) {
+      f.fov = c.fov;
+      f.aspect = c.aspect;
+      f.updateProjectionMatrix();
+    }
+    this.sky.mesh.position.copy(c.position);
+    const r = this.renderer;
+    r.info.reset();
+    r.clear();
+    // The shadow map belongs to the venue; the far pass must not touch it.
+    const redraw = r.shadowMap.needsUpdate;
+    r.shadowMap.needsUpdate = false;
+    r.render(this.far, f);
+    r.shadowMap.needsUpdate = redraw;
+    r.clearDepth();
+    r.render(this.scene, c);
   }
 
   /** Append recorded telemetry frames to the overlay trail. */
@@ -1149,6 +1217,7 @@ export class GameScene {
       this.snow = null;
     }
     this.sky.dispose();
+    this.backdrop?.dispose();
     this.castShadow.dispose();
     this.tracks.dispose();
     this.spray.dispose();

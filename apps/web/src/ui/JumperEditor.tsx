@@ -150,110 +150,114 @@ export function JumperEditor({
         {t('My jumper')}
         {jumper.name && <span className="gfx-custom">{jumper.name}</span>}
       </summary>
-      <label>
-        {t('Name')}
-        <input
-          type="text"
-          data-testid="je-name"
-          maxLength={JUMPER_NAME_MAX}
-          placeholder={t('your name')}
-          value={jumper.name}
-          onChange={(e) => engine.setJumper({ name: e.target.value })}
-        />
-      </label>
-      <label>
-        {t('Country')}
-        <select
-          data-testid="je-nation"
-          value={jumper.nation}
-          onChange={(e) => engine.setJumper({ nation: e.target.value })}
-        >
-          <option value="">—</option>
-          {nations.map((n) => (
-            <option key={n} value={n}>
-              {t(NATION_NAMES[n]!)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="je-buttons">
-        <button
-          type="button"
-          className="btn"
-          data-testid="je-kit"
-          disabled={!isKitNation(jumper.nation)}
-          onClick={() => {
-            if (isKitNation(jumper.nation)) set(kitColors(jumper.nation));
-          }}
-        >
-          {t('Team colours')}
-        </button>
-        <button
-          type="button"
-          className="btn"
-          data-testid="je-random"
-          onClick={() => engine.randomJumperLook()}
-        >
-          {t('Surprise me')}
-        </button>
-        <button
-          type="button"
-          className="btn"
-          data-testid="je-reset"
-          onClick={() => engine.resetJumperLook()}
-        >
-          {t('Original')}
-        </button>
-      </div>
-      <Colors label={t('Suit')}>
-        {color('suit', t('suit colour'))}
-        {color('suit2', t('second suit colour'))}
-        {pattern('pattern', SUIT_PATTERNS, t('suit pattern'))}
-      </Colors>
-      <Colors label={t('Helmet')}>
-        {color('helmet', t('helmet colour'))}
-        {color('helmet2', t('second helmet colour'))}
-        {pattern('helmetPattern', HELMET_PATTERNS, t('helmet pattern'))}
-      </Colors>
-      <Colors label={t('Skis')}>
-        {color('skis', t('ski colour'))}
-        {color('skis2', t('second ski colour'))}
-        {pattern('skiPattern', SKI_PATTERNS, t('ski pattern'))}
-      </Colors>
-      <Colors label={t('Goggles, gloves, boots')}>
-        {color('lens', t('goggle lens'))}
-        {color('gloves', t('gloves'))}
-        {color('boots', t('boots'))}
-      </Colors>
-      <Colors label={t('Skin')}>{swatches('skin', JUMPER_SKINS, t('skin tone'))}</Colors>
-      <Colors label={t('Hair')}>
-        <select
-          aria-label={t('hair style')}
-          data-testid="je-hair"
-          value={l.hair}
-          onChange={(e) => set({ hair: e.target.value } as Partial<JumperLook>)}
-        >
-          {HAIR_STYLES.map((h) => (
-            <option key={h} value={h}>
-              {t(HAIR_LABELS[h]!)}
-            </option>
-          ))}
-        </select>
-        {l.hair !== 'none' && swatches('hairColor', HAIR_COLORS, t('hair colour'))}
-      </Colors>
-      <label>
-        {t('Height')}
-        <input
-          type="range"
-          data-testid="je-size"
-          min={SIZE_MIN}
-          max={SIZE_MAX}
-          step={0.005}
-          value={l.size}
-          onChange={(e) => set({ size: Number(e.target.value) })}
-        />
-      </label>
-      <p className="dim">{t('Looks only: every jumper flies the same.')}</p>
+      {open && (
+        <>
+          <label>
+            {t('Name')}
+            <input
+              type="text"
+              data-testid="je-name"
+              maxLength={JUMPER_NAME_MAX}
+              placeholder={t('your name')}
+              value={jumper.name}
+              onChange={(e) => engine.setJumper({ name: e.target.value })}
+            />
+          </label>
+          <label>
+            {t('Country')}
+            <select
+              data-testid="je-nation"
+              value={jumper.nation}
+              onChange={(e) => engine.setJumper({ nation: e.target.value })}
+            >
+              <option value="">—</option>
+              {nations.map((n) => (
+                <option key={n} value={n}>
+                  {t(NATION_NAMES[n]!)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="je-buttons">
+            <button
+              type="button"
+              className="btn"
+              data-testid="je-kit"
+              disabled={!isKitNation(jumper.nation)}
+              onClick={() => {
+                if (isKitNation(jumper.nation)) set(kitColors(jumper.nation));
+              }}
+            >
+              {t('Team colours')}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              data-testid="je-random"
+              onClick={() => engine.randomJumperLook()}
+            >
+              {t('Surprise me')}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              data-testid="je-reset"
+              onClick={() => engine.resetJumperLook()}
+            >
+              {t('Original')}
+            </button>
+          </div>
+          <Colors label={t('Suit')}>
+            {color('suit', t('suit colour'))}
+            {color('suit2', t('second suit colour'))}
+            {pattern('pattern', SUIT_PATTERNS, t('suit pattern'))}
+          </Colors>
+          <Colors label={t('Helmet')}>
+            {color('helmet', t('helmet colour'))}
+            {color('helmet2', t('second helmet colour'))}
+            {pattern('helmetPattern', HELMET_PATTERNS, t('helmet pattern'))}
+          </Colors>
+          <Colors label={t('Skis')}>
+            {color('skis', t('ski colour'))}
+            {color('skis2', t('second ski colour'))}
+            {pattern('skiPattern', SKI_PATTERNS, t('ski pattern'))}
+          </Colors>
+          <Colors label={t('Goggles, gloves, boots')}>
+            {color('lens', t('goggle lens'))}
+            {color('gloves', t('gloves'))}
+            {color('boots', t('boots'))}
+          </Colors>
+          <Colors label={t('Skin')}>{swatches('skin', JUMPER_SKINS, t('skin tone'))}</Colors>
+          <Colors label={t('Hair')}>
+            <select
+              aria-label={t('hair style')}
+              data-testid="je-hair"
+              value={l.hair}
+              onChange={(e) => set({ hair: e.target.value } as Partial<JumperLook>)}
+            >
+              {HAIR_STYLES.map((h) => (
+                <option key={h} value={h}>
+                  {t(HAIR_LABELS[h]!)}
+                </option>
+              ))}
+            </select>
+            {l.hair !== 'none' && swatches('hairColor', HAIR_COLORS, t('hair colour'))}
+          </Colors>
+          <label>
+            {t('Height')}
+            <input
+              type="range"
+              data-testid="je-size"
+              min={SIZE_MIN}
+              max={SIZE_MAX}
+              step={0.005}
+              value={l.size}
+              onChange={(e) => set({ size: Number(e.target.value) })}
+            />
+          </label>
+          <p className="dim">{t('Looks only: every jumper flies the same.')}</p>
+        </>
+      )}
     </details>
   );
 }

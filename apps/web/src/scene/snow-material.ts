@@ -49,12 +49,14 @@ const FRAG_NORMAL = /* glsl */ `
 {
   float dist = length(vViewPosition);
   vec2 p = vSnowPos.xz;
-  vec3 broad = snowNoise(p * 0.11);
-  vec2 slope = broad.yz * 0.11 * 2.2;
+  /* turned against the axes, and gone where its cells would read as a pattern */
+  vec3 broad = snowNoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.083);
+  float wide = 1.0 - smoothstep(110.0, 420.0, dist);
+  vec2 slope = mat2(0.8, -0.6, 0.6, 0.8) * broad.yz * 0.083 * 2.0 * wide;
   float mid = 1.0 - smoothstep(60.0, 220.0, dist);
   vec3 ripple = snowNoise(p * vec2(0.55, 0.9));
   slope += ripple.yz * vec2(0.55, 0.9) * 0.16 * mid;
-  float tone = (broad.x - 0.5) * 0.07 + (ripple.x - 0.5) * 0.045 * mid;
+  float tone = (broad.x - 0.5) * 0.07 * wide + (ripple.x - 0.5) * 0.045 * mid;
   #ifdef SNOW_GROOMED
     slope *= 0.35;
     tone *= 0.6;

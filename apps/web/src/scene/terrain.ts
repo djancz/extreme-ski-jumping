@@ -1,5 +1,6 @@
 import { createRng, hashString } from '@esj/shared';
 import type { BuiltHill } from '@esj/hills';
+import { realGround, venueOf } from './surroundings-store.ts';
 
 /**
  * Venue terrain (Phase 7 WP5, critical review L1) — pure math, no Three.js.
@@ -20,6 +21,7 @@ import type { BuiltHill } from '@esj/hills';
  *    smoothed ground line, a shallow berm, a valley rise away from the axis
  *    and seeded low-frequency noise (shared RNG; deterministic per hill id).
  *  - Past the outrun: the flat valley floor.
+ *  - Real hills: all of it fades into the real terrain a little way out.
  *
  * The camera side (+z) rises later and lower than the far side, so the
  * broadcast lanes stay open; cameras additionally clamp to this height.
@@ -101,6 +103,7 @@ export interface Terrain {
 
 /** Minimum gap between the inrun deck and the ground (m). */
 export function inrunClearanceM(built: BuiltHill): number {
+  if (venueOf(built)?.inrun === 'slope') return 0.9; // lies on the hillside
   return 2.2 + Math.min(300, built.def.kM) * 0.012; // ~3.3 m at K90, ~4.6 m at K200
 }
 
@@ -121,7 +124,15 @@ export function terrainFor(built: BuiltHill): Terrain {
   const clear = inrunClearanceM(built);
   const landingStart = (built.def.geometry.landingStartAngleDeg * Math.PI) / 180;
   // Natural slope under the inrun: a little gentler than the knoll.
-  const groundTan = Math.tan(Math.max(0.35, landingStart - (6 * Math.PI) / 180));
+  // Jumps on a tower of their own stand on flatter ground, one laid on the
+  // hillside follows it all the way up.
+  const style = venueOf(built)?.inrun ?? 'truss';
+  const groundTan =
+    style === 'slope'
+      ? 10
+      : style === 'truss'
+        ? Math.tan(Math.max(0.35, landingStart - (6 * Math.PI) / 180))
+        : 0.13;
   const profileY = (x: number): number => poly.atX(Math.min(xEnd, Math.max(x0, x))).y;
 
   const groundLine = (x: number): number => {
@@ -132,29 +143,67 @@ export function terrainFor(built: BuiltHill): Terrain {
     if (x < x0) {
       // Behind the start: the mountain keeps rising, gently.
       const g0 = Math.min(edge.y - clear + (edge.x - x0) * groundTan, profileY(x0) - clear);
-      g = g0 + (x0 - x) * 0.25;
+      g = g0 + (x0 - x) * (style === 'slope' ? 0.4 : style === 'truss' ? 0.25 : 0.05);
     }
     return g;
   };
 
-  // Smoothed ground line for the hillside (no sharp table step far out).
+  // Smoothed ground line for the hillside. The step under the table lip becomes a
+  // ramp first: averaged as a step, it left a crease across the whole slope.
+  const RAMP: [number, number] = [edge.x - 16, edge.x + 8];
+  const rampY: [number, number] = [groundLine(RAMP[0]), groundLine(RAMP[1])];
+  const rampedLine = (x: number): number =>
+    x <= RAMP[0] || x >= RAMP[1]
+      ? groundLine(x)
+      : rampY[0] + ((rampY[1] - rampY[0]) * (x - RAMP[0])) / (RAMP[1] - RAMP[0]);
   const SMOOTH_M = 18 * scale;
   const smoothLine = (x: number): number => {
     let sum = 0;
-    for (let i = -3; i <= 3; i++) sum += groundLine(x + (i * SMOOTH_M) / 3);
+    for (let i = -3; i <= 3; i++) sum += rampedLine(x + (i * SMOOTH_M) / 3);
     return sum / 7;
   };
 
   const noise = makeNoise2D(hashString('terrain:' + built.def.id));
 
+  const extent = {
+    minX: x0 - Math.max(300, span * 0.6),
+    maxX: xEnd + Math.max(450, span * 0.8),
+    minZ: -Math.max(420, span * 0.7),
+    maxZ: Math.max(420, span * 0.7),
+  };
+  // Real terrain takes over from this far off the track to where it is all real,
+  // well inside the edge of the near mesh.
+  const real = realGround(built);
+  const realFrom = 45 * scale;
+  const realTo = Math.min(230 * scale, extent.maxZ * 0.85, 300);
+
   const height = (x: number, z: number): number => {
-    const az = Math.abs(z);
+    const made = madeHeight(x, z);
+    if (!real) return made;
+    const dx = Math.max(x0 - x, 0, x - xEnd);
+    const dz = Math.max(0, Math.abs(z) - easedHalf(x));
+    const k = smoothstep(realFrom, realTo, Math.hypot(dx, dz));
+    return k <= 0 ? made : made + (real.height(x, z) - made) * k;
+  };
+
+  // The corridor widens in one step at the table edge. Everything beside it uses
+  // this eased width instead, or the step would run on across the whole slope.
+  const narrow = corridorHalf(built, edge.x - 1);
+  const easedHalf = (x: number): number => {
     const w = corridorHalf(built, x);
+    if (x >= edge.x || x < edge.x - 30) return w;
+    const wide = corridorHalf(built, edge.x + 0.1);
+    return w + (wide - narrow) * smoothstep(edge.x - 30, edge.x, x);
+  };
+
+  const madeHeight = (x: number, z: number): number => {
+    const az = Math.abs(z);
     const core = groundLine(x) - (x >= edge.x && x <= xEnd ? 0.05 : 0);
-    if (az <= w) return core;
+    if (az <= corridorHalf(built, x)) return core;
+    const w = easedHalf(x);
     // Shallow berm beside the landing hill (dug-in slope), then hillside.
     const blend = smoothstep(w, w + 26 * scale, az);
-    const berm = x >= edge.x ? 1.6 * smoothstep(w, w + 10, az) : 0;
+    const berm = 1.6 * smoothstep(edge.x, edge.x + 30, x) * smoothstep(w, w + 10, az);
     const side = z >= 0 ? 1 : -1;
     // Valley walls: the far side (−z) climbs sooner and higher than the camera side.
     const riseStart = (side < 0 ? 40 : 75) * scale;
@@ -172,16 +221,16 @@ export function terrainFor(built: BuiltHill): Terrain {
     height,
     groundLine,
     inrunClearance: (x: number): number => (x < edge.x ? profileY(x) - groundLine(x) : 0),
-    extent: {
-      minX: x0 - Math.max(300, span * 0.6),
-      maxX: xEnd + Math.max(450, span * 0.8),
-      minZ: -Math.max(420, span * 0.7),
-      maxZ: Math.max(420, span * 0.7),
-    },
+    extent,
     edgeX: edge.x,
   };
   cache.set(built, t);
   return t;
+}
+
+/** Drop the cached description, after the real terrain of the hill has arrived. */
+export function forgetTerrain(built: BuiltHill): void {
+  cache.delete(built);
 }
 
 /** Convenience: terrain height for a built hill. */

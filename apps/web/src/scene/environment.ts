@@ -18,6 +18,8 @@ import {
   type PlacedPerson,
 } from './people-look.ts';
 import type { QualityTier } from './scene.ts';
+import { laneOverlap, neighbourLanes } from './venue-plan.ts';
+import { woodsOf } from './woods.ts';
 
 export { CROWD_COLORS, halfWidthAtX };
 
@@ -114,7 +116,7 @@ const DENSITY: Record<
   { trees: number; crowd: number; fence: number; flags: number; crowdSpacing: number }
 > = {
   // flags = fence ad boards per 100 m per side (43 ≈ a continuous 2.3 m fence).
-  low: { trees: 420, crowd: 480, fence: 60, flags: 36, crowdSpacing: 1.4 },
+  low: { trees: 700, crowd: 480, fence: 60, flags: 36, crowdSpacing: 1.4 },
   medium: { trees: 1700, crowd: 1800, fence: 260, flags: 42, crowdSpacing: 1.15 },
   high: { trees: 3200, crowd: 3600, fence: 420, flags: 44, crowdSpacing: 0.92 },
 };
@@ -466,20 +468,24 @@ function planTrees(built: BuiltHill, budget: number, stands: StandPlacement[]): 
   const giant = built.def.hsM > GIANT_HS_M;
   const trees: TreePlacement[] = [];
   const booth = judgesTower(built);
+  const lanes = neighbourLanes(built);
   // Spread wider than the profile itself: the visible hillside reaches well
   // past the hill, and trees only in a central strip read as sprinkles.
   const spanX = built.bounds.maxX - built.bounds.minX + 900;
   // Forest grows in stands with clearings between them, not evenly.
   const phase = rng.next() * 100;
+  const real = woodsOf(built);
   const stand = (x: number, z: number): number =>
-    0.5 +
-    0.28 * Math.sin(x / 47 + phase + 1.7 * Math.sin(z / 61)) +
-    0.28 * Math.sin(z / 39 - phase + 1.3 * Math.sin(x / 83));
+    real && Math.abs(z) > 90 * Math.min(1.6, venueScale(built))
+      ? 0.06 + 0.94 * real(x, z)
+      : 0.5 +
+        0.28 * Math.sin(x / 47 + phase + 1.7 * Math.sin(z / 61)) +
+        0.28 * Math.sin(z / 39 - phase + 1.3 * Math.sin(x / 83));
   for (let i = 0; i < budget; i++) {
     let x = 0;
     let side = 1;
     let near = 0;
-    for (let tries = 0; tries < 4; tries++) {
+    for (let tries = 0; tries < 6; tries++) {
       x = built.bounds.minX - 450 + rng.next() * spanX;
       side = rng.next() < 0.5 ? -1 : 1;
       // Two thirds close to the hill, the rest covers the hillside behind.
@@ -506,6 +512,8 @@ function planTrees(built: BuiltHill, budget: number, stands: StandPlacement[]): 
         (x > built.tableEdge.x - 6 && x < built.tableEdge.x + 24);
       if (inView) z = Math.min(z, booth.z - 9);
     }
+    // Nor on the slope of the jump next door: outward, never back into the view.
+    for (const l of lanes) if (laneOverlap(l, x, z) > 0) z += side * 2.2 * l.half;
     // No tree growing through a stand: push it behind the back wall.
     for (const st of stands) {
       if (Math.sign(z) !== st.side || Math.abs(x - st.x) > st.w / 2 + 5) continue;

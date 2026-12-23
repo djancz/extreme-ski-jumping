@@ -8,6 +8,9 @@ import { ALPINE, themeOf, type ThemeSpec } from './themes.ts';
 import { box, boxSpan, partsMesh, prism, type Part } from './mesh-kit.ts';
 import { judgesTower, JUDGES_BOOTH_W, JUDGES_CABIN_H, JUDGES_COUNT } from './environment.ts';
 import { snowMaterial } from './snow-material.ts';
+import { realGround, venueOf } from './surroundings-store.ts';
+import { glassMesh, inrunStructure, venueExtras } from './venue-structures.ts';
+import { woodsOf } from './woods.ts';
 
 /**
  * Venue geometry (Phase 7 WP5, critical review L1/L2). Everything derives from
@@ -116,6 +119,9 @@ function buildMasts(built: BuiltHill): THREE.Mesh | null {
   return mesh;
 }
 
+/** The far land's woods seen from afar: dark green under a dusting of snow. */
+const UNDER_TREES = new THREE.Color(0x5b6c69);
+
 /** Row offsets beyond the corridor edge (m), mirrored on both sides. */
 const ROW_OFFSETS = [0, 2, 5, 10, 17, 26, 38, 55, 80, 115, 160, 220, 300];
 
@@ -133,6 +139,7 @@ function buildTerrain(built: BuiltHill, rng: () => number): THREE.Mesh {
   const shade = new THREE.Color(hollow);
   const warm = new THREE.Color(patch);
   const c = new THREE.Color();
+  const woods = woodsOf(built);
   let rowsPer = 0;
   for (const x of cols) {
     const cw = corridorHalf(built, x);
@@ -152,6 +159,13 @@ function buildTerrain(built: BuiltHill, rng: () => number): THREE.Mesh {
       const steep = Math.min(1, Math.hypot(ny, nz) / 3);
       c.copy(snow).lerp(shade, steep * 0.55 + (rng() - 0.5) * 0.12);
       if (Math.abs(z) > cw + 30 && rng() < 0.08) c.lerp(warm, 0.4);
+      // Toward the edge of the near slopes the ground darkens under the woods, as
+      // the land behind it does.
+      if (woods) {
+        const out = Math.max(built.bounds.minX - x, x - built.bounds.maxX, Math.abs(z) - cw);
+        const k = Math.min(1, Math.max(0, (out - 90 * scale) / 170));
+        if (k > 0) c.lerp(UNDER_TREES, k * 0.8 * woods(x, z));
+      }
       col.push(c.r, c.g, c.b);
     }
   }
@@ -358,6 +372,15 @@ function buildInrun(built: BuiltHill): THREE.Group {
     stations.push({ x: p.x, top, ground });
   }
   const legZ = w + 0.05;
+  const carried = inrunStructure(built, venueOf(built)?.inrun ?? 'truss', w, deckT);
+  if (carried) {
+    stations.length = 0;
+    const solid = partsMesh(carried.solid, 'inrun-structure', 0.75);
+    solid.castShadow = true;
+    solid.receiveShadow = true;
+    g.add(solid);
+    if (carried.glass.length > 0) g.add(glassMesh(carried.glass));
+  }
   stations.forEach((st, i) => {
     for (const z of [-legZ, legZ]) beam(st.x, st.ground - 0.3, st.x, st.top, z, 0.3);
     // Cross beam under the deck (unit box along x, rotated to run along z).
@@ -688,8 +711,13 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   group.add(buildTrack(built));
   group.add(buildInrun(built));
   group.add(buildMarkings(built));
+  for (const extra of venueExtras(built)) group.add(extra);
   for (const extra of [buildMasts(built), windZoneSigns(built), buildThemeProps(built)])
     if (extra) group.add(extra);
+
+  // A real hill has real land behind it (backdrop.ts); the others get a plain
+  // valley floor and a ring of made-up peaks.
+  if (realGround(built)) return group;
 
   // Far valley floor below the terrain skirt, so the horizon never shows a hole.
   const yEnd = built.poly.ys[built.poly.pointCount - 1]!;

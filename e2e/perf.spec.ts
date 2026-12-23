@@ -98,7 +98,7 @@ test.describe('performance deep-pass budgets (M44)', () => {
     await setTier(page, 'medium');
     await page.waitForTimeout(1000); // let the last dirty flag flush through
 
-    const idle = await measure(page, 1500);
+    const idle = await measure(page, 5000); // software frames can take a second
     expect(idle.frames, 'window covers several rAF frames').toBeGreaterThanOrEqual(2);
     expect(idle.renderer.shadowAutoUpdate, 'auto-update stays OFF (gate owns redraws)').toBe(false);
     expect(
