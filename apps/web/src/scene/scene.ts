@@ -6,6 +6,8 @@ import type { FrameRecorder } from '../game/perf.ts';
 import { buildHillGroup, disposeGroup, halfWidth } from './hill-mesh.ts';
 import {
   cameraRig,
+  introRig,
+  INTRO_S,
   previewRig,
   followStep,
   impactDip,
@@ -14,6 +16,7 @@ import {
   type CameraMode,
 } from './camera.ts';
 import { JumperRig } from './jumper.ts';
+import { onStartBar } from './jumper-pose.ts';
 import { DebugOverlay } from './debug-overlay.ts';
 import { GustStreaks } from './gust-streaks.ts';
 import { SPINNER } from './theme-props.ts';
@@ -25,7 +28,7 @@ import { buildEnvironmentGroup } from './environment-mesh.ts';
 import { GroundShadow } from './ground-shadow.ts';
 import { newPulse } from './people.ts';
 import { SkyDome } from './sky.ts';
-import { loadSurroundings, surroundingsOf } from './surroundings-store.ts';
+import { introFocus, loadSurroundings, surroundingsOf, venueOf } from './surroundings-store.ts';
 import { forgetTerrain } from './terrain.ts';
 import { SkiTracks, SnowSpray, sprayRate } from './snow-effects.ts';
 import { applySnowDetail } from './snow-material.ts';
@@ -560,6 +563,8 @@ export class GameScene {
     this.smoothTarget.set(opening.target.x, opening.target.y, opening.target.z);
     this.camera.position.copy(this.smoothPos);
     this.anchorValid = false;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    this.introT = venueOf(built) && !still ? 0 : null;
   }
 
   resetVisual(): void {
@@ -919,6 +924,20 @@ export class GameScene {
     this.landingPuff = null;
   }
 
+  /** Seconds into the opening flight; null when none is due or running. */
+  private introT: number | null = null;
+
+  /** The opening flight is on; the HUD makes room for it. */
+  get introRunning(): boolean {
+    return this.introT !== null && this.introT > 0;
+  }
+
+  /** Cut the opening flight short. */
+  skipIntro(): void {
+    if (this.introT !== null && this.introT > 0) this.cutNext = true;
+    this.introT = null;
+  }
+
   private previewOn = false;
   private previewT = 0;
 
@@ -1093,7 +1112,17 @@ export class GameScene {
     this.pulse.uTime.value = (this.pulse.uTime.value + Math.min(0.1, dt)) % 3600;
     this.cheerAgeS += dt;
     this.pulse.uCheer.value = this.cheerLevel * cheerEnvelope(this.cheerAgeS);
-    const rig = stage ? previewRig(stage) : cameraRig(cameraMode, view, this.built);
+    let rig = stage ? previewRig(stage) : cameraRig(cameraMode, view, this.built);
+    if (this.introT !== null) {
+      if (stage || !onStartBar(view) || cameraMode === 'overview') this.skipIntro();
+      else if (this.backdrop) {
+        // Slow frames must not swallow the flight: it waits for the picture.
+        this.introT += Math.min(dt, 0.1);
+        rig = introRig(this.introT / INTRO_S, view, this.built, introFocus(this.built));
+        this.cutNext = true; // the path is smooth by itself, no damping on top
+        if (this.introT >= INTRO_S) this.introT = null;
+      }
+    }
     this.jumper.setFirstPerson(rig.firstPerson);
     this.windsock?.setWind(wind.alongMs, wind.verticalMs, dt);
     for (const r of this.spinners) r.rotation.z -= dt * (0.7 + 0.55 * wind.alongMs);

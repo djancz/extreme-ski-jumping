@@ -269,6 +269,11 @@ condition-independent. The HUD Weather select pins a condition (persisted);
 **Language (Phase 10, ADR-0018):** English or Czech, switched beside the hill size in the menu and
 remembered. A Czech or Slovak browser starts in Czech.
 
+Phase 11: **My jumper.** A menu section dresses the player's jumper: name, nation, suit cut and two
+colours, helmet, goggles, gloves, boots, skis, skin, hair and height. The jumper stands on a turntable
+in the run-out meanwhile, and nothing covers them. Stored in the browser. Spectators are people with
+clothes, flags and moods; how many jump up, and how high, follows how good the landing was.
+
 ## 10. Cameras
 
 Side, rear-chase, cockpit/first-person, front-tracking, TV broadcast (auto-pans, distance
@@ -299,6 +304,11 @@ stays in frame); chase keeps the athlete around the middle of the frame and sett
 after touchdown; chase/cockpit use the track tangent on the surface. Unit tests pin the
 athlete's head/feet screen position per rig and phase (above the result band, clear of the
 projection chip) on proto, Oberstdorf and Planica.
+
+Phase 12: choosing a real hill starts a 6 s opening flight, from the run-out looking up at the hill
+and the landmark above it, past the side of the hill and in behind the start bar. The start card
+shrinks to the name and the start button meanwhile. Pushing off ends it at once; systems that ask for
+reduced motion skip it.
 
 ## 11. Audio direction (Phase 3)
 
@@ -362,6 +372,10 @@ badge, an accent colour and a one-line `tagline` on the start card, and state an
 deviation. Their records stand on their own boards; neither they nor the giants count for the
 record book's headline or the career. The giants are not offered in multiplayer rooms because
 minutes of unstable flight cannot be re-simulated reliably (ADR-0017).
+
+Phase 12 puts the real hills into their real land (ADR-0019): mountains, woods, lakes and towns out to
+22 km, the landmark of the place where it really stands, an inrun carried the way the real one is,
+the neighbouring jumps and the chairlift.
 
 ## 14. Open decisions
 

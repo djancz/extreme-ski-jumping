@@ -101,6 +101,52 @@ export function previewRig(at: { x: number; y: number }): CameraPose {
   };
 }
 
+/** Length of the opening flight over a real venue (s). */
+export const INTRO_S = 6;
+
+/**
+ * Opening shot of a real venue: from the run-out, looking up at the hill and the
+ * landmark over it, past the side of the hill and in behind the start bar. At
+ * `t` = 1 it is exactly the pose the jumper is then watched from.
+ */
+export function introRig(
+  t: number,
+  view: SimState,
+  built: BuiltHill,
+  focus: Vec3 | null,
+): CameraPose {
+  const end = startRig(view, built);
+  const b = built.bounds;
+  const s = rigScale(built);
+  const u = Math.min(1, Math.max(0, t));
+  const k = u * u * (3 - 2 * u);
+  const mid = (b.minX + b.maxX) / 2;
+  const from = { x: b.maxX + 30, y: b.minY + 26 * s, z: 62 * s };
+  const over = { x: mid - 0.1 * (b.maxX - b.minX), y: b.maxY + 30 * s, z: 120 * s };
+  const bend = (a: number, m: number, c: number): number =>
+    (1 - k) * (1 - k) * a + 2 * (1 - k) * k * m + k * k * c;
+  const look = focus ?? { x: b.minX, y: b.maxY, z: 0 };
+  const edge = { x: built.tableEdge.x, y: built.tableEdge.y - 8, z: 0 };
+  return clampToGround(
+    {
+      pos: {
+        x: bend(from.x, over.x, end.pos.x),
+        y: bend(from.y, over.y, end.pos.y),
+        z: bend(from.z, over.z, end.pos.z),
+      },
+      target: {
+        x: bend(look.x, edge.x, end.target.x),
+        y: bend(look.y, edge.y, end.target.y),
+        z: bend(look.z, edge.z, end.target.z),
+      },
+      fov: end.fov,
+      k: end.k,
+      firstPerson: false,
+    },
+    built,
+  );
+}
+
 export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose {
   const waiting = mode === 'side' || mode === 'chase' || mode === 'broadcast';
   if (waiting && onStartBar(view)) return startRig(view, built);

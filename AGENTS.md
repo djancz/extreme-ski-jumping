@@ -33,7 +33,8 @@ pnpm comes from corepack (`corepack enable`). The pinned version is in package.j
    `Math.random()`, `Date.now()`, `performance.now()` or DOM/Node APIs. All randomness goes
    through seeded `@esj/shared` RNG/noise. Time advances only via fixed `sim.step()`.
 2. **Dependency direction.** `shared` → `hills` → `sim` → (`replay`, `scoring`, `net`) →
-   apps. `sim` never imports anything rendering-, UI- or network-related.
+   apps. `sim` never imports anything rendering-, UI- or network-related. `athletes` sits
+   beside `hills` and imports only `shared`.
 3. **Hills are data.** Adding/modifying hills = editing configs in `@esj/hills`. Never
    hardcode hill-specific logic in the simulation.
 4. **Numerical safety.** Simulation state must never become NaN/Inf — use

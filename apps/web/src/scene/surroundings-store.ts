@@ -82,3 +82,23 @@ export function realGround(built: BuiltHill): RealGround | null {
     },
   };
 }
+
+/**
+ * What the opening shot looks up at from the run-out: the nearest landmark that
+ * stands above the hill, or null to look at the hill itself.
+ */
+export function introFocus(built: BuiltHill): { x: number; y: number; z: number } | null {
+  const real = realGround(built);
+  if (!real) return null;
+  const { minX, maxY } = built.bounds;
+  let best: { x: number; y: number; z: number; d: number } | null = null;
+  for (const l of real.venue.landmarks) {
+    const { x, z } = real.locate(l);
+    const y = real.height(x, z) + l.heightM * 0.4;
+    const d = Math.hypot(x - built.tableEdge.x, z);
+    // Behind the hill as seen from below, and higher than its top.
+    if (x > minX + 150 || y < maxY || d > 6000 || (best && best.d < d)) continue;
+    best = { x, y, z, d };
+  }
+  return best && { x: best.x, y: best.y, z: best.z };
+}

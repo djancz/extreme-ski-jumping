@@ -1375,7 +1375,7 @@ function Hud({ engine }: { engine: GameEngine }) {
 
       {s.atStart && !s.theater && !s.jumperPreview && (
         <div
-          className="start-card"
+          className={`start-card${s.intro ? ' is-intro' : ''}`}
           data-testid="hud-start-card"
           style={
             s.hillGroup === 'fictional' || s.hillGroup === 'giant'

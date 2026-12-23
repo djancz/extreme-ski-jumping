@@ -43,6 +43,7 @@ type EsjWindow = {
     restart(): void;
     setWeather(v: string): void;
     setQuality(tier: string): void;
+    setGraphicsTweak(key: string, value: string): void;
     setHill(id: string): void;
     perfReset(): void;
     perfReport(): PerfReport;
@@ -87,15 +88,22 @@ const BUDGETS: Record<'low' | 'medium' | 'high', { calls: number; triangles: num
 };
 
 test.describe('performance deep-pass budgets (M44)', () => {
-  test.describe.configure({ timeout: 180_000 });
+  test.describe.configure({ timeout: 300_000 });
 
   test('the shadow map redraws only after scene changes, never per frame', async ({ page }) => {
     await openGame(page);
     // The boot attempt runs by itself; wait for the crashed outrun to settle —
     // with the cheap tier, the picture of that jump is not what is measured.
-    await setTier(page, 'low');
-    await waitPhase(page, 'stopped', 150_000);
-    await setTier(page, 'medium');
+    const cheap = (on: boolean): Promise<void> =>
+      page.evaluate((v) => {
+        const esj = (window as unknown as EsjWindow).__esj!;
+        esj.setQuality(v ? 'low' : 'medium');
+        esj.setGraphicsTweak('dressing', v ? 'off' : 'auto');
+        esj.setGraphicsTweak('renderScale', v ? '0.5' : 'auto');
+      }, on);
+    await cheap(true);
+    await waitPhase(page, 'stopped', 200_000);
+    await cheap(false);
     await page.waitForTimeout(1000); // let the last dirty flag flush through
 
     const idle = await measure(page, 5000); // software frames can take a second

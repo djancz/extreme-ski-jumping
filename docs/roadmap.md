@@ -1119,6 +1119,26 @@ Scope: a Czech option, heavy tests that do not depend on the host, and a drill p
 - [x] **WP20 — Czech interface** (ADR-0018).
 - [x] **WP21 — Balance only drill** with five wind levels.
 
+## Phase 11 — People, the jumper and the look of winter (2026-12-23)
+
+Scope: spectators that look like people, a jumper the player can dress, and a believable winter.
+
+- [x] **WP22 — people**: figures with clothes, flags and moods, animated in the vertex shader; coaches,
+      judges, camera crews, hill crew and fans along the run-out.
+- [x] **WP23 — winter**: ragged spruces, per-pixel snow, a sky with clouds and stars, neutral tone
+      mapping with all lights retuned.
+- [x] **WP24 — the jumper**: a modelled body dressed from `JumperLook`, cast shadow, ski tracks and
+      spray, the "My jumper" editor with a turntable.
+
+## Phase 12 — Real surroundings (2026-12-23)
+
+Scope: every real hill in its real land, recognisable at a glance (ADR-0019).
+
+- [x] **WP25 — terrain** from the Copernicus elevation model, baked per hill, drawn in a pass of its
+      own; towns, lakes, woods.
+- [x] **WP26 — venues as data**: position, bearing, landmarks, inrun types, neighbouring jumps, lifts.
+- [x] **WP27 — opening flight** over the venue.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

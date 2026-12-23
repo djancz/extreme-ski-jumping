@@ -1282,6 +1282,11 @@ b.minus {
   pointer-events: auto;
   text-align: left;
 }
+/* The opening flight: only the name of the hill and the start button. */
+.start-card.is-intro ul,
+.start-card.is-intro .dim {
+  display: none;
+}
 .start-card h3 {
   font-size: 20px;
   margin-bottom: 4px;

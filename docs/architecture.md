@@ -33,6 +33,7 @@ apps/server      └──────┬──────┘
 
 Allowed imports (enforced by review + future lint rule):
 `shared` ← `hills` ← `sim` ← `replay`/`scoring` ← `headless`/`web`/`server`.
+`athletes` (jumpers as data) sits beside `hills` and imports only `shared`.
 `sim` and below: no DOM, no Node APIs, no `Math.random`/`Date.now`/`performance.now`.
 
 ## 3. World model
@@ -139,6 +140,14 @@ input ──▶ command buffer ──▶ sim (240 Hz accumulator; Phase 2: Web W
 - **Scene layer** owns all Three.js; consumes interpolated snapshots; builds hill meshes
   from hill geometry; procedural jumper rig poses from attitude state; particle snow,
   fog, shadow light rig with quality tiers (low/medium/high).
+- **People** (`people.ts`) are instanced figures in three levels of detail. Clothes come from palettes
+  read per instance and all movement runs in the vertex shader, driven by one clock and one cheer
+  level, so a full stand costs a few draw calls and nothing on the main thread.
+- **The jumper** is built per bone from a `JumperLook` (`@esj/athletes`), its shadow is the same parts
+  flattened onto the slope along the sunlight (`ground-shadow.ts`).
+- **Two passes per frame** on real hills: the far land with its own camera, then the venue
+  (`backdrop.ts`, ADR-0019).
+- **Snow, sky and woods** are computed in shaders from world position and weather, without textures.
 - **Cameras** are pure functions over interpolated state + rig config; transitions use
   critically damped smoothing (`approach` from shared).
 - **Render loop** never calls into sim except `pushCommand` + `step` accumulator with a
@@ -182,7 +191,9 @@ interpolation/scene layer. Format carries formatVersion + migration registry.
 
 - Sim: 1000 HS130 jumps headless < 60 s; tick < 10 µs average.
 - Render: < 13 ms frame on mid integrated GPU at medium tier; draw calls < ~300.
-- Load: hill + scene < 3 s on local dev (no external assets v1).
+- Load: hill + scene < 3 s on local dev; the terrain of a real hill adds 38 kB on its first visit.
+- Workload pinned by `e2e/perf.spec.ts`: `low` ≤ 60 calls and 110 k triangles, `medium` ≤ 125 calls
+  and 620 k, `high` ≤ 135 calls and 1.3 M, each including the one-off shadow redraw.
 
 ## 13. Error handling
 

@@ -77,6 +77,15 @@ Harrachov's flying hill has no valid certificate, so its geometry is a reconstru
 carries no wind factor of its own. Vikersund keeps its profile (it is a calibration anchor); its
 HS, K and wind factor were re-checked against certificate FLY4/NOR.
 
+### Venues (Phase 12)
+
+`packages/hills/src/venues.ts` places the twenty real hills on the map. Bearing and table edge come
+from the mapped outlines of the inruns in OpenStreetMap **[~]** (some tens of metres), checked against
+the elevation model: in every case the mapped start lies higher than the run-out. Landmark coordinates
+come from Wikipedia and Nominatim; two churches and the Lahti masts are placed by eye **[~]**. Inrun
+types, tree lines, forest shares and town outlines are estimates **[~]**. None of it reaches the
+simulation.
+
 ## Still planned (research done, implementation deferred)
 
 | Hill                   | Location | Category |      HS |      K | Note                      |

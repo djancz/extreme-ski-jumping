@@ -555,6 +555,8 @@ export interface HudSnapshot {
   /** The player's jumper, and whether the scene is showing them off. */
   jumper: MyJumper;
   jumperPreview: boolean;
+  /** The camera is flying over the venue. */
+  intro: boolean;
   /** Difficulty axis (M20): rival field strength for meet/competition modes. */
   difficulty: DifficultyTier;
   /** Player assist level (M20); anything but 'off' tags records (ADR-0007). */
@@ -3170,6 +3172,7 @@ export class GameEngine {
       controlsCustom: customSummary(this.bindings),
       jumper: this.jumper,
       jumperPreview: this.jumperPreview,
+      intro: this.scene.introRunning,
       difficulty: this.difficulty,
       assist: this.assist,
       weather: this.weatherPref,

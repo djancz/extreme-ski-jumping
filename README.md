@@ -53,6 +53,7 @@ apps/
 packages/
   sim/                Core physics simulation — deterministic, headless, zero rendering deps
   hills/              Parametric hill definitions, geometry queries, hill catalog
+  athletes/           Jumpers as data: looks and team kits
   scoring/            Versioned competition rulesets (FIS-style + simplified)
   replay/             Hybrid replay codec: input stream + periodic state snapshots
   shared/             Deterministic PRNG/noise, math, physical constants
@@ -74,7 +75,8 @@ docs/
 - Hills are data, not code. New hills never require new simulation logic.
 - Replays record recorded state — playback never re-derives a jump by hoping floats match
   across browsers.
-- No copyrighted assets. Everything is procedural or CC0/attributed (see ATTRIBUTIONS.md).
+- No copyrighted assets. Everything is procedural, CC0 or open data with its
+  source named (see ATTRIBUTIONS.md; the terrain files have a licence of their own).
 
 ## License
 

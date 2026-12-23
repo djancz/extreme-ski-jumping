@@ -136,6 +136,7 @@ function abbey(h: number): Part[] {
 /** Guyed lattice mast in red and white bands. */
 function mast(h: number): Part[] {
   const out: Part[] = [];
+  out.push(box(5, 4, 5, 0, -3, 0, 0x8c8f93));
   const n = 9;
   for (let i = 0; i < n; i++)
     out.push(box(2.4, h / n, 2.4, 0, (h * i) / n, 0, i % 2 ? 0xf2f4f6 : 0xc8322b));
@@ -197,6 +198,7 @@ function tvTower(h: number): Part[] {
       const m = (r(i / 6) + r((i + 1) / 6)) / 2;
       out.push(box(2.6, (h * 0.62) / 6 + 1, 2.6, sx * m, (h * 0.62 * i) / 6, sz * m, red));
     }
+  out.push(box(34, 3, 34, 0, -2, 0, 0x8c8f93));
   out.push(box(17, 6, 17, 0, h * 0.58, 0, 0x33404c, 1));
   out.push(box(9, 9, 9, 0, h * 0.44, 0, 0x20262c, 1));
   out.push(box(6, h * 0.12, 6, 0, h * 0.62, 0, red), box(2, h * 0.3, 2, 0, h * 0.72, 0, 0xf0f2f4));

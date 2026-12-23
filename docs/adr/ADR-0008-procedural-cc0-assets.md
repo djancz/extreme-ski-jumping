@@ -1,6 +1,6 @@
 # ADR-0008: Procedural content + CC0 assets
 
-- Status: accepted
+- Status: accepted; extended by ADR-0019 (open elevation data with a source notice)
 - Date: 2026-12-07
 
 ## Context
