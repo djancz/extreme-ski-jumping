@@ -42,6 +42,8 @@ import type { MpErrorCode, ScoreClaim } from '@esj/net';
 export const RESIM_ASSISTS: readonly string[] = ['off', 'standard', 'beginner'];
 /** Profiles the standard-config hash can be reconstructed for. */
 const RESIM_PROFILES: readonly string[] = PROFILE_IDS;
+/** Largest hill whose flights the server can prove by re-simulation (m). */
+export const RESIM_MAX_HS_M = 400;
 
 export interface ResimObservation {
   distanceM: number;
@@ -109,6 +111,10 @@ export function runResim(file: ReplayFile, physics: { assist: string }): RunOutc
   } catch {
     return refused('unknown-hill', `no hill ${file.header.hillId}`);
   }
+  // Minutes in unstable flight cannot be reproduced on another engine
+  // (ADR-0017); the client does not offer these hills in a room.
+  if (hill.hsM > RESIM_MAX_HS_M)
+    return refused('bad-config', `${hill.name} is too long to verify — not a room hill`);
   // Physics anchor: rebuild the canonical config string the client hashed.
   // Sandbox physics tags are absent here by design — non-standard physics
   // cannot reproduce the hash, which is the honest competitive-only rule.

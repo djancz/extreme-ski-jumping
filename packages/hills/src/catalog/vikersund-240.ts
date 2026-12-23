@@ -1,13 +1,13 @@
 import type { HillDefinition } from '../types.ts';
 
 /**
- * Vikersundbakken HS240 — the prototype's ski-flying representative.
+ * Vikersundbakken HS240 — the world record hill and a calibration anchor.
  * HS/K are real [V]; profile geometry is an approximation [~] pending the Phase-2
  * research pass (inrun drop/length tuned to hit the 27.5–29.5 m/s exit-speed anchor).
  */
 export const vikersund240: HillDefinition = {
   id: 'vikersund-240',
-  name: 'Vikersundbakken (proto profile)',
+  name: 'Vikersundbakken (Vikersund) HS240',
   country: 'NOR',
   category: 'flying',
   hsM: 240,
@@ -39,10 +39,11 @@ export const vikersund240: HillDefinition = {
     scoring: 'verified',
   },
   notes: [
-    'HS 240 / K 200 verified from published World Cup specifications.',
+    'HS 240 / K 200 and the wind factor verified against FIS certificate FLY4/NOR (2026-12-23).',
+    'Hill record 253.5 m.',
     'Wind factor 14.40 pts/(m·s) head (tail 1.5× = 21.60) — FIS jury sheets,',
     'WC Vikersund Mar 2025 + Mar 2026 Hill Data blocks.',
-    'Profile parameters are game-side approximations for the prototype phase.',
+    'Profile is a game-side approximation: the physics anchors are calibrated on it.',
     'Landing start 35→36° (2026-12-07): elite distance now lands 239.4 m (−0.3 % of HS);',
     'previously −4.2 %. Published hill data unchanged.',
   ],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHill, proto100 } from '@esj/hills';
+import { buildHill, getHill, proto100 } from '@esj/hills';
 import { createSimulation, PROFILES, type SimState } from '@esj/sim';
 import { buildAttribution, corridorPaths, predictLandingM, type WindVelocity } from './analysis.ts';
 
@@ -138,6 +138,36 @@ describe('corridor ribbon paths (M17)', () => {
 });
 
 describe('projection with balance dynamics (Phase 8)', () => {
+  it("knows the hill's own gravity: a Moon Base flight is not projected as an earthly one", () => {
+    const def = getHill('moon-60');
+    const moon = buildHill(def);
+    const sim = createSimulation({
+      hill: def,
+      profileId: 'sport',
+      windSeed: 3,
+      assist: 'beginner',
+    });
+    let pressed = false;
+    let mid: { state: SimState; wind: WindVelocity } | null = null;
+    let landingM = 0;
+    for (let i = 0; i < 240 * 40 && landingM === 0; i++) {
+      const s = sim.getState();
+      if (s.phase === 'inrun') sim.pushCommand(sim.tick, { crouch: true });
+      if (!pressed && s.trackS > moon.poly.marks.tableEdgeS - 2.4) {
+        sim.pushCommand(sim.tick, { takeoff: true });
+        pressed = true;
+      }
+      if (s.phase === 'flight') {
+        sim.pushCommand(sim.tick, { vOpen: 1 });
+        if (!mid && s.vOpen === 1 && s.vy < -3) mid = { state: s, wind: sim.sampleWind() };
+      }
+      sim.step(1);
+      for (const e of sim.drainEvents()) if (e.kind === 'landing') landingM = e.distanceM;
+    }
+    const p = predictLandingM(mid!.state, def, moon, PROFILES.sport, mid!.wind);
+    expect(Math.abs(p! - landingM)).toBeLessThan(5);
+  });
+
   it('a settled Sport flight lands near its projection; a tumble has none', () => {
     const edgeS = built.poly.marks.tableEdgeS;
     const sim = createSimulation({ hill: proto100, profileId: 'sport', windSeed: 9 });

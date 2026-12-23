@@ -110,6 +110,13 @@ describe('hill builder', () => {
         expect(hill.scoring, `${hill.id}: fictional hill must NOT carry a factor`).toBeUndefined();
         continue;
       }
+      // Real, but without a valid certificate: no published factor exists, so
+      // it must not pretend to one either (fallback ladder, geometry [~]).
+      if (hill.id === 'harrachov-210') {
+        expect(hill.scoring).toBeUndefined();
+        expect(hill.provenance.geometry).toBe('approximated');
+        continue;
+      }
       expect(
         hill.scoring?.windFactorHeadMs,
         `${hill.id}: missing published factor`,

@@ -1,3 +1,4 @@
+import { ALPINE, type CrowdKind, type PlantKind } from './themes.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
@@ -9,7 +10,7 @@ import {
   type EnvironmentPlan,
   type StandPlacement,
 } from './environment.ts';
-import { boxSpan, mergeParts, openBox, partsMesh, prism, type Part } from './mesh-kit.ts';
+import { box, boxSpan, mergeParts, openBox, partsMesh, prism, type Part } from './mesh-kit.ts';
 
 /**
  * Renders an EnvironmentPlan (M19) as instanced meshes so the whole world
@@ -180,12 +181,99 @@ function standParts(st: StandPlacement): Part[] {
   return parts;
 }
 
-export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
+/** The plant of a place: geometry and instance tint; every
+ *  kind stays one instanced draw call. */
+function plantFor(kind: PlantKind): {
+  crown: THREE.BufferGeometry;
+  tint: (t: number) => THREE.Color;
+} {
+  if (kind === 'charred') {
+    // Dead, burnt spruces: a spike and three stubs.
+    const parts = mergeParts([
+      box(0.34, 6.2, 0.34, 0, 3.1, 0, 0x2b2523),
+      box(2.2, 0.2, 0.2, 0.5, 2.4, 0, 0x231e1c, 0.4),
+      box(1.7, 0.18, 0.18, -0.3, 3.5, 0, 0x231e1c, 2.2),
+      box(1.1, 0.16, 0.16, 0.2, 4.5, 0, 0x2b2523, 1.3),
+    ]);
+    return { crown: parts, tint: (t) => _color.setScalar(0.7 + t * 0.6) };
+  }
+  if (kind === 'cactus') {
+    const g = 0x4f8a45;
+    const parts = mergeParts([
+      box(0.7, 4.4, 0.7, 0, 2.2, 0, g),
+      box(1.5, 0.5, 0.5, 0.85, 1.9, 0, g),
+      box(0.5, 1.7, 0.5, 1.4, 2.6, 0, g),
+      box(1.3, 0.45, 0.45, -0.75, 2.7, 0, g),
+      box(0.45, 1.3, 0.45, -1.2, 3.2, 0, g),
+    ]);
+    return { crown: parts, tint: (t) => _color.setHSL(0.28, 0.15, 0.7 + t * 0.3) };
+  }
+  const geo = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
+  geo.deleteAttribute('uv');
+  geo.scale(1.5, kind === 'ice' ? 1.9 : 0.95, 1.2);
+  geo.translate(0, kind === 'ice' ? 0.9 : 0.35, 0);
+  geo.setAttribute(
+    'color',
+    new THREE.BufferAttribute(new Float32Array(geo.getAttribute('position').count * 3).fill(1), 3),
+  );
+  return {
+    crown: geo,
+    tint: (t) =>
+      kind === 'ice' ? _color.setHSL(0.54, 0.45, 0.78 + t * 0.16) : _color.setScalar(0.3 + t * 0.3),
+  };
+}
+
+/** One spectator (feet at 0): parka and head, a space suit, or a penguin. */
+function spectator(kind: CrowdKind): THREE.BufferGeometry {
+  if (kind === 'penguins')
+    return mergeParts([
+      openBox(0.5, 0.95, 0.4, 0.06, 0x20262e),
+      box(0.36, 0.72, 0.06, 0, 0.5, 0.21, 0xf6fafc), // shirt front
+      openBox(0.34, 0.3, 0.32, 1.0, 0x20262e),
+      box(0.12, 0.09, 0.2, 0, 1.12, 0.24, 0xffa62b), // beak
+    ]);
+  if (kind === 'astronauts')
+    return mergeParts([
+      openBox(0.56, 1.2, 0.42, 0.15, 0xffffff),
+      openBox(0.46, 0.44, 0.44, 1.35, 0xffffff),
+      box(0.34, 0.24, 0.06, 0, 1.58, 0.23, 0xe0a93a), // gold visor
+    ]);
+  return mergeParts([
+    openBox(0.44, 1.18, 0.3, 0.2, 0xffffff),
+    openBox(0.22, 0.24, 0.22, 1.38, 0xf1d6c0),
+  ]);
+}
+
+export function buildEnvironmentGroup(plan: EnvironmentPlan, theme = ALPINE): THREE.Group {
   const group = new THREE.Group();
   group.name = 'environment';
 
+  // --- Other places grow other things (Phase 8): one instanced call.
+  if (plan.trees.length > 0 && theme.plants !== 'spruce') {
+    const p = plantFor(theme.plants);
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: theme.plants === 'ice' ? 0.4 : 0.95,
+      flatShading: true,
+    });
+    const plants = new THREE.InstancedMesh(p.crown, mat, plan.trees.length);
+    const up = new THREE.Vector3(0, 1, 0);
+    plan.trees.forEach((t, i) => {
+      _pos.set(t.x, t.y, t.z);
+      _scale.setScalar(t.scale);
+      _q.setFromAxisAngle(up, (t.tint * 37.7) % (Math.PI * 2));
+      _m.compose(_pos, _q, _scale);
+      plants.setMatrixAt(i, _m);
+      plants.setColorAt(i, p.tint(t.tint));
+    });
+    _q.identity();
+    plants.castShadow = true;
+    plants.name = `plants:${theme.plants}`;
+    group.add(plants);
+  }
+
   // --- Forest: one InstancedMesh for crowns, one for trunks.
-  if (plan.trees.length > 0) {
+  if (plan.trees.length > 0 && theme.plants === 'spruce') {
     // Phase 7/WP8: three stacked, slightly twisted tiers with snowy tips read
     // as a winter spruce — still one geometry, one instanced draw call.
     // Open-ended (the bases face the ground, never a camera): 6 + 5 + 5 = 16
@@ -240,10 +328,8 @@ export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
   // --- Crowd: one standing figure per spectator (parka + head, 20 open-box
   // triangles), the jacket colour per instance, no shadows.
   if (plan.crowd.length > 0) {
-    const geo = mergeParts([
-      openBox(0.44, 1.18, 0.3, 0.2, 0xffffff),
-      openBox(0.22, 0.24, 0.22, 1.38, 0xf1d6c0),
-    ]);
+    const geo = spectator(theme.crowd);
+    const jackets = theme.crowdColors;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     const people = new THREE.InstancedMesh(geo, mat, plan.crowd.length);
     plan.crowd.forEach((c, i) => {
@@ -251,7 +337,7 @@ export function buildEnvironmentGroup(plan: EnvironmentPlan): THREE.Group {
       _scale.setScalar(c.s);
       _m.compose(_pos, _q, _scale);
       people.setMatrixAt(i, _m);
-      people.setColorAt(i, _color.setHex(c.color));
+      people.setColorAt(i, _color.setHex(jackets ? jackets[i % jackets.length]! : c.color));
     });
     people.name = 'crowd';
     group.add(people);

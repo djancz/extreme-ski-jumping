@@ -1,6 +1,13 @@
 import { createRng, hashString } from '@esj/shared';
 import type { BuiltHill } from '@esj/hills';
-import { corridorHalf, halfWidth, halfWidthAtX, terrainFor } from './terrain.ts';
+import {
+  corridorHalf,
+  halfWidth,
+  halfWidthAtX,
+  terrainFor,
+  GIANT_HS_M,
+  venueScale,
+} from './terrain.ts';
 import type { QualityTier } from './scene.ts';
 
 export { halfWidthAtX };
@@ -230,7 +237,7 @@ function planCrowd(
 function planTowers(built: BuiltHill, stands: StandPlacement[]): TowerPlacement[] {
   const fy = floorY(built);
   const endX = built.poly.xs[built.poly.pointCount - 1]!;
-  const h = 26 + built.def.kM / 18;
+  const h = 26 + Math.min(300, built.def.kM) / 18;
   const towers: TowerPlacement[] = [];
   const main = stands.filter((s) => Math.abs(s.x - (endX + 28)) < 1);
   for (const st of main) {
@@ -294,7 +301,8 @@ function planTrees(built: BuiltHill, budget: number, stands: StandPlacement[]): 
   const outrunW = halfWidth(built, poly.marks.outrunStartS);
   const stadiumFromX = endX - 120;
   const stadiumToX = endX + 140;
-  const lane = CAMERA_LANE_M * Math.max(1, built.def.kM / 90);
+  const lane = CAMERA_LANE_M * venueScale(built);
+  const giant = built.def.hsM > GIANT_HS_M;
   const trees: TreePlacement[] = [];
   // Spread wider than the profile itself: the visible hillside reaches well
   // past the hill, and trees only in a central strip read as sprinkles.
@@ -302,7 +310,9 @@ function planTrees(built: BuiltHill, budget: number, stands: StandPlacement[]): 
   for (let i = 0; i < budget; i++) {
     const x = built.bounds.minX - 450 + rng.next() * spanX;
     const side = rng.next() < 0.5 ? -1 : 1;
-    const near = TREE_CLEARANCE + rng.next() * rng.next() * 260;
+    // Giant hills: kilometres of slope for the same budget — keep the forest
+    // where the flight passes it.
+    const near = TREE_CLEARANCE + rng.next() * rng.next() * (giant ? 130 : 260);
     let z = side * (corridorHalf(built, x) + near);
     // Camera side within the hill's span: push the forest beyond the lane.
     if (side > 0 && x > built.bounds.minX - 60 && x < endX + 60) z = Math.max(z, lane + near * 0.5);

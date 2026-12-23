@@ -174,7 +174,9 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
     skill.timingSigmaM * timingErrM;
   const skipTele = rng.next() < skill.telemarkSkipChance;
 
-  const alphaTargetDeg = skill.alphaTargetDeg ?? profile.stability.comfortCenterDeg;
+  // Giant hills: the band itself is the target, not the landing attitude.
+  const alphaTargetFor = (bandDeg: number): number =>
+    skill.alphaTargetDeg ?? (hill.glide ? bandDeg : profile.stability.comfortCenterDeg);
 
   const sim = createSimulation({
     hill,
@@ -191,7 +193,8 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
   let windTicks = 0;
   const telemetry: TelemetryRow[] = [];
   const telEvery = opts.telemetryEvery ?? 8;
-  const maxTicks = Math.round((opts.maxTimeS ?? 120) * 240);
+  // The giant hills take minutes; everything else is down within two.
+  const maxTicks = Math.round((opts.maxTimeS ?? (hill.hsM > 400 ? 400 : 120)) * 240);
 
   let pressSent = opts.noPress === true;
   let teleSent = false;
@@ -254,7 +257,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
       // Limited style authority: a real jumper cannot add lift beyond style.
       const alphaBias = clamp((gammaDes - pathDeg) * 1.0, -10, 4);
       const alphaDes = clamp(
-        alphaTargetDeg + alphaBias + skill.alphaSigmaDeg * (rng.next() * 2 - 1),
+        alphaTargetFor(s.styleBandDeg) + alphaBias + skill.alphaSigmaDeg * (rng.next() * 2 - 1),
         6,
         44,
       );

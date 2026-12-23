@@ -3,7 +3,7 @@
  *   node packages/headless/src/cli.ts jump --hill proto-100 [--profile arcade] [--csv out.csv]
  *   node packages/headless/src/cli.ts sweep [--hill proto-100]
  *   node packages/headless/src/cli.ts profiles     # tuning data + deviation labels
- *   node packages/headless/src/cli.ts check        # calibration gates
+ *   node packages/headless/src/cli.ts check        # calibration gates (--hills a,b)
  *   node packages/headless/src/cli.ts fuzz --count 10000
  *   node packages/headless/src/cli.ts gen --count 100   # procedural-hill sweep (M39)
  */
@@ -122,7 +122,9 @@ function cmdCheck(): void {
   if (sens < 0.02) failures.push(`timing sensitivity ${sens.toFixed(3)} < 0.02`);
 
   // Sport profile (Phase 8): balance, distance and timing targets.
-  failures.push(...sportGateFailures(40, console.log));
+  // `--hills a,b` checks a subset, so the catalog can be split over processes.
+  const only = arg('hills')?.split(',');
+  failures.push(...sportGateFailures(40, console.log, only));
 
   if (failures.length) {
     console.error('\nCALIBRATION GATES FAILED:');

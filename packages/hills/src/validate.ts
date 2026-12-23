@@ -36,9 +36,25 @@ export function validateHill(def: HillDefinition): void {
         25, `${def.id}: windFactorHeadMs implausible (published sheets run 8–15 pts per m/s)`);
   }
 
-  // FIS takeoff-table constraint for real-world hills (9.7–11°).
+  for (const z of def.windZones ?? []) {
+    require(z.fromM >= 0 &&
+      z.toM > z.fromM &&
+      z.toM <= def.hsM * 1.2, `${def.id}: wind zone ${z.fromM}–${z.toM} m out of range`);
+    require(Math.abs(z.alongMs ?? 0) <= 15 &&
+      Math.abs(z.upMs ?? 0) <= 12, `${def.id}: wind zone implausibly strong`);
+    require(z.periodS === undefined || z.periodS >= 1, `${def.id}: wind zone period < 1 s`);
+  }
+  if (def.glide) {
+    const { bandDeg, settleM, flareM } = def.glide;
+    require(bandDeg >= 15 && bandDeg <= 40, `${def.id}: glide band out of range`);
+    require(settleM > 0 && flareM > 0, `${def.id}: glide distances must be > 0`);
+    require(settleM + flareM < def.hsM * 0.9, `${def.id}: glide leaves no room to glide`);
+  }
+
+  // FIS takeoff-table constraint for real-world hills: 9.7–11° by the older
+  // rule, up to 11.5° on currently certified hills (Lillehammer, Predazzo).
   if (['normal', 'large', 'flying'].includes(def.category)) {
     require(g.tableAngleDeg >= 9.7 &&
-      g.tableAngleDeg <= 11, `${def.id}: real hills must honor the FIS 9.7–11° table angle`);
+      g.tableAngleDeg <= 11.5, `${def.id}: real hills must honor the FIS 9.7–11.5° table angle`);
   }
 }

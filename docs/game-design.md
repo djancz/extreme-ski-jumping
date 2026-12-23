@@ -63,26 +63,34 @@ behaviour survives as explicit options in Controls.
 
 | Moment / action       | Default (Phase 7)                                         | Classic option                    |
 | --------------------- | --------------------------------------------------------- | --------------------------------- |
-| Leave the start bar   | `Space`                                                   | Start bar off: runs start at once |
+| Leave the start bar   | `Space`, always; the bar sits at the top of the inrun     | —                                 |
 | Inrun crouch          | automatic (same tuck as bots and the calibration runner)  | —                                 |
 | Takeoff               | `Space` at the blue gate (timing bar + 3-beat countdown)  | Hold `Space`, release at the gate |
-| Flight attitude       | `↑`/`↓` trim a held attitude target (Keys: steady)        | Keys: raw (bang-bang) · mouse     |
+| Balance (Sport)       | `↑` leans back, `↓` leans forward                         | Mouse: cursor height leans        |
+| Flight attitude (old) | `↑`/`↓` trim a held attitude target (Keys: steady)        | Keys: raw (bang-bang) · mouse     |
 | V-style               | opens automatically 0.3 s after takeoff                   | Manual: hold `V`                  |
 | Telemark              | `Space` on the LAND cue (`B` / `L` / `Enter` aliases)     | —                                 |
-| Jump again            | `Space` or `R` (1 s after touchdown)                      | —                                 |
+| Next jump             | `Space` or `R` (1 s after touchdown): back to the bar     | —                                 |
+| Flight ribbon         | `G` shows or hides it                                     | Advanced graphics                 |
 | Camera cycle / set    | `C`, `1`–`6`                                              |                                   |
 | Debug overlay · sound | `O` · `M`                                                 |                                   |
 | Replay theater        | `T` (`SPACE` play/pause, `←`/`→` frame-step, `Shift` ×10) |                                   |
 
-The jumper parks on the start bar at load and after hill/mode/settings changes, so a run
-never starts unseen; a deliberate "again" (`R`, `Space` after a jump) rides straight into
-the run (fast retry kept). Takeoff presses earlier than the sim's 12 m press window are
+The jumper sits on the start bar at the top of the inrun before **every** jump and leaves
+it only on the player's press. In a multiplayer turn the run starts by itself after 20 s,
+so nobody can stall a room. Takeoff presses earlier than the sim's 12 m press window are
 refused visibly ("too early") and stay live; a jump with no press reads "no takeoff push".
 The timing bar and the action cue update every rendered frame, not at the ~8 Hz HUD
-refresh. The telemark cue fires on predicted time-to-contact ≤ 0.42 s, so a human
-reaction lands the press near the sim's quality peak.
+refresh. The telemark cue fires on predicted time-to-contact ≤ 0.42 s, so a human reaction
+lands the press near the sim's quality peak.
 
-Flight steering is selectable (`Fly` in the HUD, persisted; the menu explains the selected
+**Sport, the default since Phase 8, is a balance game** (ADR-0017): the air keeps tipping the
+jumper over and the player leans against it. A gauge rides beside the jumper every frame, its
+arrow names the way to lean, and gusts are announced 0.8 s ahead by a chip and by snow
+streaks. Losing balance is a tumble and always a fall; the result says why (late takeoff,
+gust, unsettled landing). Three unassisted falls in a row suggest the Standard assist.
+
+In the older profiles flight steering is selectable (`Fly` in the HUD, persisted; the menu explains the selected
 mode in one or two sentences with the player's own keys): **Keys: steady** —
 the Phase 7 default: the arrows trim a held attitude target that the delay-safe follow
 loop flies (measured headless: no input 87.5 m, a reaction-delayed trimming human
@@ -106,6 +114,7 @@ one-handed, while mastery comes from _when_ and _how_ precisely, not from APM.
 | ----------------------------- | ---------------------------------- | ------------- | ------------ |
 | Takeoff timing guide          | visual + widened window            | visual marker | none         |
 | Stability damping             | strong                             | light         | none         |
+| Balancing (Sport)             | done for the player                | half          | none         |
 | Landing helper                | auto-telemark window shown + slack | shown         | none         |
 | Wind forecast detail          | full graph                         | gate readout  | gate readout |
 | Disturbance magnitude (gusts) | 0.5×                               | 1×            | 1×           |
@@ -130,8 +139,9 @@ See `docs/physics.md` for the model and calibration plan. Gameplay implications:
 - Wind is meaningful and visible; headwind rewards, tailwind punishes (like reality).
 - Landing slope geometry matters — steeper landing hills forgive more speed.
 
-Tuning profiles: `realistic` (calibrated), `arcade` (forgiving coefficients, stronger
-takeoff, milder gusts), `extreme` (fictional-hill physics with optional labeled switches).
+Tuning profiles: `sport` (default since Phase 8: realistic aerodynamics plus balance, livelier
+wind and a more demanding landing), `realistic` (calibrated), `arcade` (forgiving coefficients,
+stronger takeoff, milder gusts), `extreme` (fictional-hill physics with optional labeled switches).
 
 ## 6. Game modes (build order = spec roadmap)
 
@@ -334,6 +344,13 @@ See `docs/hills/hill-catalog.md`. Real hills reproduced with verified/approximat
 provenance flags; fictional hills (Rookie Valley HS20 → The Abyss HS5000) designed through
 the same parametric system, each with flavor, challenge goals and honest physics-feasibility
 notes.
+
+Phase 8 groups the hill menu into Training, Real hills, Fictional places (✦) and Giants (✦).
+Fictional places carry a `theme` (palette, sky, set pieces, other plants and spectators), a
+badge, an accent colour and a one-line `tagline` on the start card, and state any physics
+deviation. Their records stand on their own boards; neither they nor the giants count for the
+record book's headline or the career. The giants are not offered in multiplayer rooms because
+minutes of unstable flight cannot be re-simulated reliably (ADR-0017).
 
 ## 14. Open decisions
 

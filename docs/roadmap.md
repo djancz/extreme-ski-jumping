@@ -1088,6 +1088,20 @@ lands in packages, each committed green:
       flight background, judges' tower, steel inrun, far-fence distance boards, snow grain
       / groomed hill / snowy spruces / rocky peaks.
 
+## Phase 8 — Balance, start bar, new hills `[x]` (2026-12-23)
+
+Scope: every run starts on the bar and only on the player's press; balance in the air; mechanics
+between realistic and arcade; a ribbon that can be hidden; an HS5000 that flies (nobody got past
+200 m); more famous and more fictional hills.
+
+- [x] **WP9 — start on the bar at the top**, always on the player's press; ribbon toggle.
+- [x] **WP10 — Sport profile with balance dynamics** (ADR-0017), older profiles pinned bit for bit.
+- [x] **WP11 — controls, gauge, gust warning, tumble animation, fall explanations.**
+- [x] **WP12 — wind zones, The Kilometer HS1000, a flyable The Abyss HS5000.**
+- [x] **WP13 — eight real hills** from FIS certificates (Harrachov reconstructed), Vikersund renamed.
+- [x] **WP14 — four fictional places** with themes of their own, grouped menu, badges.
+- [x] **WP15 — docs, E2E, performance.**
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are
@@ -1124,3 +1138,6 @@ recorded as ADRs or dated notes at the bottom of this file.
 - 2026-12-23: the four `Fly` options were not self-explanatory. Renamed (Keys: steady /
   raw, Mouse: point / push) and the menu now explains the selected one. Behaviour and
   stored setting values unchanged.
+- 2026-12-23: **Phase 8 opened** (balance, start bar, new hills) after playtesting Phase
+  7: one balance axis, a new default physics profile, HS1000 next to a repaired HS5000,
+  fictional hills of the "other physics" and "crazy weather" kind.

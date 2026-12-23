@@ -1,6 +1,12 @@
 import { airDensity, clamp, DEG_TO_RAD, GRAVITY } from '@esj/shared';
 import type { BuiltHill, HillDefinition } from '@esj/hills';
-import { aeroAreas, type LandingOutcome, type SimState, type TuningProfile } from '@esj/sim';
+import {
+  aeroAreas,
+  bandCenterDegAt,
+  type LandingOutcome,
+  type SimState,
+  type TuningProfile,
+} from '@esj/sim';
 
 /**
  * Pure helpers powering the causal-feedback HUD (Phase 1R): a live landing
@@ -41,8 +47,12 @@ export function rolloutFlight(
 ): FlightPath | null {
   if (view.phase !== 'flight' || (view.tumble ?? 0) !== 0) return null;
   const env = hill.environment;
-  const rho = airDensity(env.altitudeM, env.temperatureC) * profile.airDensityScale;
-  const g = GRAVITY * profile.gravityScale;
+  // Like the simulation: the hill's own labeled physics multiply the profile's.
+  const rho =
+    airDensity(env.altitudeM, env.temperatureC) *
+    profile.airDensityScale *
+    (hill.physics?.airDensityScale ?? 1);
+  const g = GRAVITY * profile.gravityScale * (hill.physics?.gravityScale ?? 1);
   const mass = 73; // sim default
   const windX = -wind.alongMs;
   const windY = wind.verticalMs;
@@ -60,10 +70,7 @@ export function rolloutFlight(
   const xMax = built.poly.xs[built.poly.pointCount - 1]!;
   let prevGap = y - built.poly.atX(x).y;
   const points: { x: number; y: number }[] = [{ x, y }];
-  const bandAt = (bx: number): number =>
-    st.bandStartCenterDeg +
-    (st.comfortCenterDeg - st.bandStartCenterDeg) *
-      clamp((bx - bandEdgeX) / Math.max(1e-6, bandFullX - bandEdgeX), 0, 1);
+  const bandAt = (bx: number): number => bandCenterDegAt(st, bx, bandEdgeX, bandFullX, hill.glide);
   for (let i = 0; i < 12 / dt; i++) {
     const vax = vx - windX;
     const vay = vy - windY;

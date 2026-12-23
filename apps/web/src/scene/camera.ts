@@ -1,7 +1,7 @@
 import type { BuiltHill } from '@esj/hills';
 import type { SimState } from '@esj/sim';
 import { onStartBar } from './jumper-pose.ts';
-import { terrainFor } from './terrain.ts';
+import { terrainFor, venueScale } from './terrain.ts';
 
 /**
  * Broadcast camera rigs (roadmap M12, docs/game-design.md §10).
@@ -55,7 +55,7 @@ const EYE_Y = 0.9;
  * distance rather than staring at empty air 100 m away.
  */
 export function rigScale(built: BuiltHill): number {
-  return Math.max(1, built.def.kM / 90);
+  return venueScale(built);
 }
 
 /** Minimum clearance of any third-person rig above the venue terrain (m). */

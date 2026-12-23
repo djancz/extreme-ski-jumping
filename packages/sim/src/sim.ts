@@ -11,6 +11,7 @@ import {
 } from '@esj/shared';
 import { buildHill, type BuiltHill } from '@esj/hills';
 import { aeroAreas } from './aero.ts';
+import { bandCenterDegAt } from './band.ts';
 import { classifyLanding, steadyOutcome, unsteadinessDeg } from './landing.ts';
 import {
   assistFactors,
@@ -46,11 +47,22 @@ class WindField {
   private readonly cfg: SimConfig;
   private readonly profile: TuningProfile;
   private readonly gustAmpBase: number;
+  private readonly zones: { x0: number; x1: number; along: number; up: number; w: number }[];
   private slot = -1;
   private slotStart = 0;
   private slotPeak = 0;
 
-  constructor(cfg: SimConfig, profile: TuningProfile, gustAmpBase: number) {
+  constructor(cfg: SimConfig, profile: TuningProfile, gustAmpBase: number, hill: BuiltHill) {
+    const { poly } = hill;
+    const xAt = (d: number): number =>
+      poly.atS(Math.min(poly.marks.tableEdgeS + d, poly.lengthM)).x;
+    this.zones = (hill.def.windZones ?? []).map((z) => ({
+      x0: xAt(z.fromM),
+      x1: xAt(z.toM),
+      along: z.alongMs ?? 0,
+      up: z.upMs ?? 0,
+      w: z.periodS ? (2 * Math.PI) / z.periodS : 0,
+    }));
     this.cfg = cfg;
     this.profile = profile;
     this.gustAmpBase = gustAmpBase;
@@ -70,8 +82,22 @@ class WindField {
       this.time.sample(t * w.timeFreq) * amp * 0.6;
     const bal = this.profile.balance;
     if (bal) gustH += this.front(t, bal) * regime.gustiness * w.gustScale;
-    const along = regime.baseHeadwindMs + gustH;
-    return { x: -along, y: gustH * w.verticalFraction * 0.5, gust: gustH };
+    let along = regime.baseHeadwindMs + gustH;
+    let up = gustH * w.verticalFraction * 0.5;
+    let gust = gustH;
+    for (const z of this.zones) {
+      if (x <= z.x0 || x >= z.x1) continue;
+      // Fade over the outer fifths of the zone, on both sides.
+      const p = (x - z.x0) / (z.x1 - z.x0);
+      const f = Math.min(1, p / 0.2, (1 - p) / 0.2);
+      const k = f * f * (3 - 2 * f) * (z.w === 0 ? 1 : Math.sin(z.w * t));
+      along += z.along * k;
+      up += z.up * k;
+      // Zone air pushes the body like a gust: fully when it swings, half when
+      // it blows steadily (one leans into that), and a little when it rises.
+      gust += z.along * k * (z.w === 0 ? 0.5 : 1) + 0.25 * z.up * k;
+    }
+    return { x: -along, y: up, gust };
   }
 
   /**
@@ -176,7 +202,7 @@ export class Simulation {
     this.gravity = GRAVITY * this.profile.gravityScale;
     this.mass = cfg.massKg ?? 73;
     this.dt = 1 / (cfg.tickRateHz ?? 240);
-    this.wind = new WindField(cfg, this.profile, 1.1);
+    this.wind = new WindField(cfg, this.profile, 1.1, this.hill);
     const edge = this.hill.tableEdge;
     // Before the first tick the jumper is where the run starts: at the top.
     const top = this.hill.poly.atS(0);
@@ -553,13 +579,13 @@ export class Simulation {
     // destabilises strongly; below the band (collapsed/flat) is milder.
     // The band itself rotates upward with along-hill progress (M16): flying
     // the line means continuously raising the ski line, not setting α once.
-    const bandProg = clamp(
-      (this.x - this.bandStartX) / Math.max(1e-6, this.bandFullX - this.bandStartX),
-      0,
-      1,
+    this.bandCenterDeg = bandCenterDegAt(
+      st,
+      this.x,
+      this.bandStartX,
+      this.bandFullX,
+      this.hill.def.glide,
     );
-    this.bandCenterDeg =
-      st.bandStartCenterDeg + (st.comfortCenterDeg - st.bandStartCenterDeg) * bandProg;
     const bandMax = this.bandCenterDeg + st.comfortHalfWidthDeg;
     const bandMin = this.bandCenterDeg - st.comfortHalfWidthDeg;
     const excessHigh = Math.max(0, alphaDeg - bandMax) / 10;

@@ -15,7 +15,7 @@ import { buildHill, getHill, HILL_CATALOG } from '@esj/hills';
 import { hashString } from '@esj/shared';
 import { configHashString, decodeReplay, encodeReplay, ReplayRecorder } from '@esj/replay';
 import { createSimulation, PROFILE_IDS, type PlayerCommand, type ProfileId } from '@esj/sim';
-import { runResim } from './resim.ts';
+import { RESIM_MAX_HS_M, runResim } from './resim.ts';
 
 const HELIUM: PlayerCommand = { crouch: false, pitch: 0, vOpen: 0, telemark: false };
 
@@ -95,6 +95,7 @@ const profiles: readonly ProfileId[] = PROFILE_IDS;
 const assists = ['off', 'standard', 'beginner'];
 const policies = ['sine', 'hold', 'late'] as const;
 for (const hillId of Object.keys(HILL_CATALOG)) {
+  if (HILL_CATALOG[hillId]!.hsM > RESIM_MAX_HS_M) continue; // refused by design
   for (const profileId of profiles) {
     for (const assist of assists) {
       for (const policy of policies) {

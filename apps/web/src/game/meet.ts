@@ -104,8 +104,10 @@ export function buildMeet(
   profileId: ProfileId,
   jumpIndex: number,
   difficulty: DifficultyTier,
+  /** Only the first (strongest) rivals; default the whole roster. */
+  count = BOTS.length,
 ): MeetResult[] {
-  const roster = scaleBots(difficulty, BOTS);
+  const roster = scaleBots(difficulty, BOTS.slice(0, count));
   return roster.map((b, i) => {
     const k = jumpIndex * 7 + i;
     const r = runJumpOnHill(hill, {

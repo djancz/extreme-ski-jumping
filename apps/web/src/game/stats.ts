@@ -1,4 +1,5 @@
 import { isRankedProfile, PROFILE_IDS } from '@esj/sim';
+import { countsOverall } from './hillgroups.ts';
 import {
   isCleanRecord,
   isCompetitiveRecord,
@@ -80,7 +81,7 @@ export function summarizeStats(entries: readonly JumpRecordEntry[]): StatsSummar
     s.totalDistanceM += e.distanceM;
     // ADR-0007: records — and therefore the headline stats — are clean, non-quarantined
     // jumps on a ranked profile (Sport or realistic) only.
-    if (!isRankableRecord(e) || !isRankedProfile(e.profileId)) continue;
+    if (!isRankableRecord(e) || !isRankedProfile(e.profileId) || !countsOverall(e.hillId)) continue;
     if (s.longestRankedM === null || e.distanceM > s.longestRankedM) s.longestRankedM = e.distanceM;
     if (s.bestRankedPoints === null || e.points > s.bestRankedPoints) s.bestRankedPoints = e.points;
   }

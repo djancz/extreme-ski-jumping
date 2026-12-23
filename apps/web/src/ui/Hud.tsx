@@ -12,6 +12,8 @@ import {
   type FlightControlMode,
 } from '../game/flight-control.ts';
 import { DIFFICULTY_LABELS, DIFFICULTY_TIERS, type DifficultyTier } from '../game/difficulty.ts';
+import { mileReached } from '../game/extreme.ts';
+import { HILL_GROUP_LABELS, HILL_GROUPS } from '../game/hillgroups.ts';
 import { recordTags } from '../game/stats.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import type { QualityTier } from '../scene/scene.ts';
@@ -555,6 +557,7 @@ function Hud({ engine }: { engine: GameEngine }) {
     }
   });
   const clean = hudMode === 'clean';
+  const mile = s.flownM === null ? null : mileReached(s.flownM, s.hsM);
   const running = !s.atStart && (s.phase === 'inrun' || s.phase === 'flight');
   const [menuOpen, setMenuOpen] = useState(true);
   const runKey = s.atStart ? 'start' : running ? 'run' : 'rest';
@@ -706,11 +709,18 @@ function Hud({ engine }: { engine: GameEngine }) {
               value={s.hillId}
               onChange={(e) => engine.setHill(e.target.value)}
             >
-              {hills.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} (HS{h.hsM})
-                </option>
-              ))}
+              {HILL_GROUPS.map((g) => {
+                const list = hills.filter((h) => h.group === g);
+                return list.length === 0 ? null : (
+                  <optgroup key={g} label={HILL_GROUP_LABELS[g]}>
+                    {list.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {/HS\d+$/.test(h.name) ? h.name : `${h.name} (HS${h.hsM})`}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
               {s.proceduralSeed !== null && (
                 <option value={s.hillId}>
                   {s.hillName} (HS{s.hsM}) · generated
@@ -924,7 +934,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               value={s.weather}
               onChange={(e) => engine.setWeather(e.target.value)}
             >
-              <option value="auto">auto — {WEATHERS[s.weatherActive].label.toLowerCase()}</option>
+              <option value="auto">auto — {s.weatherAutoLabel}</option>
               {WEATHER_IDS.map((w: WeatherId) => (
                 <option key={w} value={w}>
                   {WEATHERS[w].label}
@@ -1175,9 +1185,29 @@ function Hud({ engine }: { engine: GameEngine }) {
       <BalanceGauge engine={engine} upKey={kb('pitchUp')} downKey={kb('pitchDown')} />
 
       {s.atStart && !s.theater && (
-        <div className="start-card" data-testid="hud-start-card">
+        <div
+          className="start-card"
+          data-testid="hud-start-card"
+          style={
+            s.hillGroup === 'fictional' || s.hillGroup === 'giant'
+              ? { borderTop: `4px solid ${s.accent}` }
+              : undefined
+          }
+        >
           <div className="sc-head">
-            <h3>{s.hillName}</h3>
+            <h3>
+              {s.hillName}
+              {(s.hillGroup === 'fictional' || s.hillGroup === 'giant') && (
+                <span
+                  className="hill-badge"
+                  data-testid="hud-hill-badge"
+                  style={{ borderColor: s.accent, color: s.accent }}
+                >
+                  ✦ {s.hillGroup === 'giant' ? 'Giant' : 'Fictional'}
+                </span>
+              )}
+            </h3>
+            {s.tagline && <p className="sc-tagline">{s.tagline}</p>}
             <p className="dim">
               K {s.kM} is the construction point · HS {s.hsM} the hill size — land near K or beyond
             </p>
@@ -1247,7 +1277,19 @@ function Hud({ engine }: { engine: GameEngine }) {
         </div>
       )}
 
-      {s.phase === 'flight' && s.predDistanceM !== null && (
+      {s.flownM !== null && (
+        <div className="projection" data-testid="hud-flown">
+          <span className="big">{s.flownM.toFixed(0)}</span>
+          <span className="unit">m</span>
+          <span className="delta">of {s.hsM}</span>
+        </div>
+      )}
+      {mile !== null && (
+        <div className="toast" data-testid="hud-mile">
+          {mile}
+        </div>
+      )}
+      {s.phase === 'flight' && s.flownM === null && s.predDistanceM !== null && (
         <div className="projection" data-testid="hud-projection">
           <span className="big">≈ {s.predDistanceM.toFixed(0)}</span>
           <span className="unit">m</span>

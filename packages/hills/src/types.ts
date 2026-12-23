@@ -17,6 +17,10 @@ export interface HillProvenance {
 
 export type HillCategory = 'training' | 'normal' | 'large' | 'flying' | 'fictional' | 'extreme';
 
+/** Look of a fictional place (Phase 8): palette, sky and props. Presentation
+ *  only — the simulation never reads it. Absent = the alpine winter venue. */
+export type HillTheme = 'moon' | 'volcano' | 'canyon' | 'arctic';
+
 /** Wind regime a venue typically exhibits — the sim seeds magnitudes from this. */
 export interface WindRegime {
   /** Typical along-track component (m/s). Positive = headwind. */
@@ -71,6 +75,35 @@ export interface HillPhysicsOverrides {
 }
 
 /**
+ * A stretch of air over the landing hill with weather of its own (Phase 8).
+ * Distances run along the hill from the table edge, like jump distances. The
+ * zone fades in and out over its outer fifths, so nobody hits a wall of wind.
+ */
+export interface HillWindZone {
+  fromM: number;
+  toM: number;
+  /** Added along-track wind (m/s, + = headwind). */
+  alongMs?: number;
+  /** Added vertical wind (m/s, + = rising air). */
+  upMs?: number;
+  /** When set, the zone's wind swings between + and − with this period (s). */
+  periodS?: number;
+}
+
+/**
+ * Flight attitude on hills far beyond ski flying (Phase 8): the style band
+ * settles where the body glides furthest and rises to the landing attitude only
+ * over the last stretch. Absent = the band climbs evenly from table to HS.
+ */
+export interface HillGlide {
+  bandDeg: number;
+  /** Distance from the table over which the band settles (m, horizontal). */
+  settleM: number;
+  /** Distance before HS over which it rises for the landing (m, horizontal). */
+  flareM: number;
+}
+
+/**
  * Published competition-calculation data from FIS jury sheets, attached per hill
  * (M22 wind-factor pass). Until a hill carries this, scoring falls back to the
  * interpolated K-ladder in @esj/scoring and stays flagged [~].
@@ -92,6 +125,11 @@ export interface HillDefinition {
   geometry: HillGeometry;
   environment: HillEnvironment;
   physics?: HillPhysicsOverrides;
+  windZones?: HillWindZone[];
+  glide?: HillGlide;
+  theme?: HillTheme;
+  /** One line for the start card: what makes this hill special. */
+  tagline?: string;
   scoring?: HillScoring;
   provenance: HillProvenance;
   /** Human-readable provenance/design notes. */

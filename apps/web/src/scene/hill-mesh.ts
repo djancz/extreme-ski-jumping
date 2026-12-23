@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { createRng, hashString } from '@esj/shared';
 import type { BuiltHill } from '@esj/hills';
-import { corridorHalf, halfWidth, terrainFor } from './terrain.ts';
+import { corridorHalf, halfWidth, terrainFor, GIANT_HS_M, venueScale } from './terrain.ts';
 import { START_BAR } from './jumper-pose.ts';
+import { buildThemeProps, windZoneSigns } from './theme-props.ts';
+import { ALPINE, themeOf, type ThemeSpec } from './themes.ts';
 import { box, boxSpan, partsMesh, prism, type Part } from './mesh-kit.ts';
 import type { QualityTier } from './scene.ts';
 
@@ -23,8 +25,6 @@ import type { QualityTier } from './scene.ts';
 
 export { halfWidth };
 
-const TRACK = 0xf3f7fb;
-const INRUN_TRACK = 0xdbe8f5;
 const WALL = 0xe8eef4;
 /** WP8 steel/cladding palette: the inrun read as a dark navy pipe. */
 const CLAD = 0xd6dee6;
@@ -207,21 +207,54 @@ function terrainColumns(built: BuiltHill): number[] {
   return [...new Set(cols.map((v) => Math.round(v * 100) / 100))].sort((a, b) => a - b);
 }
 
+/** Heights above the slope at which the kilometre banners hang (m): the giant
+ *  hills are flown 20–130 m above the snow. */
+const MAST_BANNER_LIFTS = [8, 45, 95];
+
+/**
+ * Striped masts along the far side of a giant hill (Phase 8). A hundred metres
+ * above a plain white slope nothing moves past the eye; these do.
+ */
+function buildMasts(built: BuiltHill): THREE.Mesh | null {
+  const { hsM } = built.def;
+  if (hsM <= GIANT_HS_M) return null;
+  const m = built.poly.marks;
+  const t = terrainFor(built);
+  const stepM = hsM >= 2000 ? 125 : 62.5;
+  const segH = 14;
+  const parts: Part[] = [];
+  for (let d = stepM; d < hsM; d += stepM) {
+    const p = built.poly.atS(m.tableEdgeS + d);
+    const z = -(halfWidth(built, m.tableEdgeS + d) + 11);
+    const y0 = t.height(p.x, z) - 1;
+    // Lower toward both ends, where the flight itself is low.
+    const high = 120 * Math.min(1, d / (hsM * 0.12), (hsM - d) / (hsM * 0.12));
+    const n = Math.max(1, Math.round(high / segH));
+    for (let i = 0; i < n; i++)
+      parts.push(
+        boxSpan(1.1, y0 + i * segH, y0 + (i + 1) * segH, 1.1, p.x, z, i % 2 ? 0xf4f7fb : 0xe0302a),
+      );
+  }
+  const mesh = partsMesh(parts, 'giant-masts', 0.6);
+  return mesh;
+}
+
 /** Row offsets beyond the corridor edge (m), mirrored on both sides. */
 const ROW_OFFSETS = [0, 2, 5, 10, 17, 26, 38, 55, 80, 115, 160, 220, 300];
 
 function buildTerrain(built: BuiltHill, rng: () => number, grain: THREE.Texture): THREE.Mesh {
   const t = terrainFor(built);
-  const scale = Math.max(1, built.def.kM / 90);
+  const scale = venueScale(built);
   const cols = terrainColumns(built);
   const zMax = t.extent.maxZ;
   const pos: number[] = [];
   const col: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
-  const snow = new THREE.Color(0xeaf0f6);
-  const shade = new THREE.Color(0xc7d4e2);
-  const warm = new THREE.Color(0xf4f2ee);
+  const [lit, hollow, patch] = themeOf(built.def.theme).ground;
+  const snow = new THREE.Color(lit);
+  const shade = new THREE.Color(hollow);
+  const warm = new THREE.Color(patch);
   const c = new THREE.Color();
   let rowsPer = 0;
   for (const x of cols) {
@@ -278,8 +311,8 @@ function buildTrack(built: BuiltHill): THREE.Mesh {
   const col: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
-  const cTrack = new THREE.Color(TRACK);
-  const cInrun = new THREE.Color(INRUN_TRACK);
+  const cTrack = new THREE.Color(themeOf(built.def.theme).track);
+  const cInrun = new THREE.Color(themeOf(built.def.theme).inrunTrack);
   samples.forEach((q, i) => {
     const w = halfWidth(built, q.s);
     pos.push(q.x, q.y, -w, q.x, q.y, w);
@@ -615,10 +648,12 @@ function buildMarkings(built: BuiltHill): THREE.Group {
     for (let k = 0; k < 4; k++) col.push(c.r, c.g, c.b);
     idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
   };
-  const stepM = def.hsM > 400 ? 100 : 10;
-  for (let d = Math.ceil((def.kM * 0.5) / stepM) * stepM; d < def.hsM; d += stepM) {
+  const giant = def.hsM > GIANT_HS_M;
+  const stepM = giant ? 100 : 10;
+  const fromM = giant ? stepM : Math.ceil((def.kM * 0.5) / stepM) * stepM;
+  for (let d = fromM; d < def.hsM; d += stepM) {
     if (Math.abs(d - def.kM) < 1) continue;
-    addLine(d, blue, 0.18);
+    addLine(d, blue, giant ? 1.2 : 0.18);
   }
   addLine(def.kM, red, 0.4);
   addLine(def.hsM, white, 0.3);
@@ -646,21 +681,46 @@ function buildMarkings(built: BuiltHill): THREE.Group {
   // covered the athlete at touchdown; across the track they read as the
   // backdrop the jumper lands against (the broadcast view).
   const labelStep = Math.max(10, Math.ceil(def.hsM / 26 / 10) * 10);
-  const labels: { text: string; fg: string; bg: string; d: number }[] = [];
-  for (let d = Math.ceil((def.kM * 0.5) / labelStep) * labelStep; d < def.hsM - 2; d += labelStep) {
+  const labels: {
+    text: string;
+    fg: string;
+    bg: string;
+    d: number;
+    size?: number;
+    lift?: number;
+  }[] = [];
+  const labelFrom = giant ? labelStep : Math.ceil((def.kM * 0.5) / labelStep) * labelStep;
+  // Giant hills: a billboard every kilometre (every quarter on the 1 km hill).
+  const mileM = def.hsM >= 2000 ? 1000 : 250;
+  for (let d = labelFrom; d < def.hsM - 2; d += labelStep) {
     if (Math.abs(d - def.kM) < labelStep * 0.4) continue;
-    labels.push({ text: String(d), fg: '#16324f', bg: '#f4f7fb', d });
+    if (giant && d % mileM < labelStep * 0.4) continue;
+    labels.push({ text: String(d), fg: '#16324f', bg: '#f4f7fb', d, size: giant ? 2.6 : 1 });
   }
+  if (giant)
+    for (let d = mileM; d < def.hsM; d += mileM)
+      for (const lift of MAST_BANNER_LIFTS)
+        labels.push({
+          text: mileM === 1000 ? `${d / 1000} km` : `${d} m`,
+          fg: '#0d1822',
+          bg: '#ffd23c',
+          d,
+          size: 9,
+          lift,
+        });
   labels.push({ text: `K ${def.kM}`, fg: '#ffffff', bg: '#e0302a', d: def.kM });
   labels.push({ text: `HS ${def.hsM}`, fg: '#e0302a', bg: '#ffffff', d: def.hsM });
-  const used = labels.slice(-32);
-  const atlas = labelAtlas(used);
+  // The atlas holds 32 different texts; a banner may hang at several heights.
+  const texts = [...new Map(labels.map((l) => [l.text, l])).values()].slice(-32);
+  const used = labels.filter((l) => texts.some((t) => t.text === l.text));
+  const atlas = labelAtlas(texts);
   const bpos: number[] = [];
   const buv: number[] = [];
   const bidx: number[] = [];
-  const boardW = 2.6;
-  const boardH = 1.3;
-  used.forEach((l, i) => {
+  used.forEach((l) => {
+    const i = texts.findIndex((t) => t.text === l.text);
+    const boardW = 2.6 * (l.size ?? 1);
+    const boardH = 1.3 * (l.size ?? 1);
     const s = m.tableEdgeS + l.d;
     const p = poly.atS(s);
     const hw = halfWidth(built, s);
@@ -669,9 +729,9 @@ function buildMarkings(built: BuiltHill): THREE.Group {
     const v1 = 1 - (Math.floor(i / 4) * 128 + 4) / 1024;
     const v0 = 1 - (Math.floor(i / 4) * 128 + 124) / 1024;
     for (const side of [-1]) {
-      const z = side * (hw + 1.6);
+      const z = side * (hw + 1.6 + (l.size ?? 1) - 1);
       const ground = Math.max(t.height(p.x, z), p.y - 0.4);
-      const y0 = ground + 0.9;
+      const y0 = ground + 0.9 + (l.lift ?? 0);
       const dx = (boardW / 2) * Math.cos(p.angleRad);
       const dy = (boardW / 2) * Math.sin(p.angleRad);
       const b = bpos.length / 3;
@@ -699,8 +759,8 @@ function buildMarkings(built: BuiltHill): THREE.Group {
   g.add(boards);
 
   // Judges' tower beside the K point, on the far (−z) side, facing the hill.
-  const k = poly.atS(m.kPointS - def.kM * 0.15);
-  const zT = -(halfWidth(built, m.kPointS) + 16 * Math.sqrt(Math.max(1, def.kM / 90)));
+  const k = poly.atS(m.kPointS - Math.min(40, def.kM * 0.15));
+  const zT = -(halfWidth(built, m.kPointS) + 16 * Math.sqrt(venueScale(built)));
   const gT = t.height(k.x, zT);
   const hT = Math.max(9, k.y - gT + 8);
   const tower = partsMesh(judgesTowerParts(k.x, gT, hT, zT, k.angleRad), 'judges-tower', 0.65);
@@ -753,6 +813,7 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   const rng = createRng(hashString(built.def.id));
   const next = (): number => rng.next();
   const t = terrainFor(built);
+  const theme = themeOf(built.def.theme);
 
   // Texture noise has its own seeded stream, so it never shifts the layout.
   const texRng = createRng(hashString(built.def.id) ^ 0x5e0);
@@ -761,13 +822,18 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   group.add(buildTrack(built));
   group.add(buildInrun(built));
   group.add(buildMarkings(built));
+  for (const extra of [buildMasts(built), windZoneSigns(built), buildThemeProps(built)])
+    if (extra) group.add(extra);
 
   // Far valley floor below the terrain skirt, so the horizon never shows a hole.
   const yEnd = built.poly.ys[built.poly.pointCount - 1]!;
   const width = Math.max(6000, (t.extent.maxX - t.extent.minX) * 4);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(width, width),
-    new THREE.MeshStandardMaterial({ color: 0xdfe7ef, roughness: 1 }),
+    new THREE.MeshStandardMaterial({
+      color: theme.floor.color,
+      roughness: theme.floor.roughness,
+    }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set((t.extent.minX + t.extent.maxX) / 2, yEnd - 3, 0);
@@ -782,7 +848,7 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
     roughness: 1,
     flatShading: true,
   });
-  const range = new THREE.InstancedMesh(mountainGeometry(texNext), mountMat, 11);
+  const range = new THREE.InstancedMesh(mountainGeometry(texNext, theme.peaks), mountMat, 11);
   const mm = new THREE.Matrix4();
   const yawQ = new THREE.Quaternion();
   const yAxis = new THREE.Vector3(0, 1, 0);
@@ -812,13 +878,13 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
 }
 
 /** Snow-capped peak: unit cone (y −0.5…0.5) coloured by height with a jittered snowline. */
-export function mountainColor(t: number): number {
-  if (t < 0.3) return 0x7b8c9c; // forested/rocky foot, blue in the haze
-  if (t < 0.55) return 0x99a7b5; // bare rock
-  return 0xeef2f6; // snow
+export function mountainColor(t: number, peaks: ThemeSpec['peaks'] = ALPINE.peaks): number {
+  if (t < 0.3) return peaks[0]; // forested/rocky foot, blue in the haze
+  if (t < 0.55) return peaks[1]; // bare rock
+  return peaks[2]; // snow
 }
 
-function mountainGeometry(rng: () => number): THREE.BufferGeometry {
+function mountainGeometry(rng: () => number, peaks: ThemeSpec['peaks']): THREE.BufferGeometry {
   const g = new THREE.ConeGeometry(1, 1, 7, 4).toNonIndexed();
   const p = g.getAttribute('position');
   const cols = new Float32Array(p.count * 3);
@@ -826,7 +892,7 @@ function mountainGeometry(rng: () => number): THREE.BufferGeometry {
   // Colour per triangle (flat shading): jitter its mean height a little.
   for (let i = 0; i < p.count; i += 3) {
     const ty = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3 + 0.5;
-    c.setHex(mountainColor(ty + (rng() - 0.5) * 0.14));
+    c.setHex(mountainColor(ty + (rng() - 0.5) * 0.14, peaks));
     for (let k = 0; k < 3; k++) {
       cols[(i + k) * 3] = c.r;
       cols[(i + k) * 3 + 1] = c.g;

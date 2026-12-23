@@ -443,7 +443,8 @@ test.describe('playable prototype — full jump loop', () => {
     );
     // A clean jump carries no deviation tag — only its physics profile, since
     // these specs fly realistic and the default game is Sport (Phase 8).
-    for (const t of await book.locator('.stats-tag').allInnerTexts()) expect(t).toBe('realistic');
+    for (const t of await book.locator('.stats-tag').allInnerTexts())
+      expect(t.trim()).toBe('realistic');
     await page.screenshot({ path: '/tmp/esj/m5-shots/30-m21-record-book.png' });
 
     // P closes the book.

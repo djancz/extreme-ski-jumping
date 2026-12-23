@@ -1029,13 +1029,6 @@ b.minus {
 
 /* Instant takeoff read: verdict + milliseconds + push quality. Sits under
    the flight projection panel so the two never collide. */
-.toast.flash-perfect,
-.toast.flash-early,
-.toast.flash-late,
-.toast.flash-passive {
-  top: 26%;
-  white-space: nowrap;
-}
 .toast.flash-perfect {
   color: var(--esj-good);
 }
@@ -1244,6 +1237,19 @@ b.minus {
 }
 .start-card .sc-head {
   grid-column: 1 / -1;
+}
+.start-card .sc-tagline {
+  margin: 2px 0 4px;
+  font-size: 14px;
+}
+.hill-badge {
+  margin-left: 10px;
+  padding: 1px 9px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: middle;
 }
 .start-card .sc-turn {
   color: var(--esj-warn);

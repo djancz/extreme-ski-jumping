@@ -46,29 +46,59 @@ between; values beyond K130 are capped, not invented. Per-event jury sheets for 
 hills are downloadable FIS PDFs — replacing the remaining interpolations is a tracked
 follow-up (roadmap Phase 2).
 
+### Phase 8 additions (2026-12-23)
+
+Source: the FIS homologation database (fis-ski.com → Ski Jumping → Homologations), whose data
+rows print HS, K, gate and wind factors, h/n, α and β, and whose certificates (PDF) add the full
+profile. Used from it **[V]**: HS, K, wind factor, inrun angle γ, transition radius r₁, table
+angle α and length t. The start gate gives the certificate's v₀ at the table edge (flying hills:
+28.1 m/s instead of 30, the band this game's ski flying is calibrated to).
+
+| Hill                              |  HS |   K | Certificate | Wind factor | Ideal jump (Sport) |
+| --------------------------------- | --: | --: | ----------- | ----------: | -----------------: |
+| Horečky, Frenštát (CZE)           | 106 |  95 | 380/CZE     |        8.00 |              103 m |
+| Malinka, Wisła (POL)              | 134 | 120 | 106/POL     |       10.80 |              128 m |
+| Ještěd A, Liberec (CZE)           | 136 | 120 | 44/CZE      |       10.44 |              130 m |
+| Gross-Titlis, Engelberg (SUI)     | 140 | 125 | 117/SUI     |       10.44 |              134 m |
+| Lysgårdsbakken, Lillehammer (NOR) | 140 | 123 | 303/NOR     |        9.90 |              133 m |
+| Rukatunturi, Ruka (FIN)           | 142 | 120 | 61/FIN      |       11.70 |              133 m |
+| Heini Klopfer, Oberstdorf (GER)   | 235 | 200 | FLY1/GER    |       14.40 |              228 m |
+| Čerťák, Harrachov (CZE)           | 210 | 185 | none valid  |         [~] |              202 m |
+
+**The landing curves stay approximations [~].** The certified shape (almost flat under the
+table, steepest at P, flattening through K) was built and flown first; K landed within 1 m of the
+certificates. But the game's aerodynamics are calibrated on the simplified parabola: on the real
+shape every profile overshot HS by 9–25 %, and at lower gates the flight either clipped the knoll
+or rode the ground effect far past HS, with nothing in between. Using real landing profiles needs
+an aerodynamic recalibration of all hills. Until then the parabola is tuned per hill, like the
+first ten.
+
+Harrachov's flying hill has no valid certificate, so its geometry is a reconstruction and it
+carries no wind factor of its own. Vikersund keeps its profile (it is a calibration anchor); its
+HS, K and wind factor were re-checked against certificate FLY4/NOR.
+
 ## Still planned (research done, implementation deferred)
 
-| Hill                   | Location         | Category   |      HS |      K | Note                                         |
-| ---------------------- | ---------------- | ---------- | ------: | -----: | -------------------------------------------- |
-| Lysgårdsbakken         | Lillehammer, NOR | Large      |     140 |    123 | HS/K verified; awaiting visual identity pass |
-| Gross-Titlis-Schanze   | Engelberg, SUI   | Large      |     140 |    125 | HS verified (FIS calendar)                   |
-| Malinka                | Wisła, POL       | Large      |     134 |    120 | HS verified (FIS calendar)                   |
-| Heini-Klopfer-Schanze  | Oberstdorf, GER  | Ski flying |     235 |    200 |                                              |
-| Čerťák (mamut)         | Harrachov, CZE   | Ski flying |     210 |    185 |                                              |
-| Ruka                   | Kuusamo, FIN     | Large      |     142 |    120 | wind-factor sheet anchor [V]                 |
-| Normal hills at venues | various          | Normal     | ~94–106 | ~90–95 | per-venue research needed                    |
+| Hill                   | Location | Category |      HS |      K | Note                      |
+| ---------------------- | -------- | -------- | ------: | -----: | ------------------------- |
+| Normal hills at venues | various  | Normal   | ~94–106 | ~90–95 | per-venue research needed |
 
 ## Fictional / extreme hills (designed for the game)
 
-| Hill                |   HS | Concept                                       | Honest physics note                             |
-| ------------------- | ---: | --------------------------------------------- | ----------------------------------------------- |
-| Rookie Valley       |   20 | First-ever jump; teaches takeoff; flight ~1 s | fully feasible                                  |
-| Alpine Monster      |  350 | Beyond ski flying; steep forgiving landing    | near-feasible; landing speed extreme            |
-| Gravity's Edge      |  500 | Cliff-line takeoff, glacier landing           | flight ~25 s; terrain-matched glide             |
-| The Leviathan       |  750 | Two-mountain crossing over a fjord            | terminal-glide-limited flight                   |
-| The Kilometer       | 1000 | The mythical 1 km barrier challenge           | flight ~60 s+; landing must slope-match glide   |
-| Beyond Human Limits | 2000 | Volcanic caldera leap                         | survival depends on profile design              |
-| The Abyss           | 5000 | Spec-named mega-leap into fog                 | open-air physics display; crash-prone by design |
+Shipped:
+
+| Hill          |   HS | What makes it special                                    | Physics                |
+| ------------- | ---: | -------------------------------------------------------- | ---------------------- |
+| Rookie Valley |   20 | First-ever jump; teaches the takeoff; flight ~1 s        | honest                 |
+| Moon Base     |   60 | Slow, high and long flight under a glass dome            | gravity ×0.35, labeled |
+| Ice Floe      |   70 | Glazed inrun (μ 0.012), run-out on the frozen sea        | honest                 |
+| Windy Alley   |   80 | Headwind, tailwind, headwind in a canyon                 | honest, wind zones     |
+| The Volcano   |  110 | Rising air over hot vents lifts the jumper in mid-flight | honest, wind zone      |
+| The Kilometer | 1000 | The 1 km barrier, ~30 s in the air                       | honest, wind zones     |
+| The Abyss     | 5000 | Endurance: ~150 s of calm and wild stretches             | honest, wind zones     |
+
+Ideas not built: Alpine Monster HS350, Gravity's Edge HS500, The Leviathan HS750, Beyond Human
+Limits HS2000.
 
 Names/sizes are proposals. Extreme hills use the `extreme` tuning profile; any deviation
 switch (gravity/density scale) is displayed on the hill card. See docs/physics.md §6 for

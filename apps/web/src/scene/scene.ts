@@ -7,6 +7,9 @@ import { cameraRig, followStep, ridesWithJumper, speedFovK, type CameraMode } fr
 import { JumperRig } from './jumper.ts';
 import { DebugOverlay } from './debug-overlay.ts';
 import { GustStreaks } from './gust-streaks.ts';
+import { SPINNER } from './theme-props.ts';
+import { themeOf } from './themes.ts';
+import { venueScale } from './terrain.ts';
 import { Windsock } from './windsock.ts';
 import { planEnvironment, type EnvironmentPlan } from './environment.ts';
 import { buildEnvironmentGroup } from './environment-mesh.ts';
@@ -127,6 +130,8 @@ export class GameScene {
   private windsock: Windsock | null = null;
   private readonly gusts = new GustStreaks();
   private gustMs = 0;
+  /** Windmill rotors of the current hill, turned by its wind. */
+  private spinners: THREE.Object3D[] = [];
   private readonly screenV = new THREE.Vector3();
   private targetMarker: THREE.LineSegments | null = null;
   private ribbon: THREE.Group | null = null;
@@ -408,7 +413,7 @@ export class GameScene {
     }
     if (!this.built || this.gfx.dressingScale <= 0) return; // dressing off
     this.envPlan = planEnvironment(this.built, this.gfx.envTier, this.gfx.dressingScale);
-    this.envGroup = buildEnvironmentGroup(this.envPlan);
+    this.envGroup = buildEnvironmentGroup(this.envPlan, themeOf(this.built.def.theme));
     this.scene.add(this.envGroup);
   }
 
@@ -465,6 +470,7 @@ export class GameScene {
     this.hillGroup = buildHillGroup(built);
     applySurfaceDetail(this.hillGroup, this.gfx.envTier);
     this.scene.add(this.hillGroup);
+    this.spinners = this.hillGroup.getObjectsByProperty('name', SPINNER);
 
     // K-point windsock — visual feedback for the wind field (side of track).
     const k = built.poly.atS(built.poly.marks.kPointS);
@@ -856,7 +862,7 @@ export class GameScene {
   /** Hills differ in scale; the kick amplitude rides along so proto-100 and
    * Kulm get the same perceived punch. */
   private juiceScale(): number {
-    return this.built ? Math.max(1, this.built.def.kM / 90) : 1;
+    return this.built ? venueScale(this.built) : 1;
   }
 
   /** Kick for a takeoff push — a subtle pop so flight "starts" physically. */
@@ -990,6 +996,7 @@ export class GameScene {
     const rig = cameraRig(cameraMode, view, this.built);
     this.jumper.setFirstPerson(rig.firstPerson);
     this.windsock?.setWind(wind.alongMs, wind.verticalMs, dt);
+    for (const r of this.spinners) r.rotation.z -= dt * (0.7 + 0.55 * wind.alongMs);
     this.gusts.update(view.x, view.y, view.phase === 'flight' ? this.gustMs : 0, dt);
 
     this.desiredPos.set(rig.pos.x, rig.pos.y, rig.pos.z);

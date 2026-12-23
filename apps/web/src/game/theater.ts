@@ -114,9 +114,16 @@ export class ReplayTheater {
  * `tick`, so the line draws itself along playback. All phases included — the
  * inrun approach frames the whole jump.
  */
+/** Most trail points handed to the scene (its buffer holds 4096). */
+export const TRAIL_POINTS_MAX = 3600;
+
 export function theaterTrailPoints(file: ReplayFile, tick: number): { x: number; y: number }[] {
   const pts: { x: number; y: number }[] = [];
-  for (const s of file.snapshots) {
+  // Minutes-long flights carry tens of thousands of snapshots; the trail buffer
+  // holds about four thousand points. A fixed stride keeps playback appending.
+  const stride = Math.max(1, Math.ceil(file.snapshots.length / TRAIL_POINTS_MAX));
+  for (let i = 0; i < file.snapshots.length; i += stride) {
+    const s = file.snapshots[i]!;
     if (s.tick > tick) break;
     pts.push({ x: s.x, y: s.y });
   }

@@ -58,12 +58,21 @@ test.describe('extreme & sandbox modes (M27)', () => {
     const hillId = await page.evaluate(
       () => document.querySelector<HTMLSelectElement>('[data-testid="hud-hill-select"]')!.value,
     );
-    expect(['kulm-235', 'planica-240', 'vikersund-240', 'abyss-5000']).toContain(hillId);
+    const ladder = [
+      'harrachov-210',
+      'klopfer-235',
+      'kulm-235',
+      'planica-240',
+      'vikersund-240',
+      'kilometer-1000',
+      'abyss-5000',
+    ];
+    expect(ladder).toContain(hillId);
     // The hill picker offers the ladder only.
     const options = await page.evaluate(
       () => document.querySelectorAll('[data-testid="hud-hill-select"] option').length,
     );
-    expect(options).toBe(4);
+    expect(options).toBe(ladder.length);
     // The scoreboard says the truth about records here.
     await expect(page.getByTestId('hud-info')).toContainText('records quarantined');
     await page.screenshot({ path: '/tmp/esj/m5-shots/37-extreme.png' });

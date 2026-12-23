@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { HILL_CATALOG } from '@esj/hills';
-import { challengeFor, extremeLadder, isExtremeLadderHill, judgeChallenge } from './extreme.ts';
+import {
+  challengeFor,
+  extremeLadder,
+  isExtremeLadderHill,
+  isRoomHill,
+  judgeChallenge,
+  mileReached,
+} from './extreme.ts';
 
 describe('extreme mode (M27)', () => {
   it('the ladder holds exactly the flying + extreme hills, smallest first', () => {
@@ -8,9 +15,12 @@ describe('extreme mode (M27)', () => {
     const ladder = extremeLadder(all);
     expect(ladder.every((h) => isExtremeLadderHill(h))).toBe(true);
     expect(ladder.map((h) => h.id)).toEqual([
+      'harrachov-210',
+      'klopfer-235',
       'kulm-235',
       'planica-240',
       'vikersund-240',
+      'kilometer-1000',
       'abyss-5000',
     ]);
     // The ordinary hills (and the training hill) are not on the ladder.
@@ -38,5 +48,26 @@ describe('extreme mode (M27)', () => {
     expect(judgeChallenge(ch, { distanceM: 190, outcome: 'landed' }).label).toContain(
       '10.0 m short',
     );
+  });
+});
+
+describe('giant hills (Phase 8)', () => {
+  it('stay out of multiplayer rooms, everything else can be flown there', () => {
+    const barred = Object.values(HILL_CATALOG).filter((h) => !isRoomHill(h));
+    expect(barred.map((h) => h.id)).toEqual(['kilometer-1000', 'abyss-5000']);
+  });
+
+  it('celebrate their billboards for a moment', () => {
+    expect(mileReached(999, 5000)).toBeNull();
+    expect(mileReached(1010, 5000)).toBe('1 km!');
+    expect(mileReached(1200, 5000)).toBeNull();
+    expect(mileReached(3001, 5000)).toBe('3 km!');
+    expect(mileReached(260, 1000)).toBe('250 m!');
+    expect(mileReached(30, 1000)).toBeNull();
+  });
+
+  it('The Kilometer has a bar set by a rival who really flew it', () => {
+    const ch = challengeFor(HILL_CATALOG['kilometer-1000']!, 'sport');
+    expect(ch.targetM).toBeGreaterThan(800);
   });
 });

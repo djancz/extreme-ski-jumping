@@ -25,6 +25,19 @@ import type { BuiltHill } from '@esj/hills';
  * broadcast lanes stay open; cameras additionally clamp to this height.
  */
 
+/**
+ * How much bigger than a K90 normal hill a venue is drawn: camera distances,
+ * terrain features, clearances. Capped just above ski flying — on the giant
+ * hills the jumper is still 1.8 m tall, and a camera 46× further out than on a
+ * normal hill showed a dot over a featureless plane (Phase 8).
+ */
+export function venueScale(built: BuiltHill): number {
+  return Math.min(2.4, Math.max(1, built.def.kM / 90));
+}
+
+/** Hills far beyond ski flying: sparser markings, bigger boards, live distance. */
+export const GIANT_HS_M = 400;
+
 /** Half-width of the jump track at arc position s (m). */
 export function halfWidth(built: BuiltHill, s: number): number {
   const m = built.poly.marks;
@@ -88,7 +101,7 @@ export interface Terrain {
 
 /** Minimum gap between the inrun deck and the ground (m). */
 export function inrunClearanceM(built: BuiltHill): number {
-  return 2.2 + built.def.kM * 0.012; // ~3.3 m at K90, ~4.6 m at K200
+  return 2.2 + Math.min(300, built.def.kM) * 0.012; // ~3.3 m at K90, ~4.6 m at K200
 }
 
 const cache = new WeakMap<BuiltHill, Terrain>();
@@ -104,7 +117,7 @@ export function terrainFor(built: BuiltHill): Terrain {
   const yEnd = poly.ys[n - 1]!;
   const edge = built.tableEdge;
   const span = xEnd - x0;
-  const scale = Math.max(1, built.def.kM / 90);
+  const scale = venueScale(built);
   const clear = inrunClearanceM(built);
   const landingStart = (built.def.geometry.landingStartAngleDeg * Math.PI) / 180;
   // Natural slope under the inrun: a little gentler than the knoll.

@@ -142,6 +142,40 @@ slower than it) produce violent catches / huge hang-time and flat-landing conseq
 emergent, not scripted. Any non-real switch (gravityScale…) is explicit config labeled in
 UI and excluded from competitive records.
 
+**Phase 8 (2026-12-23).** The Abyss contradicted this section: its slope lay at 20–16°, so
+every glide hit it after ~227 m. The giant hills now start at 40° (air opens under the
+jumper) and flatten to 29–30° at K (the slope comes back). Measured in Sport: ideal pilot
+4 998 m median on HS5000 in ~150 s, 1 009 m on HS1000 in ~30 s. Two data-driven additions
+make that possible: `glide` lets the style band settle at the best glide (30°) and rise only
+before the landing, and `windZones` places stretches of steady, swinging, rising or sinking
+air along the hill.
+
+## 6a. Balance (Sport profile) — Phase 8, ADR-0017
+
+Profiles with a `balance` block replace the kinematic attitude by a body with inertia in an
+unstable equilibrium. With `e` the deviation from the trimmed attitude (deg, + leaning back):
+
+`e″ = λ²(q/q₀)·e − c·e′ + A·pitch + G(q/q₀)·gust`
+
+λ 1.7 /s, c 1.2 /s, A 95 deg/s², G 10 deg/s² per m/s, q₀ = ½·1.25·26² Pa — all [~→cal]. The
+trim rotates from the table into the style band within 0.6 s and follows the airflow. Balance
+is lost at 20° over the tips or 17° over the back. A push mistimed by 100 ms leaves 11 deg/s
+of rotation (early: forward). At touchdown the unsteadiness `|e + 0.15·e′|` must stay under 7°
+for a telemark and under 14° to stand.
+
+Gates (`sport-gates.ts`, run by `cli.ts check`, 40 jumps per pilot and hill; all pass):
+
+| Pilot                      | Target                       | Measured           |
+| -------------------------- | ---------------------------- | ------------------ |
+| Ideal                      | never falls, HS −8…+3 %      | 0 % falls, −7…+2 % |
+| No input, HS90 and larger  | falls ≥ 80 %                 | 88–100 %           |
+| Human model (210 ms delay) | falls ≤ 10 % / 25 % (flying) | 0 %                |
+| Beginner assist, no input  | never falls                  | 0 %                |
+| Takeoff ±100 ms            | costs 5–15 %                 | 8 %                |
+
+`realistic`, `arcade` and `extreme` have no such block and are pinned bit for bit by
+`profile-freeze.test.ts`.
+
 ## 7. Calibration anchors & status (Milestone 3 deliverables)
 
 Headless sweeps fit [seed] parameters against **[verified]** anchors. Ground truth is the

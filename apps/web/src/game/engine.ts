@@ -57,7 +57,13 @@ import {
 } from './flight-control.ts';
 import { bestFor, createRecordStore, isRecord, type JumpRecordEntry } from './records.ts';
 import { ReplayTheater, theaterTrailPoints, THEATER_SPEEDS, type TheaterSpeed } from './theater.ts';
-import { isWeatherId, WEATHERS, weatherForAuto, type WeatherId } from './weather.ts';
+import {
+  isWeatherId,
+  WEATHERS,
+  weatherForAuto,
+  type WeatherId,
+  type WeatherSpec,
+} from './weather.ts';
 import {
   buildMeet,
   compPlayerRank,
@@ -123,9 +129,13 @@ import {
   type SandboxKey,
   type SandboxParams,
 } from './sandbox.ts';
+import { fictionalLabels, hillGroup, type HillGroup } from './hillgroups.ts';
+import { themeOf } from '../scene/themes.ts';
 import {
   challengeFor,
   extremeLadder,
+  GIANT_HS_M,
+  isRoomHill,
   isExtremeLadderHill,
   judgeChallenge,
   type ExtremeChallenge,
@@ -386,6 +396,13 @@ export interface HudSnapshot {
   hillName: string;
   kM: number;
   hsM: number;
+  hillGroup: HillGroup;
+  /** What makes a fictional or giant hill special (start card). */
+  tagline: string | null;
+  /** Accent colour of the hill's theme (CSS). */
+  accent: string;
+  /** What 'auto' weather means here. */
+  weatherAutoLabel: string;
   profileId: ProfileId;
   labels: string[];
   phase: PhaseId;
@@ -435,6 +452,8 @@ export interface HudSnapshot {
   landing: { distanceM: number; outcome: LandingOutcome; crashed: boolean; timeS: number } | null;
   /** Projected landing distance if current style is held (flight only). */
   predDistanceM: number | null;
+  /** Giant hills in flight: distance flown so far (m); null elsewhere. */
+  flownM: number | null;
   /** Telemark stance registered — the press landed (lock-in feedback). */
   telemarkLocked: boolean;
   /** Post-jump causal-feedback attribution (set once the jump is scored). */
@@ -838,7 +857,7 @@ export class GameEngine {
     this.assist = this.readAssist();
     this.weatherPref = this.readWeatherPref();
     this.saveCareer(); // M37: persist the profile on boot (fresh or loaded)
-    this.scene.applyWeather(WEATHERS[this.weatherId()]);
+    this.scene.applyWeather(this.weatherSpec());
     this.sim = this.createSim();
     this.newRecorder();
     // Every jump waits on the start bar for the player's go (Phase 7 review
@@ -1264,7 +1283,7 @@ export class GameEngine {
     this.hillId = id;
     this.scene.setHill(this.built());
     // 'auto' weather is per-hill identity — restage after the swap.
-    this.scene.applyWeather(WEATHERS[this.weatherId()]);
+    this.scene.applyWeather(this.weatherSpec());
     this.refreshChallenge();
     this.restart();
     if (parseProcSeed(id) === null) this.mp.fetchRecords(id); // M34 (no-op while offline)
@@ -1411,7 +1430,7 @@ export class GameEngine {
       if (first) {
         this.hillId = first.id;
         this.scene.setHill(this.built());
-        this.scene.applyWeather(WEATHERS[this.weatherId()]);
+        this.scene.applyWeather(this.weatherSpec());
       }
     }
     // M39: generated hills belong to sandbox — leaving sandbox parks you on
@@ -1419,7 +1438,7 @@ export class GameEngine {
     if (mode !== 'sandbox' && parseProcSeed(this.hillId) !== null) {
       this.hillId = 'rookie-valley';
       this.scene.setHill(this.built());
-      this.scene.applyWeather(WEATHERS[this.weatherId()]);
+      this.scene.applyWeather(this.weatherSpec());
     }
     // M40: ranking modes never fly a ghost — it drops off with the mode.
     if (!GHOST_MODES.includes(mode)) {
@@ -1514,7 +1533,7 @@ export class GameEngine {
     if (this.hillId === id) return;
     this.hillId = id;
     this.scene.setHill(this.built());
-    this.scene.applyWeather(WEATHERS[this.weatherId()]);
+    this.scene.applyWeather(this.weatherSpec());
     this.refreshChallenge();
   }
 
@@ -1944,6 +1963,13 @@ export class GameEngine {
   }
 
   /** The condition actually on screen ('auto' resolves per hill identity). */
+  /** Light and sky in force: on 'auto' a fictional place brings its own. */
+  private weatherSpec(): WeatherSpec {
+    const shown = this.sceneHill === null ? this.hillDef() : this.builtFor(this.sceneHill).def;
+    const own = themeOf(shown.theme).sky;
+    return this.weatherPref === 'auto' && own ? own : WEATHERS[this.weatherId()];
+  }
+
   weatherId(): WeatherId {
     return this.weatherPref === 'auto' ? weatherForAuto(this.hillId) : this.weatherPref;
   }
@@ -1956,7 +1982,7 @@ export class GameEngine {
     } catch {
       /* private mode */
     }
-    this.scene.applyWeather(WEATHERS[this.weatherId()]);
+    this.scene.applyWeather(this.weatherSpec());
     this.notify();
   }
 
@@ -1988,10 +2014,15 @@ export class GameEngine {
   }
 
   /** Hill choices. Extreme mode flies the ladder only, smallest first. */
-  listHills(mode: GameMode = 'quick'): { id: string; name: string; hsM: number }[] {
+  listHills(
+    mode: GameMode = 'quick',
+  ): { id: string; name: string; hsM: number; group: HillGroup }[] {
     const all = Object.values(HILL_CATALOG);
-    const shown = mode === 'extreme' ? extremeLadder(all) : all;
-    return shown.map((h) => ({ id: h.id, name: h.name, hsM: h.hsM }));
+    const inRoom = this.mp.getSnapshot().code !== null;
+    const shown = (mode === 'extreme' ? extremeLadder(all) : all).filter(
+      (h) => !inRoom || isRoomHill(h),
+    );
+    return shown.map((h) => ({ id: h.id, name: h.name, hsM: h.hsM, group: hillGroup(h) }));
   }
 
   // ── HUD store (useSyncExternalStore contract) ────────────────────────────
@@ -2051,7 +2082,7 @@ export class GameEngine {
     if (this.sceneHill === id) return;
     this.sceneHill = id;
     this.scene.setHill(this.builtFor(id ?? this.hillId));
-    this.scene.applyWeather(WEATHERS[this.weatherId()]);
+    this.scene.applyWeather(this.weatherSpec());
   }
 
   /** Stop following: the scene returns to OUR hill and our own idle view. */
@@ -2669,7 +2700,8 @@ export class GameEngine {
     // M27 honesty: the attribution runs are standard-config counterfactual sims;
     // under sandbox physics they would explain a jump by numbers that never
     // applied. No attribution beats a dishonest one.
-    if (this.mode === 'sandbox') {
+    // Giant hills: three more minutes-long flights would freeze the landing.
+    if (this.mode === 'sandbox' || this.hillDef().hsM > GIANT_HS_M) {
       this.attribution = null;
       return;
     }
@@ -2762,9 +2794,16 @@ export class GameEngine {
       hillName: def.name,
       kM: def.kM,
       hsM: def.hsM,
+      hillGroup: hillGroup(def),
+      tagline: def.tagline ?? null,
+      accent: themeOf(def.theme).accent,
+      weatherAutoLabel: this.weatherSpec().label.toLowerCase(),
       profileId: this.profileId,
       labels: [
-        ...tuningLabels(this.profile(), def.physics ?? {}),
+        // A fictional hill's own gravity is what the hill IS, stated once here
+        // with where its records live; elsewhere deviations stay warnings.
+        ...tuningLabels(this.profile(), hillGroup(def) === 'fictional' ? {} : (def.physics ?? {})),
+        ...fictionalLabels(def),
         // M20 honesty (ADR-0007): assisted jumps are tagged, never ranked.
         ...(this.assist !== 'off' ? [`assist ${this.assist} — not PB-eligible`] : []),
         // M27 honesty: quarantined modes say so on the scoreboard itself.
@@ -2808,6 +2847,10 @@ export class GameEngine {
       assistHint: this.fallStreak >= ASSIST_HINT_FALLS && this.assist === 'off',
       landing: this.landing,
       predDistanceM: this.curr.phase === 'flight' ? this.predSmoothed : null,
+      flownM:
+        s.phase === 'flight' && def.hsM > GIANT_HS_M
+          ? Math.max(0, s.trackS - this.built().poly.marks.tableEdgeS)
+          : null,
       // The lock lasts exactly as long as the stance does (it used to linger
       // 1.2 s after a 0.45 s stance had already expired — review P9).
       telemarkLocked:
