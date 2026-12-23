@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { CLASSIC_LIGHT } from './storage.ts';
 
 /**
  * M29 multiplayer lobby E2E (ADR-0014 first slice): two real browser pages
@@ -35,6 +36,7 @@ async function boot(page: Page, url = '/'): Promise<void> {
 }
 
 test.describe('multiplayer lobby (M29)', { tag: '@heavy' }, () => {
+  test.use({ storageState: CLASSIC_LIGHT });
   // @heavy: multi-context WebGL specs get the uncontended second e2e pass.
   test('two browsers meet in a created room through the production UI', async ({ browser }) => {
     const a = await browser.newPage(); // newPage per test context isolation is fine here

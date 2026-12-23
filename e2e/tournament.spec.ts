@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { CLASSIC_LIGHT } from './storage.ts';
 
 /**
  * M36 tournament E2E (ADR-0015): one human flies the whole Four Hills event
@@ -181,6 +182,7 @@ const newEventAfterR = async (page: Page, oldSeed: number): Promise<void> => {
 };
 
 test.describe('four hills tournament (M36)', { tag: '@heavy' }, () => {
+  test.use({ storageState: CLASSIC_LIGHT });
   test('a human completes the whole event; standings recompute from cells', async ({ page }) => {
     test.setTimeout(600_000);
     await boot(page);

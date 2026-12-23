@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, openSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { CLASSIC_LIGHT } from './storage.ts';
 
 /**
  * M38 ghost-field E2E (ADR-0015): verified multiplayer jumps become GUEST
@@ -72,6 +73,7 @@ async function boot(page: Page, url: string): Promise<void> {
 }
 
 test.describe('ghost fields from the verified ledger (M38)', { tag: '@heavy' }, () => {
+  test.use({ storageState: CLASSIC_LIGHT });
   test('a server-validated match enters the cup hill boards as labelled guests', async ({
     browser,
   }) => {

@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, openSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { expect, test, type Page } from '@playwright/test';
+import { CLASSIC_LIGHT } from './storage.ts';
 
 /**
  * M34 persistence E2E: the history a match writes is FILE state, not
@@ -44,6 +45,7 @@ async function boot(page: Page, url: string): Promise<void> {
 }
 
 test.describe('persistent history (M34)', { tag: '@heavy' }, () => {
+  test.use({ storageState: CLASSIC_LIGHT });
   test('records and match history survive a full server restart', async ({ browser }) => {
     test.setTimeout(360_000);
     const dir = mkdtempSync(`${tmpdir()}/esj-m34-`);

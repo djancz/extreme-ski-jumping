@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { CLASSIC_LIGHT } from './storage.ts';
 
 /**
  * M30 match E2E (ADR-0014): two real browsers play a full scored round
@@ -54,6 +55,7 @@ async function boot(page: Page, url = '/'): Promise<void> {
 }
 
 test.describe('scored mp round (M30)', { tag: '@heavy' }, () => {
+  test.use({ storageState: CLASSIC_LIGHT });
   // @heavy: opens 2–3 WebGL contexts and runs minutes long — the e2e script
   // runs tagged specs in a separate, uncontended Playwright pass.
   test('two pilots complete a server-scored round; a spectator follows live', async ({
@@ -242,6 +244,7 @@ test.describe('scored mp round (M30)', { tag: '@heavy' }, () => {
 });
 
 test.describe('dropout & seat reclaim (M32)', { tag: '@heavy' }, () => {
+  test.use({ storageState: CLASSIC_LIGHT });
   test('a dropped pilot reclaims their seat; standings survive; the comp completes', async ({
     browser,
   }) => {

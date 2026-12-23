@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { CLASSIC_CONTROLS } from './e2e/storage.ts';
 
 /**
  * Milestone 5 E2E: drives the real game client in headless Chromium
@@ -21,32 +22,6 @@ const WEB_PORT = Number(process.env['ESJ_E2E_WEB_PORT'] ?? 5173);
  *  server is started with the matching VITE_ESJ_MP_PORT. */
 const MP_PORT = Number(process.env['ESJ_E2E_MP_PORT'] ?? 8787);
 const BASE_URL = `http://localhost:${WEB_PORT}`;
-
-/**
- * Phase 7: the feature suites predate the one-button scheme and script the
- * CLASSIC controls — hold-and-release takeoff, manual V, direct pitch keys,
- * no start bar — and the full (always-on) HUD, all still shipped as player
- * options. The default scheme has
- * its own spec (controls.spec.ts), which starts from empty storage.
- */
-const CLASSIC_CONTROLS = {
-  cookies: [],
-  origins: [
-    {
-      origin: BASE_URL,
-      localStorage: [
-        { name: 'esj-takeoff', value: 'hold' },
-        { name: 'esj-vstyle', value: 'manual' },
-        { name: 'esj-startbar', value: 'off' },
-        { name: 'esj-flight-control', value: 'keyboard' },
-        { name: 'esj-hud', value: 'full' },
-        // The default game is Sport since Phase 8 (balance.spec.ts); the feature
-        // suites script the older kinematic flight.
-        { name: 'esj-physics', value: 'realistic' },
-      ],
-    },
-  ],
-};
 
 export default defineConfig({
   testDir: './e2e',
