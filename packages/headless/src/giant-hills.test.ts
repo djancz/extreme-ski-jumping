@@ -32,11 +32,32 @@ describe('giant hills (Phase 8)', () => {
     expect(j.crashed).toBe(false);
   });
 
+  it('the summits (Phase 9): an ideal pilot stands far down, in the thin air of the peak', () => {
+    for (const [id, minM, minS, maxS] of [
+      ['montblanc-2000', 1700, 38, 60],
+      ['k2-3200', 2100, 38, 75],
+    ] as const) {
+      const j = fly(id, 41);
+      expect(j.crashed, id).toBe(false);
+      expect(j.distanceM, id).toBeGreaterThan(minM);
+      expect(j.timeOfFlightS!, id).toBeGreaterThan(minS);
+      expect(j.timeOfFlightS!, id).toBeLessThan(maxS);
+    }
+  });
+
+  it('Mount Everest can be flown to the end', { timeout: 60_000 }, () => {
+    const j = fly('everest-8849', 41, { maxTimeS: 500 });
+    expect(j.crashed).toBe(false);
+    expect(j.distanceM).toBeGreaterThan(6000);
+    // Half the air: the fastest hill in the game by far.
+    expect(j.maxSpeedMs * 3.6).toBeGreaterThan(190);
+  });
+
   it('and nobody gets there without balancing', () => {
-    for (const id of ['kilometer-1000', 'abyss-5000']) {
+    for (const id of ['kilometer-1000', 'montblanc-2000', 'k2-3200', 'abyss-5000']) {
       const j = fly(id, 3, { handsOff: true });
       expect(j.crashed, id).toBe(true);
-      expect(j.distanceM, id).toBeLessThan(500);
+      expect(j.distanceM, id).toBeLessThan(catalogHill(id).hsM * 0.6);
     }
   });
 });

@@ -102,11 +102,12 @@ describe('hill builder', () => {
   });
 
   it('every real-world hill carries its published wind factor (M22 honesty gate)', () => {
-    // Fictional venues (ESJ/???) legitimately fall back to the [~] ladder;
+    // Fictional venues (ESJ/???, and the made-up hills on real summits)
+    // legitimately fall back to the [~] ladder;
     // a real hill without a jury-sheet factor would silently present an
     // interpolation as the venue's published value.
     for (const hill of Object.values(HILL_CATALOG)) {
-      if (hill.country === 'ESJ' || hill.country === '???') {
+      if (hill.country === 'ESJ' || hill.country === '???' || hill.category === 'extreme') {
         expect(hill.scoring, `${hill.id}: fictional hill must NOT carry a factor`).toBeUndefined();
         continue;
       }

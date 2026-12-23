@@ -21,7 +21,10 @@ describe('extreme mode (M27)', () => {
       'planica-240',
       'vikersund-240',
       'kilometer-1000',
+      'montblanc-2000',
+      'k2-3200',
       'abyss-5000',
+      'everest-8849',
     ]);
     // The ordinary hills (and the training hill) are not on the ladder.
     expect(isExtremeLadderHill(HILL_CATALOG['proto-100']!)).toBe(false);
@@ -54,7 +57,13 @@ describe('extreme mode (M27)', () => {
 describe('giant hills (Phase 8)', () => {
   it('stay out of multiplayer rooms, everything else can be flown there', () => {
     const barred = Object.values(HILL_CATALOG).filter((h) => !isRoomHill(h));
-    expect(barred.map((h) => h.id)).toEqual(['kilometer-1000', 'abyss-5000']);
+    expect(barred.map((h) => h.id)).toEqual([
+      'kilometer-1000',
+      'montblanc-2000',
+      'k2-3200',
+      'abyss-5000',
+      'everest-8849',
+    ]);
   });
 
   it('celebrate their billboards for a moment', () => {

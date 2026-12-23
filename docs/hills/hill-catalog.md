@@ -95,7 +95,17 @@ Shipped:
 | Windy Alley   |   80 | Headwind, tailwind, headwind in a canyon                 | honest, wind zones     |
 | The Volcano   |  110 | Rising air over hot vents lifts the jumper in mid-flight | honest, wind zone      |
 | The Kilometer | 1000 | The 1 km barrier, ~30 s in the air                       | honest, wind zones     |
+| Mont Blanc    | 2000 | Thin air of 4 807 m, warm rising wind, ~50 s             | honest, wind zones     |
+| K2            | 3200 | The wildest wind, 8 611 m, ~60 s at up to 210 km/h       | honest, wind zones     |
 | The Abyss     | 5000 | Endurance: ~150 s of calm and wild stretches             | honest, wind zones     |
+| Mount Everest | 8849 | A metre of jump per metre of altitude, ~165 s            | honest, wind zones     |
+
+The three summits (Phase 9) are made-up hills on real mountains. Real are the summit altitudes
+and the air density that follows from them (0.75, 0.47 and 0.45 kg/m³; the summit's air is used
+all the way down, [~]). Sources: Mont Blanc 4 807.47 m, survey announced 14 October 2026
+(euronews.com, iloveski.org); K2 8 611 m, its north side more than 3 200 m above the glacier
+(en.wikipedia.org/wiki/K2) — the hill size is that number; Everest 8 848.86 m, China–Nepal survey
+of December 2020 (nationalgeographic.com). Geometry is matched to the terminal glide.
 
 Ideas not built: Alpine Monster HS350, Gravity's Edge HS500, The Leviathan HS750, Beyond Human
 Limits HS2000.

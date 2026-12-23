@@ -1102,6 +1102,15 @@ between realistic and arcade; a ribbon that can be hidden; an HS5000 that flies 
 - [x] **WP14 — four fictional places** with themes of their own, grouped menu, badges.
 - [x] **WP15 — docs, E2E, performance.**
 
+## Phase 9 — A calmer balance, the high summits (2026-12-23)
+
+Scope: a balance that feels natural to hold, a view that never shakes, and three summits: Mont
+Blanc, K2 and Mount Everest.
+
+- [x] **WP16 — settled zone and calmer controls** (ADR-0017 amendment), casual player in the gates.
+- [x] **WP17 — no shaking**: camera tremble and sine flutter removed.
+- [x] **WP18 — Mont Blanc HS2000, K2 HS3200, Mount Everest HS8849** with two themes.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

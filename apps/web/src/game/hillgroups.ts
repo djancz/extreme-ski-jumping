@@ -41,6 +41,11 @@ export function fictionalLabels(h: HillDefinition): string[] {
   const rho = h.physics?.airDensityScale ?? 1;
   if (g !== 1) out.push(`fictional hill — gravity ×${g.toFixed(2)}`);
   if (rho !== 1) out.push(`fictional hill — air density ×${rho.toFixed(2)}`);
-  if (out.length === 0) out.push('fictional hill — real physics, made-up place');
+  if (out.length === 0)
+    out.push(
+      h.country === '???'
+        ? 'fictional hill — real physics, made-up place'
+        : `fictional hill on a real mountain — real physics, air of ${h.environment.altitudeM.toLocaleString('en-US').replace(',', ' ')} m`,
+    );
   return out;
 }

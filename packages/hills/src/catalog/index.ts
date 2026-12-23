@@ -1,5 +1,8 @@
 import type { HillDefinition } from '../types.ts';
 import { abyss5000 } from './abyss-5000.ts';
+import { everest8849 } from './everest-8849.ts';
+import { k2x3200 } from './k2-3200.ts';
+import { montblanc2000 } from './montblanc-2000.ts';
 import { alley80 } from './alley-80.ts';
 import { floe70 } from './floe-70.ts';
 import { moon60 } from './moon-60.ts';
@@ -58,7 +61,10 @@ export const HILL_CATALOG: Record<string, HillDefinition> = {
   [alley80.id]: alley80,
   [volcano110.id]: volcano110,
   [kilometer1000.id]: kilometer1000,
+  [montblanc2000.id]: montblanc2000,
+  [k2x3200.id]: k2x3200,
   [abyss5000.id]: abyss5000,
+  [everest8849.id]: everest8849,
 };
 
 export function getHill(id: string): HillDefinition {
@@ -70,6 +76,9 @@ export function getHill(id: string): HillDefinition {
 }
 
 export {
+  everest8849,
+  k2x3200,
+  montblanc2000,
   volcano110,
   moon60,
   floe70,

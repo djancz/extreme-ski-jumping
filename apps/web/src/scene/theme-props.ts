@@ -6,7 +6,8 @@ import { halfWidth, terrainFor } from './terrain.ts';
 
 /**
  * Set pieces of the fictional places (Phase 8): the lunar dome and the Earth,
- * lava and vents, canyon walls and windmills, a frozen sea. Everything is
+ * lava and vents, canyon walls and windmills, a frozen sea, the high summits
+ * with their cable car, camps and prayer flags. Everything is
  * generated, seeded by the hill id and merged into a few draw calls. Nothing
  * stands in the camera lane on the near side (+z) of the landing hill.
  */
@@ -455,6 +456,199 @@ function arctic(built: BuiltHill, g: THREE.Group, rng: () => number): void {
   }
 }
 
+/** Row of peaks on the far side, along the whole flight: a camera sees about
+ *  3 km, so on a hill of many kilometres the range has to come along. */
+function ridge(
+  built: BuiltHill,
+  rng: () => number,
+  o: { every: number; z: [number, number]; h: [number, number]; slim: number; rock: number[] },
+): THREE.Mesh {
+  const t = terrainFor(built);
+  const b = built.bounds;
+  const parts: Part[] = [];
+  const c = new THREE.Color();
+  for (let x = b.minX - 500; x < b.maxX + 900; x += o.every * (0.7 + rng() * 0.6)) {
+    const z = -(o.z[0] + rng() * (o.z[1] - o.z[0]));
+    const h = o.h[0] + rng() * rng() * (o.h[1] - o.h[0]);
+    const r = h * o.slim * (0.8 + rng() * 0.4);
+    // The hill falls away under a wide peak: let the foot reach the lowest
+    // ground around it, or its underside shows as a black hole.
+    const ground = t.height(x, z);
+    const foot = Math.min(t.height(x - r, z), t.height(x + r, z), t.height(x, z + r), ground) - 20;
+    const tall = ground + h * 0.85 - foot;
+    const geo = new THREE.ConeGeometry(r, tall, 7, 6, true);
+    const p = geo.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      // Break the cone up; the summit and the foot stay where they are.
+      const k = Math.max(0, 0.5 - Math.abs(p.getY(i) / tall)) * r * 0.4;
+      const n = Math.sin(p.getX(i) * 12.9 + p.getY(i) * 7.3 + p.getZ(i) * 3.7 + x) * k;
+      p.setX(i, p.getX(i) + n);
+      p.setZ(i, p.getZ(i) + Math.cos(n * 5 + x) * k * 0.6);
+    }
+    geo.rotateY(rng() * 6.28);
+    const g = geo.toNonIndexed();
+    g.deleteAttribute('uv');
+    const q = g.getAttribute('position');
+    const cols = new Float32Array(q.count * 3);
+    for (let i = 0; i < q.count; i += 3) {
+      const up =
+        (q.getY(i) + q.getY(i + 1) + q.getY(i + 2)) / (3 * tall) + 0.5 + (rng() - 0.5) * 0.2;
+      c.setHex(up > 0.62 ? 0xf2f7fc : o.rock[Math.min(o.rock.length - 1, Math.floor(up * 5))]!);
+      for (let k = 0; k < 3; k++) cols.set([c.r, c.g, c.b], (i + k) * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    g.computeVertexNormals();
+    g.translate(x, foot + tall / 2, z);
+    parts.push(g);
+  }
+  return partsMesh(parts, 'ridge', 1);
+}
+
+/** Point beside the track, on the far bank: `d` m down the hill, `off` m out. */
+function farBank(built: BuiltHill, d: number, off: number): { x: number; y: number; z: number } {
+  const s = built.poly.marks.tableEdgeS + d;
+  const x = built.poly.atS(s).x;
+  const z = -(halfWidth(built, s) + off);
+  return { x, y: terrainFor(built).height(x, z), z };
+}
+
+function lines(points: number[], color: number, name: string): THREE.LineSegments {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color }));
+  l.name = name;
+  return l;
+}
+
+function alps(built: BuiltHill, g: THREE.Group, rng: () => number): void {
+  // Granite needles, and the snow domes behind them.
+  g.add(
+    ridge(built, rng, {
+      every: 150,
+      z: [420, 900],
+      h: [160, 520],
+      slim: 0.24,
+      rock: [0x6d625d, 0x8a7a70, 0xa08d80],
+    }),
+  );
+  g.add(
+    ridge(built, rng, {
+      every: 520,
+      z: [1500, 2100],
+      h: [500, 900],
+      slim: 0.6,
+      rock: [0x8d97a4, 0xb3bfcc],
+    }),
+  );
+  // The cable car: pylons, two ropes, cabins hanging on the way.
+  const parts: Part[] = [];
+  const rope: number[] = [];
+  const step = 190;
+  let prev: { x: number; y: number; z: number } | null = null;
+  for (let d = 40; d < built.def.hsM + 60; d += step) {
+    const p = farBank(built, d, 34);
+    const top = p.y + 34;
+    parts.push(boxSpan(1.5, p.y - 3, top, 1.5, p.x, p.z, 0x4a5a6c));
+    parts.push(box(1.2, 0.8, 9, p.x, top, p.z, 0x4a5a6c));
+    if (prev) {
+      for (const dz of [-3.8, 3.8]) rope.push(prev.x, prev.y, prev.z + dz, p.x, top, p.z + dz);
+      const k = 0.25 + rng() * 0.5;
+      const dz = rng() < 0.5 ? -3.8 : 3.8;
+      const cx = prev.x + (p.x - prev.x) * k;
+      const cy = prev.y + (top - prev.y) * k;
+      parts.push(boxSpan(0.2, cy - 3, cy, 0.2, cx, p.z + dz, 0x2b333d));
+      parts.push(box(4.4, 2.8, 2.6, cx, cy - 4.4, p.z + dz, 0xd23b2f));
+      parts.push(box(4.46, 1, 2.66, cx, cy - 4, p.z + dz, 0x1f2c3a));
+    }
+    prev = { x: p.x, y: top, z: p.z };
+  }
+  g.add(partsMesh(parts, 'cable-car', 0.6));
+  g.add(lines(rope, 0x26303b, 'cable-ropes'));
+  // Crevasses across the far bank: blue ice showing through the snow.
+  const cracks: Part[] = [];
+  for (let d = 60; d < built.def.hsM; d += 34 + rng() * 60) {
+    const len = 9 + rng() * 9;
+    const p = farBank(built, d, 5 + len / 2 + rng() * 12);
+    const wide = 0.8 + rng() * 1.4;
+    cracks.push(box(wide, 0.16, len, p.x, p.y + 0.1, p.z, 0x3f7fae, rng() * 0.8 - 0.4));
+  }
+  g.add(partsMesh(cracks, 'crevasses', 0.4));
+}
+
+/** Prayer flags come in a fixed order: sky, air, fire, water, earth. */
+const PRAYER_FLAGS = [0x2f6fd0, 0xf7f7f2, 0xd23b2f, 0x2f9e57, 0xf4c430];
+
+function himalaya(built: BuiltHill, g: THREE.Group, rng: () => number): void {
+  // Eight-thousanders: broad, banded with yellow limestone under the snow.
+  g.add(
+    ridge(built, rng, {
+      every: 430,
+      z: [1500, 2300],
+      h: [700, 1500],
+      slim: 0.5,
+      rock: [0x5a5963, 0x6f6866, 0x8a7c72, 0xb89a66],
+    }),
+  );
+  const poles: Part[] = [];
+  const flags: Part[] = [];
+  const cord: number[] = [];
+  const every = Math.max(90, built.def.hsM / 40);
+  for (let d = 25; d < built.def.hsM + 40; d += every) {
+    const a = farBank(built, d, 5);
+    const b = farBank(built, d + 34, 9);
+    const ya = a.y + 6.5;
+    const yb = b.y + 6.5;
+    poles.push(boxSpan(0.22, a.y - 1, ya, 0.22, a.x, a.z, 0x6b4a32));
+    poles.push(boxSpan(0.22, b.y - 1, yb, 0.22, b.x, b.z, 0x6b4a32));
+    const n = 20;
+    const at = (k: number): [number, number, number] => [
+      a.x + (b.x - a.x) * k,
+      ya + (yb - ya) * k - Math.sin(Math.PI * k) * 2.2,
+      a.z + (b.z - a.z) * k,
+    ];
+    for (let i = 0; i < n; i++) {
+      cord.push(...at(i / n), ...at((i + 1) / n));
+      const [x, y, z] = at((i + 0.5) / n);
+      flags.push(box(1.15, 1.2, 0.05, x, y - 0.66, z, PRAYER_FLAGS[i % 5]!, 0.2));
+    }
+  }
+  g.add(partsMesh(poles, 'flag-poles', 0.9));
+  g.add(partsMesh(flags, 'prayer-flags', 0.9));
+  g.add(lines(cord, 0x4a3b2e, 'flag-cords'));
+  // High camps: a handful of dome tents at every quarter of the way.
+  const tents: Part[] = [];
+  for (let c = 0; c < 4; c++) {
+    for (let i = 0; i < 6; i++) {
+      const p = farBank(built, (built.def.hsM * (c + 0.55)) / 4 + i * 9, 16 + (i % 2) * 8);
+      const dome = new THREE.SphereGeometry(2.7, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+      dome.scale(1, 0.8, 1);
+      dome.translate(p.x, p.y - 0.2, p.z);
+      tents.push(solid(dome, i % 3 === 0 ? 0xe2571e : 0xf4b61e));
+      tents.push(box(1.3, 1.3, 0.3, p.x, p.y + 0.5, p.z + 2.5, 0x3a2f2a));
+    }
+  }
+  g.add(partsMesh(tents, 'high-camps', 0.8));
+  // Clouds hang against the ridge, below the summits.
+  const clouds: Part[] = [];
+  const bd = built.bounds;
+  for (let x = bd.minX; x < bd.maxX + 600; x += 210 + rng() * 260) {
+    const z = -(520 + rng() * 380);
+    const y = terrainFor(built).height(x, z) + 60 + rng() * 120;
+    for (let i = 0; i < 4; i++) {
+      const puff = new THREE.IcosahedronGeometry(38 + rng() * 46, 1);
+      puff.scale(1.7, 0.42, 1);
+      puff.translate(x + (i - 1.5) * 62, y + rng() * 18, z + (rng() - 0.5) * 60);
+      clouds.push(solid(puff, 0xf6faff));
+    }
+  }
+  const cloud = new THREE.Mesh(
+    mergeParts(clouds),
+    new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.86 }),
+  );
+  cloud.name = 'clouds';
+  g.add(cloud);
+}
+
 /** Set pieces for a themed hill; null on the alpine ones. */
 export function buildThemeProps(built: BuiltHill): THREE.Group | null {
   const theme = built.def.theme;
@@ -466,6 +660,8 @@ export function buildThemeProps(built: BuiltHill): THREE.Group | null {
   if (theme === 'moon') moon(built, g, rng);
   else if (theme === 'volcano') volcano(built, g, rng);
   else if (theme === 'canyon') canyon(built, g, rng);
+  else if (theme === 'alps') alps(built, g, rng);
+  else if (theme === 'himalaya') himalaya(built, g, rng);
   else arctic(built, g, rng);
   return g;
 }

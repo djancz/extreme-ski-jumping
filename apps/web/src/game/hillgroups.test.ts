@@ -10,8 +10,14 @@ describe('hill groups (Phase 8)', () => {
   it('sorts every shipped hill into exactly one group', () => {
     expect(inGroup('training')).toEqual(['rookie-valley', 'proto-100']);
     expect(inGroup('fictional')).toEqual(['moon-60', 'floe-70', 'alley-80', 'volcano-110']);
-    expect(inGroup('giant')).toEqual(['kilometer-1000', 'abyss-5000']);
-    expect(inGroup('real').length + 8).toBe(all.length);
+    expect(inGroup('giant')).toEqual([
+      'kilometer-1000',
+      'montblanc-2000',
+      'k2-3200',
+      'abyss-5000',
+      'everest-8849',
+    ]);
+    expect(inGroup('real').length + 11).toBe(all.length);
     for (const h of all) expect(HILL_GROUPS).toContain(hillGroup(h));
   });
 
@@ -32,6 +38,9 @@ describe('hill groups (Phase 8)', () => {
     expect(fictionalLabels(HILL_CATALOG['moon-60']!)).toEqual(['fictional hill — gravity ×0.35']);
     expect(fictionalLabels(HILL_CATALOG['alley-80']!)[0]).toContain('real physics');
     expect(fictionalLabels(HILL_CATALOG['oslo-134']!)).toEqual([]);
+    expect(fictionalLabels(HILL_CATALOG['everest-8849']!)).toEqual([
+      'fictional hill on a real mountain — real physics, air of 8 849 m',
+    ]);
   });
 
   it('made-up distances never headline the record book', () => {

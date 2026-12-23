@@ -19,7 +19,7 @@ export type HillCategory = 'training' | 'normal' | 'large' | 'flying' | 'fiction
 
 /** Look of a fictional place (Phase 8): palette, sky and props. Presentation
  *  only — the simulation never reads it. Absent = the alpine winter venue. */
-export type HillTheme = 'moon' | 'volcano' | 'canyon' | 'arctic';
+export type HillTheme = 'moon' | 'volcano' | 'canyon' | 'arctic' | 'alps' | 'himalaya';
 
 /** Wind regime a venue typically exhibits — the sim seeds magnitudes from this. */
 export interface WindRegime {

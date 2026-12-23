@@ -26,8 +26,10 @@ export function validateHill(def: HillDefinition): void {
 
   require(g.outrunArcRadiusM > 5, `${def.id}: outrunArcRadiusM too small`);
   require(g.outrunFlatLengthM >= 10, `${def.id}: outrunFlatLengthM too short to stop safely`);
+  // The barometric formula in @esj/shared holds for the whole troposphere, so
+  // up to the highest summit on Earth.
   require(def.environment.altitudeM >= 0 &&
-    def.environment.altitudeM < 4000, `${def.id}: altitudeM`);
+    def.environment.altitudeM < 9000, `${def.id}: altitudeM`);
   require(def.environment.temperatureC > -40 &&
     def.environment.temperatureC < 25, `${def.id}: temperatureC`);
   if (def.scoring) {

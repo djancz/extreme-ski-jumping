@@ -65,7 +65,10 @@ test.describe('extreme & sandbox modes (M27)', () => {
       'planica-240',
       'vikersund-240',
       'kilometer-1000',
+      'montblanc-2000',
+      'k2-3200',
       'abyss-5000',
+      'everest-8849',
     ];
     expect(ladder).toContain(hillId);
     // The hill picker offers the ladder only.
