@@ -105,7 +105,7 @@ test.describe('Sport balance (Phase 8)', () => {
     test.setTimeout(120_000);
     await boot(page, 'off');
     await page.getByTestId('hud-balance-select').selectOption('mouse');
-    await expect(page.getByTestId('hud-control-hint')).toContainText('Cursor above the middle');
+    await expect(page.getByTestId('hud-control-hint')).toContainText('Cursor up leans back');
     await page.reload();
     await expect(page.getByTestId('hud-balance-select')).toHaveValue('mouse', { timeout: 60_000 });
     await page.getByTestId('hud-profile-select').selectOption('realistic');
