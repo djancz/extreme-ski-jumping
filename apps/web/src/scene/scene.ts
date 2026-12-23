@@ -1022,7 +1022,7 @@ export class GameScene {
         { x: sx, y: under.y, angleRad: under.angleRad },
         h,
         this.light,
-        this.sun.intensity,
+        this.gfx.shadows ? this.sun.intensity : 0,
       );
       // On the snow the cast shadow does the work; the blob is the height cue.
       (this.contactShadow.material as THREE.MeshBasicMaterial).opacity =

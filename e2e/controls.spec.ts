@@ -176,7 +176,7 @@ test.describe('Phase 7 one-button scheme', () => {
     expect((await probe(page)).atStart, 'every load waits on the bar').toBe(true);
     await expect(page.getByTestId('hud-graphics-custom')).toContainText('ribbon hidden');
     await page.keyboard.press('KeyG');
-    await expect(page.getByTestId('hud-graphics-custom')).toHaveCount(0);
+    await expect(page.getByTestId('hud-graphics-custom')).not.toContainText('ribbon');
     await page.getByTestId('hud-controls').locator('summary').click();
     await expect(page.getByTestId('hud-takeoff-select')).toHaveValue('hold');
     await expect(page.getByTestId('hud-v-select')).toHaveValue('manual');

@@ -51,5 +51,5 @@ const TEST_GRAPHICS: Record<string, string> = {
 export const CLASSIC_CONTROLS = storage({ ...CLASSIC, ...TEST_GRAPHICS });
 export const CLASSIC_FULL = storage(CLASSIC);
 export const CLASSIC_LIGHT = storage({ ...CLASSIC, ...LIGHT_GRAPHICS });
-/** A first visit, except that it draws with the low tier. */
-export const FIRST_VISIT = storage({ 'esj-quality': 'low' });
+/** A first visit, except for the cheapest picture. */
+export const FIRST_VISIT = storage(LIGHT_GRAPHICS);

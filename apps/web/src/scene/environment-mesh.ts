@@ -250,6 +250,14 @@ function buildPeople(
     if (list.length > 0) out.push(peopleMesh(list, detail, pulse, name));
   };
   const crowd = dress(plan.crowd);
+  const fence = dress(plan.fence);
+  if (tier === 'low') {
+    // The cheapest tier: everybody in one figure and one draw call.
+    const all = [...crowd, ...fence, ...plan.staff.people];
+    put(all, 'far', 'crowd');
+    if (all.some((c) => c.flag >= 0)) out.push(flagsMesh(all, pulse));
+    return out;
+  }
   plan.stands.forEach((_, si) => {
     const here = crowd.filter((c) => c.stand === si);
     put(
@@ -269,8 +277,7 @@ function buildPeople(
     );
     if (here.some((c) => c.flag >= 0)) out.push(flagsMesh(here, pulse));
   });
-  const close: PersonDetail = tier === 'low' ? 'far' : tier === 'medium' ? 'mid' : 'near';
-  const fence = dress(plan.fence);
+  const close: PersonDetail = tier === 'medium' ? 'mid' : 'near';
   put(fence, close, 'crowd');
   if (fence.some((c) => c.flag >= 0)) out.push(flagsMesh(fence, pulse));
   put(plan.staff.people, close, 'staff');
