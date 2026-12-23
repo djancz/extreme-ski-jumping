@@ -1217,15 +1217,22 @@ b.minus {
 }
 
 /* Start card: what to press, before anything moves. */
+/* Along the bottom, like the result band: the jumper on the bar and the hill
+   below stay in view. */
 .start-card {
   position: absolute;
   left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(420px, 90vw);
+  bottom: 22px;
+  transform: translateX(-50%);
+  width: min(620px, 92vw);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 20px;
+  align-items: end;
   background: var(--esj-panel);
   border-radius: 14px;
-  padding: 20px 24px;
+  padding: 14px 20px 16px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
   pointer-events: auto;
   text-align: left;
@@ -1234,14 +1241,28 @@ b.minus {
   font-size: 20px;
   margin-bottom: 4px;
 }
+.start-card .sc-head {
+  grid-column: 1 / -1;
+}
+.start-card .sc-turn {
+  color: var(--esj-warn);
+  font-weight: 600;
+  margin-top: 4px;
+}
 .start-card ul {
   list-style: none;
-  margin: 14px 0 16px;
+  margin: 10px 0 0;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 .start-card li {
-  font-size: 15px;
+  font-size: 14px;
+}
+@media (max-width: 560px) {
+  .start-card {
+    grid-template-columns: 1fr;
+    row-gap: 12px;
+  }
 }
 kbd {
   display: inline-block;

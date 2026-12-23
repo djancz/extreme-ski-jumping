@@ -13,7 +13,7 @@ import type { PhaseId } from '@esj/sim';
  * the same command vocabulary it always did, only generated differently.
  *
  * Classic behaviour survives as explicit options (hold-and-release takeoff,
- * manual V, auto-start without the start bar) for players who want them.
+ * manual V) for players who want them.
  */
 
 /** 'press': one press at the gate = takeoff (charge is automatic).
@@ -25,8 +25,17 @@ export const TAKEOFF_SCHEMES: readonly TakeoffScheme[] = ['press', 'hold'];
 export type VScheme = 'auto' | 'manual';
 export const V_SCHEMES: readonly VScheme[] = ['auto', 'manual'];
 
-/** Start bar: the jumper waits at the gate until the player is ready. */
+/**
+ * Start bar: the jumper sits on the bar at the very top of the inrun until the
+ * player presses go — always. 'off' starts a run by
+ * itself a few seconds before the gate; it exists only for the scripted E2E
+ * pilots and is not offered in the menu.
+ */
 export type StartBarMode = 'on' | 'off';
+
+/** Multiplayer: seconds a pilot may sit on the bar on their turn before the
+ *  run starts by itself, so nobody can stall the room. */
+export const MP_AUTO_GO_S = 20;
 
 export interface ControlPrefs {
   takeoff: TakeoffScheme;
@@ -42,8 +51,13 @@ const KEYS = {
   startBar: 'esj-startbar',
 } as const;
 
-/** Read persisted prefs; junk or unavailable storage degrades to defaults. */
-export function readControlPrefs(storage: Pick<Storage, 'getItem'> | null): ControlPrefs {
+/** Read persisted prefs; junk or unavailable storage degrades to defaults.
+ *  A stored `startBar: 'off'` (an option until Phase 8) counts only when
+ *  `allowAutoStart` is set — development and E2E builds. */
+export function readControlPrefs(
+  storage: Pick<Storage, 'getItem'> | null,
+  allowAutoStart = false,
+): ControlPrefs {
   const get = (k: string): string | null => {
     try {
       return storage?.getItem(k) ?? null;
@@ -61,7 +75,7 @@ export function readControlPrefs(storage: Pick<Storage, 'getItem'> | null): Cont
     v: (V_SCHEMES as readonly string[]).includes(v ?? '')
       ? (v as VScheme)
       : DEFAULT_CONTROL_PREFS.v,
-    startBar: sb === 'off' ? 'off' : 'on',
+    startBar: allowAutoStart && sb === 'off' ? 'off' : 'on',
   };
 }
 

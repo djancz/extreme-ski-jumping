@@ -35,6 +35,8 @@ export const BIND_ACTIONS = [
   'stats',
   'theater',
   'mute',
+  // Last on purpose: a key the player already claimed for another action wins.
+  'ribbon',
 ] as const;
 
 export type BindAction = (typeof BIND_ACTIONS)[number];
@@ -60,6 +62,7 @@ export const DEFAULT_BINDINGS: BindingMap = {
   stats: ['KeyP'],
   theater: ['KeyT'],
   mute: ['KeyM'],
+  ribbon: ['KeyG'],
 };
 
 /** Human names for the Controls panel and conflict refusals. */
@@ -81,6 +84,7 @@ export const ACTION_LABELS: Record<BindAction, string> = {
   stats: 'record book',
   theater: 'replay theater',
   mute: 'mute sound',
+  ribbon: 'flight ribbon',
 };
 
 const LETTERS = Array.from({ length: 26 }, (_, i) => `Key${String.fromCharCode(65 + i)}`);

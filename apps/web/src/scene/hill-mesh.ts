@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { createRng, hashString } from '@esj/shared';
 import type { BuiltHill } from '@esj/hills';
 import { corridorHalf, halfWidth, terrainFor } from './terrain.ts';
-import { box, boxSpan, partsMesh, type Part } from './mesh-kit.ts';
+import { START_BAR } from './jumper-pose.ts';
+import { box, boxSpan, partsMesh, prism, type Part } from './mesh-kit.ts';
 import type { QualityTier } from './scene.ts';
 
 /**
@@ -325,7 +326,9 @@ function buildInrun(built: BuiltHill): THREE.Group {
   const edgeS = poly.marks.tableEdgeS;
   const samples = trackSamples(built).filter((q) => q.s <= edgeS + 0.01);
   const w = 1.4;
-  const wallH = 0.75;
+  // Low side boards: the side camera must see the skis over them for the whole
+  // slide, which the player now rides from the very top (Phase 8).
+  const wallH = 0.42;
   const deckT = 0.6;
   // Cross-section (z, dy) loop, outside-in: outer wall top → outer base →
   // underside → other side; inner wall faces the track.
@@ -487,22 +490,74 @@ function buildInrun(built: BuiltHill): THREE.Group {
     g.add(inst);
   }
 
-  // Start hut on the top platform: pale walls, a glazed front facing down
-  // the inrun, red roof — one merged mesh.
+  // Start area (Phase 8): the inrun surface carries on uphill behind the bar
+  // (the ski tails need the room), then the start hut on its platform — pale
+  // walls, a glazed front facing down the inrun, red roof. One merged mesh.
   const start = poly.atS(0);
-  const hx = start.x - 3.2;
+  const up = { x: -Math.cos(start.angleRad), y: -Math.sin(start.angleRad) };
+  const rampL = 7.4;
+  const top = { x: start.x + up.x * rampL, y: start.y + up.y * rampL };
+  const hx = top.x - 3.5;
   const hut = partsMesh(
     [
-      box(7, 4.2, 6.5, hx, start.y + 1.6, 0, 0xdce3ea),
-      box(0.12, 1.3, 5.2, hx + 3.52, start.y + 2.3, 0, 0x2f4a63),
-      box(7.6, 0.35, 7.1, hx, start.y + 3.85, 0, 0xc8352d),
-      boxSpan(7.2, start.y - 6, start.y - 0.5, 6.7, hx, 0, STEEL_DARK),
+      prism(
+        [
+          [start.x, start.y],
+          [top.x, top.y],
+          [top.x, top.y - deckT],
+          [start.x, start.y - deckT],
+        ],
+        2 * w,
+        'x',
+        0,
+        0,
+        0xe4ebf2,
+      ),
+      ...[-1, 1].map((side) =>
+        prism(
+          [
+            [start.x, start.y + wallH],
+            [top.x, top.y + wallH],
+            [top.x, top.y - deckT],
+            [start.x, start.y - deckT],
+          ],
+          0.25,
+          'x',
+          0,
+          side * (w + 0.125),
+          CLAD,
+        ),
+      ),
+      box(7, 4.2, 6.5, hx, top.y + 1.9, 0, 0xdce3ea),
+      box(0.12, 1.3, 5.2, hx + 3.52, top.y + 2.6, 0, 0x2f4a63),
+      box(7.6, 0.35, 7.1, hx, top.y + 4.15, 0, 0xc8352d),
+      boxSpan(7.2, start.y - 6, top.y - 0.2, 6.7, hx, 0, STEEL_DARK),
     ],
     'start-hut',
     0.6,
   );
   hut.castShadow = true;
   g.add(hut);
+
+  // The start bar the jumper sits on, across the track between two posts.
+  const c = Math.cos(start.angleRad);
+  const s = Math.sin(start.angleRad);
+  const bar = {
+    x: start.x + START_BAR.x * c - START_BAR.y * s,
+    y: start.y + START_BAR.x * s + START_BAR.y * c,
+  };
+  const barMesh = partsMesh(
+    [
+      box(2 * START_BAR.halfM, 2 * START_BAR.halfM, 2 * w, bar.x, bar.y, 0, 0xd9a441),
+      ...[-1, 1].map((side) =>
+        boxSpan(0.16, start.y - 0.2, bar.y + 0.16, 0.16, bar.x, side * (w - 0.1), 0xc8352d),
+      ),
+    ],
+    'start-bar',
+    0.55,
+  );
+  barMesh.castShadow = true;
+  g.add(barMesh);
   return g;
 }
 

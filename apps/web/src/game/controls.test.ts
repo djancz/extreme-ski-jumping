@@ -72,7 +72,9 @@ describe('control prefs persistence', () => {
   it('round-trips and rejects junk', () => {
     const s = mem();
     writeControlPrefs(s, { takeoff: 'hold', v: 'manual', startBar: 'off' });
-    expect(readControlPrefs(s)).toEqual({ takeoff: 'hold', v: 'manual', startBar: 'off' });
+    expect(readControlPrefs(s, true)).toEqual({ takeoff: 'hold', v: 'manual', startBar: 'off' });
+    // Players always wait on the bar, whatever an older version stored.
+    expect(readControlPrefs(s).startBar).toBe('on');
     s.setItem('esj-takeoff', 'banana');
     s.setItem('esj-vstyle', '');
     expect(readControlPrefs(s).takeoff).toBe('press');

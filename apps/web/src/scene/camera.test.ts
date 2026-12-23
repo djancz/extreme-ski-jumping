@@ -13,6 +13,7 @@ import {
   speedFovK,
   travelDir,
 } from './camera.ts';
+import { onStartBar } from './jumper-pose.ts';
 import { terrainFor } from './terrain.ts';
 
 /** Fly proto-100 and capture states at a few moments of the jump. */
@@ -170,6 +171,7 @@ describe('Phase 7 camera framing', () => {
       const built = buildHill(HILL_CATALOG[id]!);
       const sq = Math.sqrt(rigScale(built));
       for (const s of jumpStates(id)) {
+        if (onStartBar(s)) continue; // its own framing, tested below (Phase 8)
         for (const mode of ['side', 'chase'] as const) {
           const rig = cameraRig(mode, s, built);
           const jy = s.y + 0.9;
@@ -296,5 +298,35 @@ describe('WP8 follow & framing', () => {
         expect(g.y, `${id} h=${s.heightAboveSurfaceM.toFixed(1)}`).toBeLessThan(0.85);
       }
     }
+  });
+});
+
+describe('Phase 8 start bar view', () => {
+  it('frames the waiting jumper clear of the menu drawer and the start card, on every hill', () => {
+    for (const [id, def] of Object.entries(HILL_CATALOG)) {
+      const built = buildHill(def);
+      const s = createSimulation({ hill: def, windSeed: 1 }).getState();
+      expect(onStartBar(s), id).toBe(true);
+      for (const mode of ['side', 'chase', 'broadcast'] as const) {
+        const rig = cameraRig(mode, s, built);
+        const head = projectToScreen(rig, { x: s.x, y: s.y + 1.2, z: 0 }, 16 / 9);
+        const feet = projectToScreen(rig, { x: s.x, y: s.y, z: 0 }, 16 / 9);
+        expect(head.ahead, id).toBe(true);
+        // Drawer: 14 + 372 px of 1280. Start card: the lower ~30 % at 720 px.
+        expect(Math.min(head.x, feet.x), `${id} ${mode} drawer`).toBeGreaterThan(0.36);
+        expect(Math.max(head.x, feet.x), `${id} ${mode} right edge`).toBeLessThan(0.75);
+        expect(feet.y, `${id} ${mode} card`).toBeLessThan(0.68);
+        expect(head.y, `${id} ${mode} top`).toBeGreaterThan(0.12);
+      }
+    }
+  });
+
+  it('leaves the fixed and first-person views alone, and lets go once the run starts', () => {
+    const built = buildHill(proto100);
+    const s = createSimulation({ hill: proto100, windSeed: 1 }).getState();
+    expect(cameraRig('cockpit', s, built).firstPerson).toBe(true);
+    const rolling = { ...s, trackS: 1, speed: 3 };
+    expect(onStartBar(rolling)).toBe(false);
+    expect(cameraRig('side', rolling, built).pos.z).toBeGreaterThan(10);
   });
 });

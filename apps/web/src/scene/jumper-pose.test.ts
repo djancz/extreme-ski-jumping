@@ -4,9 +4,12 @@ import {
   blendPose,
   BODY,
   dist,
+  onStartBar,
   POSES,
+  PUSH_OFF_M,
   SKI,
   solveRig,
+  START_BAR,
   targetPose,
   type PoseParams,
   type Rig,
@@ -233,5 +236,29 @@ describe('arm blends never swing over the head', () => {
         }
       }
     }
+  });
+});
+
+describe('start bar (Phase 8)', () => {
+  const ctx = { phaseAgeS: 9, outcome: null };
+
+  it('sits on the bar while parked: hips just above it, knees bent, hands beside the hips', () => {
+    const parked = state({ trackS: 0, speed: 0, charge: 0 });
+    expect(onStartBar(parked)).toBe(true);
+    const r = solveRig(targetPose(parked, ctx));
+    expect(Math.abs(r.hip.x - START_BAR.x)).toBeLessThan(0.1);
+    const seatGap = r.hip.y - (START_BAR.y + START_BAR.halfM);
+    expect(seatGap).toBeGreaterThan(0.05); // half a pelvis
+    expect(seatGap).toBeLessThan(0.16);
+    expect(r.kneeL.x).toBeGreaterThan(r.hip.x + 0.2);
+    expect(r.handL.y).toBeLessThan(r.shoulderL.y - 0.4);
+  });
+
+  it('folds from the sit into the tuck over the first metres, without a jump', () => {
+    const at = (trackS: number) => targetPose(state({ trackS, speed: 3, charge: 0 }), ctx);
+    expect(at(0.03).hipY).toBeCloseTo(POSES.sit.hipY, 2);
+    expect(at(PUSH_OFF_M - 0.01).torso).toBeCloseTo(POSES.tuck.torso, 1);
+    for (let s = 0.1; s < PUSH_OFF_M; s += 0.1)
+      expect(at(s).torso).toBeLessThanOrEqual(at(s - 0.05).torso + 1e-9);
   });
 });

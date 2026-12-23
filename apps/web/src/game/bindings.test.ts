@@ -52,7 +52,8 @@ describe('default bindings (M42)', () => {
     ];
     const bound = boundCodes(DEFAULT_BINDINGS);
     for (const c of legacy) expect(bound.has(c), `default map misses ${c}`).toBe(true);
-    expect(bound.size).toBe(legacy.length); // nothing snuck in
+    expect(bound.has('KeyG'), 'flight ribbon toggle (Phase 8)').toBe(true);
+    expect(bound.size).toBe(legacy.length + 1); // nothing else snuck in
   });
 
   it('maps each code to exactly the action the switch fired', () => {
@@ -143,6 +144,12 @@ describe('codec — persistence must survive junk', () => {
     expect(decoded.telemark).toEqual(['KeyK']);
     expect(decoded.pitchUp).toEqual(DEFAULT_BINDINGS.pitchUp); // Tab refused → default
     expect(decoded.vOpen).toEqual(DEFAULT_BINDINGS.vOpen); // empty refused → default
+  });
+
+  it('a key the player already uses is never taken by the new ribbon toggle', () => {
+    const map = decodeBindings(JSON.stringify({ telemark: ['KeyG'] }));
+    expect(map.telemark).toEqual(['KeyG']);
+    expect(map.ribbon).toEqual([]);
   });
 
   it('resolves stored conflicts first-wins in action order', () => {

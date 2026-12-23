@@ -199,7 +199,9 @@ function cueText(f: LiveFrame, s: HudSnapshot, k: (a: BindAction) => string): st
         return `${k('pitchUp')} ${k('pitchDown')} trim the skis — follow the rising band${v}`;
       if (s.flightControl === 'keyboard')
         return `Steady the skis: ${k('pitchUp')} ${k('pitchDown')}${v}`;
-      return `Steady the skis: ride inside the ribbon${v}`;
+      return s.ribbonVisible
+        ? `Steady the skis: ride inside the ribbon${v}`
+        : `Steady the skis: keep the needle in the green band${v}`;
     }
     case 'telemark':
       return `LAND — ${P} for the telemark`;
@@ -796,6 +798,17 @@ function Hud({ engine }: { engine: GameEngine }) {
               </select>
             </label>
             <label>
+              Flight ribbon ({kb('ribbon')})
+              <select
+                data-testid="hud-gfx-ribbon"
+                value={s.graphics.ribbon}
+                onChange={(e) => engine.setGraphicsTweak('ribbon', e.target.value)}
+              >
+                <option value="auto">shown</option>
+                <option value="off">hidden</option>
+              </select>
+            </label>
+            <label>
               HUD
               <select
                 data-testid="hud-density-select"
@@ -847,17 +860,6 @@ function Hud({ engine }: { engine: GameEngine }) {
               >
                 <option value="auto">Opens automatically</option>
                 <option value="manual">Hold the V key</option>
-              </select>
-            </label>
-            <label>
-              Start bar
-              <select
-                data-testid="hud-startbar-select"
-                value={s.controls.startBar}
-                onChange={(e) => engine.setControls({ startBar: e.target.value as 'on' | 'off' })}
-              >
-                <option value="on">Wait for my go</option>
-                <option value="off">Start runs at once</option>
               </select>
             </label>
             <div className="bind-list" role="group" aria-label="key bindings">
@@ -1048,7 +1050,10 @@ function Hud({ engine }: { engine: GameEngine }) {
       {/* Phase 7: the α gauge has its own right-centre anchor — boards can no
           longer cover it (review H3: ghost/meet boards hid 74 % of it). */}
       <div className="alpha-dock">
-        {(s.flightControl === 'keyboard' || s.flightControl === 'hold' || s.overlayOn) &&
+        {(s.flightControl === 'keyboard' ||
+          s.flightControl === 'hold' ||
+          s.overlayOn ||
+          !s.ribbonVisible) &&
           s.phase === 'flight' &&
           (() => {
             // Style corridor gauge (M16): α needle, the rising efficiency
@@ -1121,8 +1126,9 @@ function Hud({ engine }: { engine: GameEngine }) {
       <LiveCue
         engine={engine}
         textFor={(f) =>
-          // After a jump the result band carries the actions — no second prompt.
-          f.cue === 'again' && snapRef.current.landing
+          // The start card and the result band carry their own prompts.
+          (f.cue === 'start' && !snapRef.current.theater) ||
+          (f.cue === 'again' && snapRef.current.landing)
             ? ''
             : cueText(f, snapRef.current, kbRef.current)
         }
@@ -1131,13 +1137,20 @@ function Hud({ engine }: { engine: GameEngine }) {
 
       {s.atStart && !s.theater && (
         <div className="start-card" data-testid="hud-start-card">
-          <h3>{s.hillName}</h3>
-          <p className="dim">
-            K {s.kM} is the construction point · HS {s.hsM} the hill size — land near K or beyond
-          </p>
+          <div className="sc-head">
+            <h3>{s.hillName}</h3>
+            <p className="dim">
+              K {s.kM} is the construction point · HS {s.hsM} the hill size — land near K or beyond
+            </p>
+            {s.autoGoS !== null && (
+              <p className="sc-turn" data-testid="hud-auto-go">
+                Your turn — the run starts by itself in {Math.ceil(s.autoGoS)} s
+              </p>
+            )}
+          </div>
           <ul>
             <li>
-              <kbd>{kb('crouch')}</kbd> go
+              <kbd>{kb('crouch')}</kbd> push off the bar
             </li>
             <li>
               <kbd>{kb('crouch')}</kbd>{' '}
@@ -1164,7 +1177,7 @@ function Hud({ engine }: { engine: GameEngine }) {
             </li>
           </ul>
           <button type="button" className="btn btn-primary" onClick={() => engine.go()}>
-            Go ({kb('crouch')})
+            Press {kb('crouch')} to go
           </button>
         </div>
       )}

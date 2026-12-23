@@ -157,6 +157,7 @@ import { FrameRecorder, type SegmentStat } from './perf.ts';
 import {
   AttitudeHold,
   autoV,
+  MP_AUTO_GO_S,
   primaryAction,
   readControlPrefs,
   TELEMARK_CUE_TTC_S,
@@ -383,6 +384,10 @@ export interface HudSnapshot {
   earlyPress: boolean;
   /** Phase 7: the jumper waits on the start bar for the player's go. */
   atStart: boolean;
+  /** Multiplayer: seconds until a parked pilot is sent off (null = no clock). */
+  autoGoS: number | null;
+  /** The flight ribbon is drawn (menu option / G). */
+  ribbonVisible: boolean;
   /** Phase 7 control scheme (takeoff press/hold, V auto/manual, start bar). */
   controls: ControlPrefs;
   /** Attitude-hold target (keyboard 'hold' flight scheme), else null. */
@@ -643,6 +648,8 @@ export class GameEngine {
   /** Phase 7 control scheme + start bar state. */
   private controlPrefs: ControlPrefs = readControlPrefs(null);
   private atStart = false;
+  /** When the room started waiting for this parked pilot (performance.now). */
+  private mpParkedMs: number | null = null;
   private readonly attitude = new AttitudeHold();
   private readonly liveSubs = new Set<(f: LiveFrame) => void>();
   private readonly live: LiveFrame = {
@@ -757,9 +764,9 @@ export class GameEngine {
     }
     this.audio = new GameAudio(muted);
     this.bindings = this.readBindings();
-    this.controlPrefs = readControlPrefs(safeStorage());
+    this.controlPrefs = readControlPrefs(safeStorage(), import.meta.env.DEV);
     this.input = new InputController(this.bindings, {
-      onRestart: () => this.restart(true),
+      onRestart: () => this.restart(),
       onCycleCamera: () => this.cycleCamera(),
       onSetCamera: (i) => this.setCamera(i),
       onToggleOverlay: () => this.toggleOverlay(),
@@ -768,6 +775,8 @@ export class GameEngine {
       // M42: mute joins the remappable data map — it used to be a second
       // hardcoded KeyM listener outside the input pipeline.
       onToggleMute: () => this.toggleMute(),
+      onToggleRibbon: () =>
+        this.setGraphicsTweak('ribbon', this.tweaks.ribbon === 'off' ? 'auto' : 'off'),
     });
     this.input.setTakeoffScheme(this.controlPrefs.takeoff);
     this.input.attach();
@@ -780,10 +789,9 @@ export class GameEngine {
     this.scene.applyWeather(WEATHERS[this.weatherId()]);
     this.sim = this.createSim();
     this.newRecorder();
-    this.joinInrun();
-    // Phase 7: the first jump waits for the player (review P1) — it used to
-    // start rolling at page load and be lost before the HUD was even read.
-    this.atStart = this.controlPrefs.startBar === 'on';
+    // Every jump waits on the start bar for the player's go (Phase 7 review
+    // P1; since Phase 8 always, and at the very top of the inrun).
+    this.parkOnBar(false);
     this.audio.reset();
     this.curr = this.sim.getState();
     this.prev = this.curr;
@@ -848,7 +856,9 @@ export class GameEngine {
         (this.mpConsumedTurn !== turnKey || (!myCell && this.mpSubmitTurn !== turnKey))
       ) {
         this.mpConsumedTurn = turnKey;
-        this.restartNow(true); // system launch at turn start — not a player restart
+        // System restart at turn start — not a player restart. The pilot goes
+        // when ready; mpAutoGo keeps an absent one from stalling the room.
+        this.restartNow();
       }
       this.notify();
     });
@@ -1066,10 +1076,8 @@ export class GameEngine {
   }
 
   /**
-   * Phase 7: `go` = a deliberate "again" (R, Space after a jump, system
-   * launches) rides straight into the run — the fast retry stays. Without it
-   * (settings, hill/mode swaps, round advances) the new attempt parks on the
-   * start bar until the player presses go, so a run never starts unseen.
+   * A new attempt always parks on the start bar until the player presses go.
+   * `go` skips the wait — the dev hook and scripted pilots only.
    */
   restartNow(go = false): void {
     this.closeTheater(); // a new attempt always takes the scene back from replay
@@ -1086,7 +1094,7 @@ export class GameEngine {
     this.updateTour(roundDone);
     this.sim = this.createSim();
     this.newRecorder();
-    this.joinInrun();
+    this.parkOnBar(go);
     this.audio.reset();
     this.curr = this.sim.getState();
     this.prev = this.curr;
@@ -1097,7 +1105,6 @@ export class GameEngine {
     this.takeoff = null;
     this.takeoffPressed = false;
     this.earlyPressT = null;
-    this.atStart = !go && this.controlPrefs.startBar === 'on';
     this.attitude.reset();
     this.followLoop.reset();
     this.input.releaseAll();
@@ -1129,12 +1136,35 @@ export class GameEngine {
   }
 
   /**
-   * Start-gate shortcut (real ski jumping adjusts start gates too): step the
-   * deterministic inrun ahead so the player joins the slide ~3.5 s before the
-   * gate instead of watching ~7 s of dead track. Same simulation, same
-   * physics — just started further down. The window must comfortably exceed
-   * the 0.9 s charge time plus human reaction; joining tighter turns every
-   * jump into an uncharged 35 %-impulse hop.
+   * Put the new attempt where it starts: on the bar at the top of the inrun,
+   * waiting for go — the whole slide is ridden, nothing is skipped.
+   */
+  private parkOnBar(go: boolean): void {
+    this.atStart = !go && this.controlPrefs.startBar === 'on';
+    this.mpParkedMs = null;
+    if (this.controlPrefs.startBar === 'off') this.joinInrun();
+  }
+
+  /**
+   * Seconds until a parked multiplayer pilot is sent off by itself; null when
+   * no clock runs (not parked, or the room is not waiting for this pilot).
+   */
+  private mpAutoGoS(now: number): number | null {
+    const mp = this.mp.getSnapshot();
+    const myTurn = mp.code !== null && mp.match?.phase === 'round' && mp.match.turnId === mp.youId;
+    if (!this.atStart || !myTurn) {
+      this.mpParkedMs = null;
+      return null;
+    }
+    this.mpParkedMs ??= now;
+    return Math.max(0, MP_AUTO_GO_S - (now - this.mpParkedMs) / 1000);
+  }
+
+  /**
+   * Scripted pilots only (startBar 'off'): step the deterministic inrun ahead
+   * and join the slide ~3.5 s before the gate. Same simulation, same physics.
+   * The window must comfortably exceed the 0.9 s charge time; joining tighter
+   * turns every jump into an uncharged 35 %-impulse hop.
    */
   private joinInrun(): void {
     const edgeS = this.built().poly.marks.tableEdgeS;
@@ -2179,7 +2209,7 @@ export class GameEngine {
         break;
       case 'again':
         this.input.consumeHold();
-        this.restart(true);
+        this.restart(); // back to the bar; the next press is the go
         break;
       case 'takeoff':
         this.input.queued.takeoff = true;
@@ -2649,6 +2679,8 @@ export class GameEngine {
       earlyPress:
         this.earlyPressT !== null && s.phase === 'inrun' && s.timeS - this.earlyPressT < 1.2,
       atStart: this.atStart,
+      autoGoS: this.mpAutoGoS(performance.now()),
+      ribbonVisible: this.tweaks.ribbon !== 'off',
       controls: { ...this.controlPrefs },
       attitudeTargetDeg: s.phase === 'flight' ? this.attitude.target : null,
       landing: this.landing,
@@ -2916,6 +2948,7 @@ export class GameEngine {
     }
 
     rec?.seg('sim');
+    if (this.mpAutoGoS(now) === 0) this.go();
     // Phase 7 start bar: the world renders, the sim waits for the go.
     this.acc = this.atStart ? 0 : this.acc + dt;
     let steps = 0;

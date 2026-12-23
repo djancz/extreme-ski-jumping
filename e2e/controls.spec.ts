@@ -42,7 +42,8 @@ test.describe('Phase 7 one-button scheme', () => {
     await page.waitForTimeout(1200);
     const b = await probe(page);
     expect(b.trackS, 'the sim must not roll before the go').toBe(a.trackS);
-    await expect(page.getByTestId('hud-cue')).toContainText('press Space to go');
+    expect(b.trackS, 'the jumper sits at the very top of the inrun').toBe(0);
+    await expect(page.getByTestId('hud-start-card')).toContainText('Press Space to go');
 
     await page.keyboard.press('Space');
     await expect(page.getByTestId('hud-start-card')).toHaveCount(0);
@@ -120,13 +121,17 @@ test.describe('Phase 7 one-button scheme', () => {
 
     // The result band carries the "again" actions (no duplicate cue pill).
     await expect(page.getByTestId('hud-retry')).toContainText('jump again', { timeout: 15_000 });
+    // ...and always lead back to the bar: the run waits for the next press.
     await page.keyboard.press('Space');
-    await expect
-      .poll(async () => {
-        const q = await probe(page);
-        return q.phase === 'inrun' && !q.atStart;
-      })
-      .toBe(true);
+    await expect.poll(async () => (await probe(page)).atStart).toBe(true);
+    await page.waitForTimeout(700);
+    expect((await probe(page)).trackS).toBe(0);
+    await page.keyboard.press('Space');
+    await expect.poll(async () => (await probe(page)).trackS).toBeGreaterThan(1);
+    // R mid-run goes back to the bar too.
+    await page.keyboard.press('KeyR');
+    await expect.poll(async () => (await probe(page)).atStart).toBe(true);
+    expect((await probe(page)).trackS).toBe(0);
   });
 
   test('settings changes park the next attempt on the bar; options persist', async ({ page }) => {
@@ -155,17 +160,19 @@ test.describe('Phase 7 one-button scheme', () => {
     await page.getByTestId('hud-controls').locator('summary').click();
     await page.getByTestId('hud-takeoff-select').selectOption('hold');
     await page.getByTestId('hud-v-select').selectOption('manual');
-    await page.getByTestId('hud-startbar-select').selectOption('off');
-    await expect.poll(async () => (await probe(page)).atStart).toBe(false);
+    await expect(page.getByTestId('hud-startbar-select')).toHaveCount(0);
+    // The flight ribbon hides from the menu and toggles with G.
+    await page.getByTestId('hud-graphics').locator('summary').click();
+    await page.getByTestId('hud-gfx-ribbon').selectOption('off');
+    await expect(page.getByTestId('hud-graphics-custom')).toContainText('ribbon hidden');
     await page.reload();
     await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj);
-    expect((await probe(page)).atStart).toBe(false);
-    // No start bar → the run starts at once and the menu folds away with it.
-    await expect(page.getByTestId('hud-controls')).toBeHidden();
-    await page.keyboard.press('Escape');
+    expect((await probe(page)).atStart, 'every load waits on the bar').toBe(true);
+    await expect(page.getByTestId('hud-graphics-custom')).toContainText('ribbon hidden');
+    await page.keyboard.press('KeyG');
+    await expect(page.getByTestId('hud-graphics-custom')).toHaveCount(0);
     await page.getByTestId('hud-controls').locator('summary').click();
     await expect(page.getByTestId('hud-takeoff-select')).toHaveValue('hold');
     await expect(page.getByTestId('hud-v-select')).toHaveValue('manual');
-    await expect(page.getByTestId('hud-cue')).not.toContainText('press Space to go');
   });
 });

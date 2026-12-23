@@ -54,6 +54,7 @@ export interface InputBindings {
   onToggleStats(): void;
   onToggleTheater(): void;
   onToggleMute(): void;
+  onToggleRibbon(): void;
 }
 
 /** Keys a focused control must keep for its own operation (M42 rule 2–3). */
@@ -240,6 +241,9 @@ export class InputController {
         break;
       case 'mute':
         this.callbacks.onToggleMute();
+        break;
+      case 'ribbon':
+        this.callbacks.onToggleRibbon();
         break;
     }
   }

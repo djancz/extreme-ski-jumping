@@ -156,6 +156,8 @@ export class GameScene {
   /** WP8: last frame's follow anchor (the jumper), for the rig carry. */
   private readonly prevAnchor = new THREE.Vector3();
   private anchorValid = false;
+  /** The next frame snaps the camera to its rig (a cut, not a dolly). */
+  private cutNext = false;
   private readonly desiredTarget = new THREE.Vector3();
   private fovTarget = 50;
   // Presentation-only impact juice: decaying shake + FOV kick on big moments.
@@ -287,6 +289,7 @@ export class GameScene {
     if (prev.envTier !== g.envTier && this.hillGroup) {
       applySurfaceDetail(this.hillGroup, g.envTier); // snow detail maps (WP8)
     }
+    if (this.ribbon) this.ribbon.visible = g.ribbon;
     if (prev.envTier !== g.envTier || prev.snow !== g.snow) {
       this.rebuildSnow(); // flake budget follows the tier too
     }
@@ -506,6 +509,7 @@ export class GameScene {
     this.clearReplayTrail();
     this.clearGhost();
     this.windsock?.reset();
+    this.cutNext = true;
   }
 
   /**
@@ -789,6 +793,7 @@ export class GameScene {
       depthWrite: false,
     });
     group.add(new THREE.Mesh(fillGeo, fillMat));
+    group.visible = this.gfx.ribbon;
     this.ribbon = group;
     this.scene.add(group);
     this.ribbonFillMat = fillMat;
@@ -992,6 +997,14 @@ export class GameScene {
       this.desiredPos.y += Math.sin(view.timeS * 23 + 1.3) * s;
     }
 
+    // A new attempt starts on the bar at the top of the hill: cut there
+    // instead of dragging the camera back up through the landing slope.
+    if (this.cutNext) {
+      this.cutNext = false;
+      this.anchorValid = false;
+      this.smoothPos.copy(this.desiredPos);
+      this.smoothTarget.copy(this.desiredTarget);
+    }
     const a = 1 - Math.exp(-rig.k * dt);
     // WP8: follow rigs are carried with the jumper before damping, so the
     // damping softens re-framing only and the athlete sits where the rig

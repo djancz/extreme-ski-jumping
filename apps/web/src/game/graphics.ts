@@ -16,6 +16,9 @@ export type DressingTweak = 'auto' | 'sparse' | 'off';
 /** Snowfall weather effect: follow the weather, or suppress flakes. */
 export type SnowTweak = 'auto' | 'off';
 
+/** The green flight-guide ribbon: shown, or hidden for a clean sky. */
+export type RibbonTweak = 'auto' | 'off';
+
 /** Render-scale caps offered in the UI, as strings (select values). */
 export const RENDER_SCALES = ['auto', '0.5', '0.75', '1', '1.5', '2'] as const;
 export type RenderScaleTweak = (typeof RENDER_SCALES)[number];
@@ -25,6 +28,7 @@ export interface GraphicsTweaks {
   renderScale: RenderScaleTweak;
   dressing: DressingTweak;
   snow: SnowTweak;
+  ribbon: RibbonTweak;
 }
 
 export const DEFAULT_TWEAKS: GraphicsTweaks = {
@@ -32,6 +36,7 @@ export const DEFAULT_TWEAKS: GraphicsTweaks = {
   renderScale: 'auto',
   dressing: 'auto',
   snow: 'auto',
+  ribbon: 'auto',
 };
 
 export type TweakKey = keyof GraphicsTweaks;
@@ -41,10 +46,11 @@ const VALUES: Record<TweakKey, readonly string[]> = {
   renderScale: RENDER_SCALES,
   dressing: ['auto', 'sparse', 'off'],
   snow: ['auto', 'off'],
+  ribbon: ['auto', 'off'],
 };
 
 export function isTweakKey(k: string): k is TweakKey {
-  return k === 'shadows' || k === 'renderScale' || k === 'dressing' || k === 'snow';
+  return Object.hasOwn(VALUES, k);
 }
 
 export function isTweakValue(k: TweakKey, v: string): boolean {
@@ -63,6 +69,8 @@ export interface GraphicsSettings {
   dressingScale: number;
   /** false suppresses snowfall regardless of weather staging. */
   snow: boolean;
+  /** false hides the flight-guide ribbon (the α gauge still guides). */
+  ribbon: boolean;
 }
 
 /** What the tier alone means — the preset the tweaks are measured against. */
@@ -74,6 +82,7 @@ export function tierSettings(tier: QualityTier): GraphicsSettings {
     envTier: tier,
     dressingScale: 1,
     snow: true,
+    ribbon: true,
   };
 }
 
@@ -97,6 +106,7 @@ export function resolveGraphics(tier: QualityTier, tweaks: GraphicsTweaks): Reso
   if (tweaks.renderScale !== 'auto') s.pixelRatioCap = Number.parseFloat(tweaks.renderScale);
   if (tweaks.dressing !== 'auto') s.dressingScale = tweaks.dressing === 'sparse' ? SPARSE_SCALE : 0;
   if (tweaks.snow === 'off') s.snow = false;
+  if (tweaks.ribbon === 'off') s.ribbon = false;
 
   const deviations: string[] = [];
   if (s.shadows !== preset.shadows)
@@ -105,6 +115,7 @@ export function resolveGraphics(tier: QualityTier, tweaks: GraphicsTweaks): Reso
   if (s.dressingScale !== preset.dressingScale)
     deviations.push(s.dressingScale === 0 ? 'dressing off' : 'sparse dressing');
   if (s.snow !== preset.snow) deviations.push('snowfall off');
+  if (s.ribbon !== preset.ribbon) deviations.push('flight ribbon hidden');
   return { settings: s, deviations };
 }
 

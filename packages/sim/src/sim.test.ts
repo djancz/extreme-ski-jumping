@@ -128,6 +128,16 @@ describe('telemark press gating', () => {
 });
 
 describe('simulation smoke', () => {
+  it('reports the top of the inrun before the first tick, not the table edge', () => {
+    const sim = createSimulation({ hill: proto100, windSeed: 1 });
+    const a = sim.getState();
+    const top = buildHill(proto100).poly.atS(0);
+    expect([a.trackS, a.x, a.y]).toEqual([0, top.x, top.y]);
+    sim.step(1);
+    const b = sim.getState();
+    expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeLessThan(0.05);
+  });
+
   it('completes a full jump with all expected events in order', () => {
     const r = jump(baseCfg);
     const kinds = r.events.map((e) => e.kind);

@@ -93,6 +93,20 @@ export const POSES = {
     vOpen: 0,
     roll: 0,
   },
+  /** On the start bar: seated, back near vertical on the sloped track, knees
+   *  bent, hands on the bar beside the hips. */
+  sit: {
+    hipX: -0.42,
+    hipY: BODY.ankleY + 0.44,
+    torso: 108 * D,
+    neck: -6 * D,
+    armPitch: -84 * D,
+    armSpread: 20 * D,
+    elbow: -12 * D,
+    split: 0,
+    vOpen: 0,
+    roll: 0,
+  },
   /** Inrun tuck: deep knee bend, chest on the thighs, arms swept back, head up. */
   tuck: {
     hipX: -0.34,
@@ -202,6 +216,21 @@ const smooth = (t: number): number => {
 
 // ── Phase → target pose ─────────────────────────────────────────────────────
 
+/** Start bar cross-section centre in the seated jumper's ski frame (m): just
+ *  under the hips of `POSES.sit`. The hill mesh builds the bar there. */
+export const START_BAR = { x: -0.44, y: BODY.ankleY + 0.27, halfM: 0.07 } as const;
+
+/** Metres of track over which the push-off folds the sit into the tuck. */
+export const PUSH_OFF_M = 5;
+
+/**
+ * The jumper sits on the start bar: the run has not begun. Read off the sim
+ * state alone, so ghosts, replays and spectated pilots sit down too.
+ */
+export function onStartBar(view: Pick<SimState, 'phase' | 'trackS' | 'speed'>): boolean {
+  return view.phase === 'inrun' && view.trackS < 0.02 && view.speed < 0.05;
+}
+
 export interface PoseContext {
   /** Seconds since the current phase began (renderer-tracked). */
   phaseAgeS: number;
@@ -216,6 +245,9 @@ export interface PoseContext {
 export function targetPose(view: SimState, ctx: PoseContext): PoseParams {
   switch (view.phase) {
     case 'inrun': {
+      if (onStartBar(view)) return { ...POSES.sit };
+      if (view.trackS < PUSH_OFF_M)
+        return lerpPose(POSES.sit, POSES.tuck, smooth(view.trackS / PUSH_OFF_M));
       // Auto-crouch rides the tuck from the start; a classic-scheme pilot who
       // releases early rises toward the stand (charge decays visibly).
       const tuck = smooth(Math.min(1, ctx.phaseAgeS / 0.6 + view.charge));

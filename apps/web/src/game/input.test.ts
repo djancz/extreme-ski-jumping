@@ -24,6 +24,7 @@ const callbacks = {
   onToggleOverlay: noop,
   onToggleStats: noop,
   onToggleTheater: noop,
+  onToggleRibbon: () => {},
   onToggleMute: noop,
 };
 

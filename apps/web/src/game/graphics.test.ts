@@ -25,6 +25,7 @@ describe('tier presets (M41)', () => {
       envTier: 'low',
       dressingScale: 1,
       snow: true,
+      ribbon: true,
     });
     expect(tierSettings('medium').pixelRatioCap).toBe(1.5);
     expect(tierSettings('medium').shadows).toBe(true);
@@ -78,6 +79,14 @@ describe('resolveGraphics — tweaks over presets', () => {
       const r = resolveGraphics(tier, tweak({ snow: 'off' }));
       expect(r.settings.snow).toBe(false);
       expect(r.deviations).toContain('snowfall off');
+    }
+  });
+
+  it('hides the flight ribbon on every tier and says so (Phase 8)', () => {
+    for (const tier of ['low', 'medium', 'high'] as const) {
+      const r = resolveGraphics(tier, { ...DEFAULT_TWEAKS, ribbon: 'off' });
+      expect(r.settings.ribbon).toBe(false);
+      expect(r.deviations).toEqual(['flight ribbon hidden']);
     }
   });
 

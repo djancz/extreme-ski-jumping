@@ -138,8 +138,10 @@ export class Simulation {
     this.dt = 1 / (cfg.tickRateHz ?? 240);
     this.wind = new WindField(cfg, this.profile, 1.1);
     const edge = this.hill.tableEdge;
-    this.x = edge.x;
-    this.y = edge.y;
+    // Before the first tick the jumper is where the run starts: at the top.
+    const top = this.hill.poly.atS(0);
+    this.x = top.x;
+    this.y = top.y;
     this.bandCenterDeg = this.profile.stability.bandStartCenterDeg;
     this.bandStartX = edge.x;
     this.bandFullX = this.hill.poly.atS(this.hill.poly.marks.hsPointS).x;

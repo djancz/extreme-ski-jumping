@@ -1,5 +1,6 @@
 import type { BuiltHill } from '@esj/hills';
 import type { SimState } from '@esj/sim';
+import { onStartBar } from './jumper-pose.ts';
 import { terrainFor } from './terrain.ts';
 
 /**
@@ -70,7 +71,27 @@ function clampToGround(pose: CameraPose, built: BuiltHill): CameraPose {
   return pose;
 }
 
+/**
+ * Waiting on the start bar (Phase 8): from behind and above the athlete, down
+ * the whole inrun — the jumper right of centre, clear of the menu drawer on
+ * the left and of the start card along the bottom.
+ */
+function startRig(view: SimState, built: BuiltHill): CameraPose {
+  const px = view.x;
+  const py = view.y + EYE_Y;
+  const dir = travelDir(view, built);
+  return {
+    pos: { x: px - dir.x * 5.6, y: py - dir.y * 5.6 + 2, z: -1.6 },
+    target: { x: px + dir.x * 13, y: py + dir.y * 13 - 4, z: -2.2 },
+    fov: 50,
+    k: 3.2,
+    firstPerson: false,
+  };
+}
+
 export function cameraRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose {
+  const waiting = mode === 'side' || mode === 'chase' || mode === 'broadcast';
+  if (waiting && onStartBar(view)) return startRig(view, built);
   const pose = rawRig(mode, view, built);
   return pose.firstPerson ? pose : clampToGround(pose, built);
 }
@@ -181,6 +202,17 @@ function rawRig(mode: CameraMode, view: SimState, built: BuiltHill): CameraPose 
       // look now drops toward the ground by a share of the gap and the dolly
       // eases out with it, so the hill under the skis stays in shot; on the
       // surface (h = 0) the framing is exactly the old one.
+      // Phase 8: the whole inrun is ridden now — ride it closer, and let the
+      // takeoff pull the camera out to the flight framing.
+      if (view.phase === 'inrun') {
+        return {
+          pos: { x: px - 4 * sq, y: py + 5 * sq, z: 13 * sq },
+          target: { x: px + 3.5 * sq, y: py - 1, z: 0 },
+          fov: 40,
+          k: 3.2,
+          firstPerson: false,
+        };
+      }
       const h = view.phase === 'flight' ? Math.min(16, Math.max(0, view.heightAboveSurfaceM)) : 0;
       return {
         pos: { x: px - 2.5 * sq, y: py + 4.2 * sq - 0.25 * h, z: 19 * sq + 1.1 * h },
