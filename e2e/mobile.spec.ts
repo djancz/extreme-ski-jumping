@@ -26,6 +26,7 @@ type EsjWindow = {
   __esj?: {
     probe(): Probe;
     queueTakeoffAt(trackS: number): void;
+    setHill(id: string): void;
     scene: { skipIntro(): void };
   };
 };
@@ -33,13 +34,20 @@ type EsjWindow = {
 const probe = (page: Page): Promise<Probe> =>
   page.evaluate(() => (window as unknown as EsjWindow).__esj!.probe());
 
-async function boot(page: Page): Promise<void> {
+async function boot(page: Page, hill?: string): Promise<void> {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj, null, {
     timeout: 45_000,
   });
-  await page.evaluate(() => (window as unknown as EsjWindow).__esj!.scene.skipIntro());
+  await page.evaluate((id) => {
+    const e = (window as unknown as EsjWindow).__esj!;
+    if (id) e.setHill(id);
+    e.scene.skipIntro();
+  }, hill);
 }
+
+/** Seven seconds in the air: time for slow test pictures to follow. */
+const LONG_FLIGHT = 'planica-240';
 
 /** Device descriptors minus defaultBrowserType — Playwright forbids that
  *  option inside a describe group, but the devices live in this one file. */
@@ -173,7 +181,7 @@ test.describe('phone held sideways', () => {
 
   test('one jump by touch alone: go, jump, lean, land, again', async ({ page }) => {
     test.setTimeout(240_000);
-    await boot(page);
+    await boot(page, LONG_FLIGHT);
     const size = page.viewportSize()!;
     const finger = await Fingers.on(page);
     await expect(page.getByTestId('hud-start-card')).toContainText('tap');
@@ -210,7 +218,7 @@ test.describe('phone held sideways', () => {
 
   test('the big button lands, and a drag never scrolls the page away', async ({ page }) => {
     test.setTimeout(240_000);
-    await boot(page);
+    await boot(page, LONG_FLIGHT);
     const size = page.viewportSize()!;
     await page.locator('.start-card .btn-primary').tap();
     await expect.poll(async () => (await probe(page)).speedMs).toBeGreaterThan(3);
@@ -297,7 +305,7 @@ test.describe('phone held upright', () => {
 });
 
 test.describe('picture', () => {
-  test.use({ ...PIXEL_7_SIDEWAYS });
+  test.use({ ...PIXEL_7_SIDEWAYS, storageState: { cookies: [], origins: [] } });
 
   test('a phone starts cheap, and the player’s own choice ends the guessing', async ({ page }) => {
     await boot(page);
@@ -348,6 +356,8 @@ test.describe('tablet', () => {
 });
 
 test.describe('mouse and keyboard', () => {
+  test.use({ storageState: FIRST_VISIT });
+
   test('see none of the buttons for fingers', async ({ page }) => {
     await boot(page);
     await expect(page.getByTestId('touch-bar')).toHaveCount(0);

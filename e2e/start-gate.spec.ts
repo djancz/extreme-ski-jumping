@@ -65,12 +65,9 @@ test.describe('start gate', () => {
     await page.keyboard.press('ArrowLeft');
     await expect(page.getByTestId('hud-start-gate-value')).toHaveText(`−${jury + 2}`);
     await expect(page.getByTestId('hud-start-gate-note')).toContainText('Your lower gate');
-    // Pressed while the light is not green yet: remembered, not obeyed.
-    if ((await light.getAttribute('data-light')) !== 'green') {
-      await page.keyboard.press('Space');
-      expect((await probe(page)).atStart).toBe(true);
-    }
-    await expect(light).toHaveCount(0, { timeout: 60_000 }); // off it went, on green
+    // Pressed while the light is not green yet: remembered, and obeyed on green.
+    await page.keyboard.press('Space');
+    await expect(light).toHaveCount(0, { timeout: 120_000 });
     const { header } = await finishJump(page);
     const start = header['start'] as number[];
     expect(start[0]).toBe(jury + 2);

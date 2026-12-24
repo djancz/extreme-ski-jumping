@@ -1289,6 +1289,11 @@ export class GameEngine {
     this.drillStreak = 0;
     this.extremeVerdict = null;
     this.tour = null; // a mode switch starts fresh framing (M36/M37)
+    if (this.seasonNight) {
+      // The evening belonged to that event, not to whatever comes next.
+      this.seasonNight = false;
+      this.scene.applyWeather(this.weatherSpec());
+    }
     this.careerEvent = null; // an undecided career weekend is abandoned, not booked
     this.careerEventClean = true;
     // Extreme mode flies the ladder — jump onto it if the current hill isn't one.

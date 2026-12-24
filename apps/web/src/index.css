@@ -2349,12 +2349,9 @@ kbd {
     pointer-events: auto;
     touch-action: pan-y;
   }
-  .hud-layer .btn,
+  .hud-layer button,
   .hud-layer select,
-  .hud-layer summary,
-  .hud-layer .panel-r button,
-  .hud-layer .theater-btn,
-  .hud-layer .tv-bar button {
+  .hud-layer summary {
     min-height: 44px;
   }
   .hud-layer select,
@@ -2376,8 +2373,8 @@ kbd {
     height: 44px;
   }
   .hud-layer input[type='checkbox'] {
-    width: 26px;
-    height: 26px;
+    width: 40px;
+    height: 40px;
   }
   .dy-calendar button {
     min-width: 0;

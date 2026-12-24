@@ -317,50 +317,54 @@ export function Menu({
             <option value="manual">{t('Hold the V key')}</option>
           </select>
         </label>
-        <div className="bind-list" role="group" aria-label={t('key bindings')}>
-          {BIND_ACTIONS.map((a) => (
-            <div className="bind-row" key={a}>
-              <span className="bind-action">{t(ACTION_LABELS[a])}</span>
-              <button
-                type="button"
-                className={remapFor === a ? 'bind-capturing' : undefined}
-                data-testid={`hud-bind-${a}`}
-                aria-label={t('Rebind {action} — currently {key}', {
-                  action: t(ACTION_LABELS[a]),
-                  key: labelList(s.bindings, a),
-                })}
-                onClick={() => {
-                  setBindError(null);
-                  setRemapFor(remapFor === a ? null : a);
-                }}
-              >
-                {remapFor === a ? t('press key…') : labelList(s.bindings, a)}
-              </button>
+        {!s.touch && (
+          <>
+            <div className="bind-list" role="group" aria-label={t('key bindings')}>
+              {BIND_ACTIONS.map((a) => (
+                <div className="bind-row" key={a}>
+                  <span className="bind-action">{t(ACTION_LABELS[a])}</span>
+                  <button
+                    type="button"
+                    className={remapFor === a ? 'bind-capturing' : undefined}
+                    data-testid={`hud-bind-${a}`}
+                    aria-label={t('Rebind {action} — currently {key}', {
+                      action: t(ACTION_LABELS[a]),
+                      key: labelList(s.bindings, a),
+                    })}
+                    onClick={() => {
+                      setBindError(null);
+                      setRemapFor(remapFor === a ? null : a);
+                    }}
+                  >
+                    {remapFor === a ? t('press key…') : labelList(s.bindings, a)}
+                  </button>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        {bindError && (
-          <p className="bind-error" role="alert" data-testid="hud-bind-error">
-            {bindError}
-          </p>
+            {bindError && (
+              <p className="bind-error" role="alert" data-testid="hud-bind-error">
+                {bindError}
+              </p>
+            )}
+            <button
+              type="button"
+              className="btn"
+              data-testid="hud-bind-reset"
+              onClick={() => {
+                engine.resetBindings();
+                setBindError(null);
+                setRemapFor(null);
+              }}
+            >
+              {t('Reset to defaults')}
+            </button>
+            <p className="dim">
+              {t(
+                'Pick a control, then press a key. Tab, Escape and browser shortcuts are reserved; theater keys are fixed for now.',
+              )}
+            </p>
+          </>
         )}
-        <button
-          type="button"
-          className="btn"
-          data-testid="hud-bind-reset"
-          onClick={() => {
-            engine.resetBindings();
-            setBindError(null);
-            setRemapFor(null);
-          }}
-        >
-          {t('Reset to defaults')}
-        </button>
-        <p className="dim">
-          {t(
-            'Pick a control, then press a key. Tab, Escape and browser shortcuts are reserved; theater keys are fixed for now.',
-          )}
-        </p>
         <p className="dim" data-testid="hud-pad-note">
           {t(
             'Controller: press any button on it. {jump} goes, jumps and lands, the stick keeps your balance, {menu} opens the menu, the cross moves through it.',

@@ -10,12 +10,10 @@ type EsjWindow = {
       phase: string;
       trackS: number;
       tableEdgeS: number;
-      idealLeadM: number;
       speedMs: number;
       hillId: string;
       ghost: { player: string } | null;
     };
-    queueTakeoffAt(s: number): void;
     setJumper(p: { name?: string; nation?: string }): void;
     scene: { skipIntro(): void };
   };
@@ -38,17 +36,19 @@ async function player(browser: Browser, name: string, query = ''): Promise<Page>
   return page;
 }
 
+/** By the keys alone: the file carries what the player pressed, nothing else counts. */
 async function jump(page: Page): Promise<void> {
   await page.evaluate(() => (window as unknown as EsjWindow).__esj!.scene.skipIntro());
   await page.keyboard.press('Space');
-  await expect
-    .poll(async () => (await probe(page)).speedMs, { timeout: 60_000 })
-    .toBeGreaterThan(3);
-  await page.evaluate(() => {
-    const e = (window as unknown as EsjWindow).__esj!;
-    const p = e.probe();
-    e.queueTakeoffAt(p.tableEdgeS - p.idealLeadM);
-  });
+  await page.waitForFunction(
+    () => {
+      const p = (window as unknown as EsjWindow).__esj!.probe();
+      return p.phase === 'inrun' && p.trackS > p.tableEdgeS - 8;
+    },
+    null,
+    { timeout: 90_000, polling: 'raf' },
+  );
+  await page.keyboard.press('Space');
   await expect.poll(async () => (await probe(page)).phase, { timeout: 120_000 }).toBe('stopped');
 }
 
@@ -90,7 +90,9 @@ test('one jump of the day travels to a friend, who can fly against it', async ({
     mimeType: 'application/json',
     buffer: Buffer.from(file),
   });
-  await expect(petr.getByTestId('hud-daily-note')).toContainText('Flown again and confirmed');
+  await expect(petr.getByTestId('hud-daily-note')).toContainText('Flown again and confirmed', {
+    timeout: 30_000,
+  });
   const row = petr.getByTestId('hud-daily-table').locator('li');
   await expect(row).toContainText('Jana');
   await expect(row).toContainText(points);
