@@ -159,3 +159,30 @@ describe('qualification → cut → cup rounds', () => {
     expect(myRow.total).toBeCloseTo(cupTotal(s, you), 6);
   });
 });
+
+describe('start order', () => {
+  it('reverse order goes by the sum of all rounds, not by the last one', () => {
+    const s = startTournament(7, 'world-cup', 'sport', {
+      field: 'men',
+      format: {
+        ...FOUR_HILLS,
+        stageHills: ['liberec-136', 'liberec-136', 'liberec-136'],
+        qualifies: false,
+        order: 'reverse',
+        fieldSize: 12,
+        cutTo: 13,
+      },
+    });
+    const you = humanIdx(s);
+    recordHumanJump(s, cell(400));
+    advanceStage(s);
+    recordHumanJump(s, cell(1));
+    advanceStage(s);
+    const sums = s.athletes.map((_, i) => s.cells[0]![i]!.points + s.cells[1]![i]!.points);
+    const order = sums.map((_, i) => i).sort((a, b) => s.bibs[2]![b]! - s.bibs[2]![a]!);
+    for (let i = 1; i < order.length; i++)
+      expect(sums[order[i - 1]!]).toBeGreaterThanOrEqual(sums[order[i]!]!);
+    // Last in round two, yet leading overall: the player closes the event.
+    expect(s.bibs[2]![you]).toBe(s.athletes.length);
+  });
+});

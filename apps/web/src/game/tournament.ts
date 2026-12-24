@@ -282,7 +282,7 @@ function prepareStage(s: TourState, stageIdx: number): void {
       ? shuffle([...field, you], createRng(stageSeed(s.seed, stageIdx, 991)))
       : stageIdx === 0
         ? startList(field, you, s.playerSeedPlace)
-        : [...rankedStage(s, stageIdx - 1).filter((i) => s.qualified!.includes(i))].reverse();
+        : standingBefore(s, stageIdx).reverse();
   const bibs = new Array<number>(s.athletes.length).fill(0);
   order.forEach((idx, i) => (bibs[idx] = i + 1));
   const playerBib = bibs[you]!;
@@ -315,6 +315,21 @@ function prepareStage(s: TourState, stageIdx: number): void {
   s.cells[stageIdx] = cells;
   s.revealed[stageIdx] = revealed;
   s.bibs[stageIdx] = bibs;
+}
+
+/** Those still in it, best first, by everything that counted before a stage;
+ *  after a qualification alone, by the qualification. */
+function standingBefore(s: TourState, stageIdx: number): number[] {
+  const first = s.format.qualifies ? 1 : 0;
+  const last = rankedStage(s, stageIdx - 1).filter((i) => s.qualified!.includes(i));
+  if (stageIdx <= first) return last;
+  const total = (i: number): number => {
+    let sum = 0;
+    for (let st = first; st < stageIdx; st++) sum += s.cells[st]?.[i]?.points ?? 0;
+    return sum;
+  };
+  const place = new Map(last.map((i, at) => [i, at]));
+  return last.sort((a, b) => total(b) - total(a) || place.get(a)! - place.get(b)!);
 }
 
 /** Weakest first, with the player at their place of the standings (1 = leader). */
