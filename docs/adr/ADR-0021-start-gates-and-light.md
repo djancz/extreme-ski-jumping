@@ -33,7 +33,8 @@ while the wind is outside a corridor (FIS ICR 415.4, 422.1).
   again: 1 m/s of it moves a Sport jump by −0.0 to 1.2 m on large hills and by −2 to −6 m on flying hills,
   while the published wind factors take 6–12 m worth of points for it. It would have been a lottery.
 - **The light** runs yellow, green for ten seconds, and red while the wind over the slope is
-  outside the corridor. Go pressed too early is remembered and obeyed on green. When the green
+  outside a corridor around the prevailing wind of that run; after half a minute the jury lets go
+  in any case. Go pressed too early is remembered and obeyed on green. When the green
   runs out, the jumper goes; an open menu holds it.
 - The wind lives on while the jumper waits: `waitOnBar` moves its clock before the first tick.
 

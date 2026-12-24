@@ -470,8 +470,9 @@ export class GameEngine {
   private requestFor = '';
   private light: StartLight | null = null;
   private barTicks = 0;
-  /** Headwind over the slope, smoothed as a jury reads it. */
+  /** Headwind over the slope, smoothed as a jury reads it, and its usual value now. */
   private barWind = 0;
+  private prevailing = 0;
   private goArmed = false;
   /** The player is busy with a menu, the boards or turning the phone: the green waits. */
   busy = false;
@@ -929,7 +930,7 @@ export class GameEngine {
     this.goArmed = false;
     this.light =
       this.atStart && this.gatesHere() && this.competing() && !this.eventIdle() ? newLight() : null;
-    this.barWind = this.hillDef().environment.defaultWind.baseHeadwindMs;
+    this.barWind = this.prevailing = this.light ? this.prevailingWind() : 0;
     if (this.controlPrefs.startBar === 'off') this.joinInrun();
   }
 
@@ -1011,11 +1012,10 @@ export class GameEngine {
     const mean = now.reduce((a, v) => a + v, 0) / now.length;
     this.barWind += (mean - this.barWind) * (1 - Math.exp(-dt / 1.5));
     const hill = this.hillDef();
-    const middle = hill.environment.defaultWind.baseHeadwindMs;
     const was = this.light.color;
     this.light = stepLight(
       this.light,
-      Math.abs(this.barWind - middle) <= corridorMs(hill),
+      Math.abs(this.barWind - this.prevailing) <= corridorMs(hill),
       // An open menu holds the green: nobody is sent off while reading.
       this.busy && this.light.color === 'green' ? 0 : dt,
     );
@@ -1024,6 +1024,23 @@ export class GameEngine {
       this.audio.lightEvent(this.light.color);
     }
     if (this.light.over || (this.goArmed && this.light.color === 'green')) this.go();
+  }
+
+  /**
+   * Mean headwind over the slope in the coming minute. Where the air of a run blows
+   * harder all along, that is the middle of the corridor: the jury waits out gusts, not
+   * the weather.
+   */
+  private prevailingWind(): number {
+    let sum = 0;
+    const n = 30;
+    for (let i = 0; i < n; i++) {
+      this.sim.waitOnBar(i * 2 * TICK_HZ);
+      const w = this.slopeWind();
+      sum += w.reduce((a, v) => a + v, 0) / w.length;
+    }
+    this.sim.waitOnBar(this.barTicks);
+    return sum / n;
   }
 
   /** Headwind at five places between the table and the hill size, right now. */
@@ -1039,7 +1056,7 @@ export class GameEngine {
     const { jury, request } = this.gates;
     const byJury = startGatePoints(jury * START_GATE_M, hill.kM, startGateSlope);
     const official = this.competing();
-    const middle = hill.environment.defaultWind.baseHeadwindMs;
+    const middle = this.prevailing;
     const half = corridorMs(hill);
     const l = this.light;
     return {

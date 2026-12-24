@@ -134,9 +134,9 @@ export function coachRequest(hill: HillDefinition, trialM: number): number {
 
 // ── traffic light ──────────────────────────────────────────────────────────
 
-/** Half width of the wind corridor around the usual wind of the hill (m/s). */
+/** Half width of the wind corridor around the prevailing wind of the moment (m/s). */
 export function corridorMs(hill: HillDefinition): number {
-  return 0.55 + 0.45 * hill.environment.defaultWind.gustiness;
+  return 0.45 + 0.35 * hill.environment.defaultWind.gustiness;
 }
 
 export const LIGHT = {
@@ -146,6 +146,8 @@ export const LIGHT = {
   redS: 3,
   /** A gust shorter than this does not close the hill. */
   graceS: 0.8,
+  /** Whatever the wind does, nobody waits longer than this for a green. */
+  patienceS: 30,
 } as const;
 
 export interface StartLight {
@@ -156,19 +158,34 @@ export interface StartLight {
   outS: number;
   /** The green has run out: the jumper goes now. */
   over: boolean;
+  /** Seconds on the bar altogether. */
+  waitedS: number;
 }
 
-export const newLight = (): StartLight => ({ color: 'yellow', ageS: 0, outS: 0, over: false });
+export const newLight = (): StartLight => ({
+  color: 'yellow',
+  ageS: 0,
+  outS: 0,
+  over: false,
+  waitedS: 0,
+});
 
-export function stepLight(l: StartLight, windOk: boolean, dtS: number): StartLight {
+export function stepLight(l: StartLight, inCorridor: boolean, dtS: number): StartLight {
+  const waitedS = l.waitedS + dtS;
+  const windOk = inCorridor || waitedS > LIGHT.patienceS;
   const ageS = l.ageS + dtS;
   const outS = windOk ? 0 : l.outS + dtS;
-  const turn = (color: StartLight['color']): StartLight => ({ color, ageS: 0, outS, over: false });
+  const turn = (color: StartLight['color']): StartLight => ({
+    color,
+    ageS: 0,
+    outS,
+    over: false,
+    waitedS,
+  });
+  const stay = { ...l, ageS, outS, waitedS };
   if (l.over) return l;
-  if (l.color === 'red')
-    return ageS >= LIGHT.redS && windOk ? turn('yellow') : { ...l, ageS, outS };
+  if (l.color === 'red') return ageS >= LIGHT.redS && windOk ? turn('yellow') : stay;
   if (outS > LIGHT.graceS) return turn('red');
-  if (l.color === 'yellow')
-    return ageS >= LIGHT.yellowS && windOk ? turn('green') : { ...l, ageS, outS };
-  return { ...l, ageS, outS, over: ageS >= LIGHT.greenS };
+  if (l.color === 'yellow') return ageS >= LIGHT.yellowS && windOk ? turn('green') : stay;
+  return { ...stay, over: ageS >= LIGHT.greenS };
 }

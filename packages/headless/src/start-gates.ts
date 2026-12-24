@@ -50,13 +50,12 @@ export function gateSlope(hill: HillDefinition, n: number): number {
 
 /** Share of the total by which a gate of the jury changes the average score with its
  *  compensation counted; it should not. */
-export function gateUnfairness(hill: HillDefinition, gate: number, n: number): number {
-  const [top, low] = gateSamples(hill, [0, gate], n) as [GateSample, GateSample];
+export function gateUnfairness(hill: HillDefinition, top: GateSample, low: GateSample): number {
   const style = 54;
   const before = distancePoints(hill.kM, top.meanM) + style;
   const after =
     distancePoints(hill.kM, low.meanM) +
     style +
-    startGatePoints(gate * START_GATE_M, hill.kM, START_GATE_SLOPE[hill.id]);
+    startGatePoints(low.gate * START_GATE_M, hill.kM, START_GATE_SLOPE[hill.id]);
   return (after - before) / before;
 }

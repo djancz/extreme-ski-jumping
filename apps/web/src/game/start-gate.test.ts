@@ -101,7 +101,10 @@ describe('the light', () => {
     expect(again).toBeGreaterThan(red + LIGHT.redS + LIGHT.yellowS - 0.2);
   });
 
-  it('never opens while the wind stays outside', () => {
-    expect(run(() => false, 30).some((q) => q.l.color === 'green')).toBe(false);
+  it('stays shut in a wind outside the corridor, but not for ever', () => {
+    const log = run(() => false, LIGHT.patienceS + 12);
+    const green = log.find((q) => q.l.color === 'green')!.t;
+    expect(green).toBeGreaterThan(LIGHT.patienceS);
+    expect(green).toBeLessThan(LIGHT.patienceS + LIGHT.redS + LIGHT.yellowS + 1);
   });
 });
