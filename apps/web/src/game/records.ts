@@ -25,6 +25,8 @@ export interface JumpRecordEntry {
   jumper?: string;
   /** Traits it was flown with, when not the plain ones (`abilityTag`). */
   traits?: string;
+  /** Start gates below the top one, when there were any: a board of its own. */
+  gate?: number;
 }
 
 /** Key of the player's own jumper on the boards. */
@@ -69,6 +71,9 @@ export function isRankableRecord(e: JumpRecordEntry): boolean {
   return isCompetitiveRecord(e) && isStandingRecord(e);
 }
 
+/** Jumped from below the top start gate. */
+export const isLowered = (e: Pick<JumpRecordEntry, 'gate'>): boolean => (e.gate ?? 0) > 0;
+
 export interface RecordStore {
   load(): JumpRecordEntry[];
   add(entry: JumpRecordEntry): void;
@@ -106,11 +111,15 @@ export function bestFor(
   profileId: string,
   /** One jumper's personal best; null = the hill record over all of them. */
   jumper: string | null = null,
+  /** From lower start gates; their points include the compensation, so they are never
+   *  compared with jumps from the top. */
+  lowered = false,
 ): JumpRecordEntry | null {
   let best: JumpRecordEntry | null = null;
   for (const e of entries) {
     if (e.hillId !== hillId || e.profileId !== profileId) continue;
     if (jumper !== null && jumperOf(e) !== jumper) continue;
+    if (isLowered(e) !== lowered) continue;
     if (!isRankableRecord(e)) continue;
     if (
       !best ||
@@ -126,7 +135,13 @@ export function bestFor(
 /** A personal best of the jumper who made it. */
 export function isRecord(entries: JumpRecordEntry[], candidate: JumpRecordEntry): boolean {
   if (!isRankableRecord(candidate)) return false; // assisted/quarantined/fallen: never ranked
-  const best = bestFor(entries, candidate.hillId, candidate.profileId, jumperOf(candidate));
+  const best = bestFor(
+    entries,
+    candidate.hillId,
+    candidate.profileId,
+    jumperOf(candidate),
+    isLowered(candidate),
+  );
   return (
     best === null ||
     candidate.points > best.points ||

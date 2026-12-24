@@ -1,10 +1,18 @@
-import type { Abilities, ProfileId } from '@esj/sim';
-import { runJumpOnHill } from '@esj/headless';
+import type { Abilities, ProfileId, StartConditions } from '@esj/sim';
+import { runJumpOnHill, type JumpResult } from '@esj/headless';
 import { getHill } from '@esj/hills';
 import { createRng, type Rng } from '@esj/shared';
 import { scaleBots, type DifficultyTier } from './difficulty.ts';
 import { BOTS, scoreJumpResult, type BotDef } from './meet.ts';
 import { cupField, type FieldKind } from './rivals.ts';
+import {
+  coachRequest,
+  conditionsOf,
+  hasStartGates,
+  Jury,
+  PLAIN_SLOT,
+  type Slot,
+} from './start-gate.ts';
 import { msg, t } from '../i18n.ts';
 
 /**
@@ -71,6 +79,11 @@ export interface TourCell {
   outcome: string;
 }
 
+/** How one athlete starts in a stage: what the jury set and what was asked for. */
+export interface TourStart extends Slot {
+  request: number;
+}
+
 export type TourPhase = 'playing' | 'eliminated' | 'final';
 
 export interface TourAthlete {
@@ -107,6 +120,10 @@ export interface TourState {
   revealed: boolean[][];
   /** bibs[stage][athleteIdx], 1-based, drawn per stage from the seed. */
   bibs: number[][];
+  /** starts[stage][athleteIdx]; absent for a round without start gates. */
+  starts: (TourStart | null)[][];
+  /** Jury, coaches and the wind of the day are at work (Phase 18). */
+  gates: boolean;
   /** Athlete indices advancing past qualification (you included); null until the cut. */
   qualified: number[] | null;
 }
@@ -288,22 +305,28 @@ function prepareStage(s: TourState, stageIdx: number): void {
   const playerBib = bibs[you]!;
   const cells: (TourCell | null)[] = new Array(s.athletes.length).fill(null);
   const revealed: boolean[] = new Array(s.athletes.length).fill(false);
-  for (const idx of field) {
+  const starts: (TourStart | null)[] = new Array(s.athletes.length).fill(null);
+  s.starts[stageIdx] = starts;
+  s.bibs[stageIdx] = bibs;
+  const jury =
+    s.gates && hasStartGates(hill) ? new Jury(hill, stageSeed(s.seed, stageIdx, 977)) : null;
+  // In start order: the jury decides on what it has seen so far.
+  for (const idx of order) {
+    const slot = jury?.next() ?? PLAIN_SLOT;
+    if (idx === you) {
+      if (jury) starts[idx] = { ...slot, request: 0 };
+      continue;
+    }
     const a = s.athletes[idx]!;
-    const k = stageSeed(s.seed, stageIdx, bibs[idx]! * 3);
-    const r = runJumpOnHill(hill, {
-      hillId: hill.id,
-      profileId: s.profileId,
-      seed: k,
-      windSeed: stageSeed(s.seed, stageIdx, bibs[idx]! * 3 + 1),
-      skill: {
-        timingSigmaM: a.timingSigmaM,
-        alphaSigmaDeg: a.alphaSigmaDeg,
-        telemarkSkipChance: a.telemarkSkipChance,
-      },
-      abilities: a.abilities,
-    });
-    const score = scoreJumpResult(hill, r, stageSeed(s.seed, stageIdx, bibs[idx]! * 3 + 2));
+    if (jury) starts[idx] = { ...slot, request: requestOf(s, stageIdx, idx, slot) };
+    const r = flyRival(s, stageIdx, idx);
+    jury?.saw(r.distanceM);
+    const score = scoreJumpResult(
+      hill,
+      r,
+      stageSeed(s.seed, stageIdx, bibs[idx]! * 3 + 2),
+      startOf(s, stageIdx, idx),
+    );
     if (!Number.isFinite(r.distanceM) || !Number.isFinite(score.totalPoints)) {
       throw new Error(
         `tournament: non-finite rival result (${a.name}, ${hill.id}, bib ${bibs[idx]})`,
@@ -314,7 +337,40 @@ function prepareStage(s: TourState, stageIdx: number): void {
   }
   s.cells[stageIdx] = cells;
   s.revealed[stageIdx] = revealed;
-  s.bibs[stageIdx] = bibs;
+}
+
+/** Start of an athlete in a stage; from the top gate where there are none. */
+export function startOf(s: TourState, stageIdx: number, idx: number): TourStart {
+  return s.starts[stageIdx]?.[idx] ?? { ...PLAIN_SLOT, request: 0 };
+}
+
+/** One jump of a rival, the same every time it is asked for. */
+function flyRival(s: TourState, stageIdx: number, idx: number, trial = false): JumpResult {
+  const run = rivalRun(s, stageIdx, idx);
+  const a = run.athlete;
+  return runJumpOnHill(getHill(run.hillId), {
+    hillId: run.hillId,
+    profileId: s.profileId,
+    seed: trial ? run.seed ^ 0x5a5a5a : run.seed,
+    windSeed: trial ? run.windSeed ^ 0x5a5a5a : run.windSeed,
+    skill: {
+      timingSigmaM: a.timingSigmaM,
+      alphaSigmaDeg: a.alphaSigmaDeg,
+      telemarkSkipChance: a.telemarkSkipChance,
+    },
+    abilities: a.abilities,
+    start: run.start,
+  });
+}
+
+/** The better third have a coach who watches the trial jump and may ask for less inrun. */
+function requestOf(s: TourState, stageIdx: number, idx: number, slot: Slot): number {
+  if (idx >= s.athletes.length / 3) return 0;
+  s.starts[stageIdx]![idx] = { ...slot, request: 0 };
+  const trial = flyRival(s, stageIdx, idx, true);
+  return trial.outcome === 'fall' || trial.outcome === 'crash'
+    ? 0
+    : coachRequest(getHill(s.format.stageHills[stageIdx]!), trial.distanceM);
 }
 
 /** Those still in it, best first, by everything that counted before a stage;
@@ -347,6 +403,8 @@ export interface TournamentOptions {
   athletes?: TourAthlete[];
   /** Place in the standings that sets the player's start number. */
   playerSeedPlace?: number;
+  /** With a jury that moves the start gate; off, every run starts from the top. */
+  gates?: boolean;
 }
 
 /** What a rival's recorded jump needs to be flown again for the viewers. */
@@ -354,9 +412,20 @@ export function rivalRun(
   s: TourState,
   stageIdx: number,
   idx: number,
-): { hillId: string; seed: number; windSeed: number; judgeSeed: number; athlete: TourAthlete } {
+): {
+  hillId: string;
+  seed: number;
+  windSeed: number;
+  judgeSeed: number;
+  athlete: TourAthlete;
+  gate: TourStart;
+  start?: StartConditions;
+} {
   const bib = s.bibs[stageIdx]![idx]!;
+  const gate = startOf(s, stageIdx, idx);
   return {
+    gate,
+    ...(s.starts[stageIdx]?.[idx] ? { start: conditionsOf(gate, gate.request) } : {}),
     hillId: s.format.stageHills[stageIdx]!,
     seed: stageSeed(s.seed, stageIdx, bib * 3),
     windSeed: stageSeed(s.seed, stageIdx, bib * 3 + 1),
@@ -385,6 +454,8 @@ export function startTournament(
     cells: [],
     revealed: [],
     bibs: [],
+    starts: [],
+    gates: o.gates ?? false,
     qualified: null,
   };
   prepareStage(s, 0);

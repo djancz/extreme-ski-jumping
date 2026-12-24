@@ -59,6 +59,13 @@ export function StatsBook({ s, kb }: { s: HudSnapshot; kb: (a: BindAction) => st
                 ))}
               </span>
             ))}
+            {m.lowered && (
+              <span className="stats-entry" data-testid="hud-stats-lowered">
+                {' · '}
+                {fx(m.lowered.distanceM, 1)} m · {t('{pts} pts', { pts: fx(m.lowered.points, 1) })}{' '}
+                <em className="stats-tag">{t('gate −{n}', { n: m.lowered.gate! })}</em>
+              </span>
+            )}
             {m.historyBest && (
               <em className="stats-tag">
                 {' '}

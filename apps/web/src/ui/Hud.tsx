@@ -113,12 +113,20 @@ function Hud({ engine }: { engine: GameEngine }) {
   const mile = s.flownM === null ? null : mileReached(s.flownM, s.hsM);
   const running = !s.atStart && (s.phase === 'inrun' || s.phase === 'flight');
   const [menuOpen, setMenuOpen] = useState(true);
+  engine.menuOpen = clean && menuOpen;
   const runKey = s.atStart ? 'start' : running ? 'run' : 'rest';
   const prevRunKey = useRef('');
+  const midEvent = useRef(false);
+  midEvent.current =
+    s.tour !== null
+      ? s.tour.phase === 'playing' && s.tour.stageIdx > 0
+      : s.meeting && s.meetRound > 1;
   useEffect(() => {
     if (runKey === prevRunKey.current) return;
     prevRunKey.current = runKey;
-    if (runKey === 'start') setMenuOpen(true); // parked: the menu is where choices live
+    // Parked: the menu is where choices live. In the middle of an event there is
+    // nothing left to choose, and the light is waiting.
+    if (runKey === 'start') setMenuOpen(!midEvent.current);
     if (runKey === 'run') setMenuOpen(false); // the run owns the screen
   }, [runKey]);
   const escRef = useRef({ theater: false, remap: false });

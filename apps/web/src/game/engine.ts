@@ -16,6 +16,10 @@ import {
   abilityTag,
   applyAbilities,
   isPlain,
+  isPlainStart,
+  START_GATE_M,
+  startTag,
+  type StartConditions,
   NO_ABILITIES,
   type Abilities,
   tuningLabels,
@@ -35,7 +39,12 @@ import {
   type TelemetryFrame,
   type TelemetryStream,
 } from '@esj/headless';
-import { computeJumpScore, type JumpScore, type JumpScoreInput } from '@esj/scoring';
+import {
+  computeJumpScore,
+  startGatePoints,
+  type JumpScore,
+  type JumpScoreInput,
+} from '@esj/scoring';
 import { hashString } from '@esj/shared';
 import {
   PAD,
@@ -135,6 +144,7 @@ import {
   playerBib,
   recordHumanJump,
   stageHillId,
+  startOf,
   startTournament,
   type TourState,
 } from './tournament.ts';
@@ -152,6 +162,23 @@ import {
 import { ghostBestPoints, ghostEntries, type GhostEntry } from './ghosts.ts';
 import { DEFAULT_DIFFICULTY, type DifficultyTier } from './difficulty.ts';
 import { InputController } from './input.ts';
+import {
+  conditionsOf,
+  corridorMs,
+  FREE_MAX,
+  gateInput,
+  hasStartGates,
+  Jury,
+  LIGHT,
+  newLight,
+  PLAIN_SLOT,
+  REQUEST_MAX,
+  requestReachM,
+  scoreParams,
+  stepLight,
+  type Slot,
+  type StartLight,
+} from './start-gate.ts';
 import { drillById, evaluateDrill, kBandM, type DrillId, type DrillVerdict } from './drills.ts';
 import { buildStatsView, recordTags } from './stats.ts';
 import {
@@ -251,6 +278,7 @@ import {
   type LastEntryView,
   type LiveFrame,
   type SeasonView,
+  type StartGateView,
   type TourView,
 } from './engine-types.ts';
 import {
@@ -358,6 +386,19 @@ export class GameEngine {
   /** Phase 7 control scheme + start bar state. */
   private controlPrefs: ControlPrefs = readControlPrefs(null);
   private atStart = false;
+  // Start gates and the traffic light (Phase 18, start-gate.ts).
+  private gatesOn = readPref('esj-gates') !== 'off';
+  private slot: Slot = PLAIN_SLOT;
+  private request = 0;
+  /** Stage the request was made for; the next one starts from the jury's gate. */
+  private requestFor = '';
+  private light: StartLight | null = null;
+  private barTicks = 0;
+  /** Headwind over the slope, smoothed as a jury reads it. */
+  private barWind = 0;
+  private goArmed = false;
+  /** The menu is open: the green waits for the player to finish reading. */
+  menuOpen = false;
   /** When the room started waiting for this parked pilot (performance.now). */
   private mpParkedMs: number | null = null;
   private readonly attitude = new AttitudeHold();
@@ -524,6 +565,7 @@ export class GameEngine {
       onToggleMute: () => this.toggleMute(),
       onToggleRibbon: () =>
         this.setGraphicsTweak('ribbon', this.tweaks.ribbon === 'off' ? 'auto' : 'off'),
+      onStartGate: (by) => this.setStartRequest(this.request + by),
     });
     this.input.setTakeoffScheme(this.controlPrefs.takeoff);
     this.input.attach();
@@ -711,7 +753,9 @@ export class GameEngine {
     // M36: stage advance (with its hill swap) must run BEFORE the sim is
     // built, so the new attempt starts on the next tournament hill.
     this.updateTour(roundDone);
+    this.updateComp(roundDone); // the round decides about gate and wind as well
     this.dressJumper(); // a new start number
+    this.takeSlot();
     this.sim = this.createSim();
     this.newRecorder();
     this.parkOnBar(go);
@@ -743,7 +787,6 @@ export class GameEngine {
     this.extremeVerdict = null;
     this.newRecord = false;
     this.refreshPb();
-    this.updateComp(roundDone);
     this.flightWindSum = 0;
     this.flightWindTicks = 0;
     this.predSmoothed = null;
@@ -771,7 +814,134 @@ export class GameEngine {
   private parkOnBar(go: boolean): void {
     this.atStart = !go && this.controlPrefs.startBar === 'on';
     this.mpParkedMs = null;
+    this.goArmed = false;
+    this.light = this.atStart && this.gatesHere() && this.competing() ? newLight() : null;
+    this.barWind = this.slot.windMs + this.hillDef().environment.defaultWind.baseHeadwindMs;
     if (this.controlPrefs.startBar === 'off') this.joinInrun();
+  }
+
+  // ── start gates and the traffic light ─────────────────────────────────────
+
+  /** Gates exist here: not in a room, not where records are quarantined anyway. */
+  private gatesHere(): boolean {
+    return (
+      this.gatesOn &&
+      hasStartGates(this.hillDef()) &&
+      this.mode !== 'sandbox' &&
+      this.mode !== 'extreme' &&
+      !this.balanceDrillOn() &&
+      this.mp.getSnapshot().code === null
+    );
+  }
+
+  /** Gate and wind of the jump about to begin, as its round has them. */
+  private takeSlot(): void {
+    this.barTicks = 0;
+    const tour = this.tour;
+    this.slot = !this.gatesHere()
+      ? PLAIN_SLOT
+      : tour
+        ? startOf(tour, tour.stageIdx, humanIdx(tour))
+        : (this.comp?.slot ?? PLAIN_SLOT);
+    const round = tour
+      ? `${tour.seed}:${tour.stageIdx}`
+      : this.comp
+        ? `comp:${this.comp.roundIdx}`
+        : 'free';
+    if (round !== this.requestFor) this.request = 0;
+    this.requestFor = round;
+    this.scene.setStartGate(this.gateNow());
+  }
+
+  private gateNow(): number {
+    return this.gatesHere() ? this.slot.gate + this.request : 0;
+  }
+
+  /** Ask for a lower gate (competition), or choose one (everywhere else). */
+  setStartRequest(gates: number): void {
+    const max = this.competing() ? REQUEST_MAX : FREE_MAX;
+    const next = Math.max(0, Math.min(max, Math.round(gates)));
+    if (!this.atStart || this.theater || this.show.onAir) return;
+    if (!this.gatesHere() || next === this.request) return;
+    this.request = next;
+    // The run has not begun: the same attempt, from another bar.
+    this.sim = this.createSim();
+    this.sim.waitOnBar(this.barTicks);
+    this.newRecorder();
+    this.curr = this.prev = this.sim.getState();
+    this.scene.setStartGate(this.gateNow());
+    this.refreshPb();
+    this.notify();
+  }
+
+  /** Jury, coaches, light and wind of the day in competitions; free gates elsewhere. */
+  setGates(on: boolean): void {
+    this.gatesOn = on;
+    storePref('esj-gates', on ? 'on' : 'off');
+    this.comp = null;
+    if (this.tour && !this.tour.cells[0]?.[humanIdx(this.tour)]) this.tour = null;
+    this.request = 0;
+    this.restart();
+  }
+
+  /** The wind lives on while the jumper sits: move its clock, then the light. */
+  private stepBar(dt: number): void {
+    if (!this.light || !this.atStart) return;
+    if (this.show.onAir || this.theater || this.statsOpen || this.jumperPreview) return;
+    if (this.scene.introRunning) return;
+    this.barTicks += Math.round(dt * TICK_HZ);
+    this.sim.waitOnBar(this.barTicks);
+    const now = this.slopeWind();
+    const mean = now.reduce((a, v) => a + v, 0) / now.length;
+    this.barWind += (mean - this.barWind) * (1 - Math.exp(-dt / 1.5));
+    const hill = this.hillDef();
+    const middle = hill.environment.defaultWind.baseHeadwindMs + this.slot.windMs;
+    const was = this.light.color;
+    this.light = stepLight(
+      this.light,
+      Math.abs(this.barWind - middle) <= corridorMs(hill),
+      // An open menu holds the green: nobody is sent off while reading.
+      this.menuOpen && this.light.color === 'green' ? 0 : dt,
+    );
+    if (this.light.color !== was) {
+      this.scene.setStartLight(this.light.color);
+      this.audio.lightEvent(this.light.color);
+    }
+    if (this.light.over || (this.goArmed && this.light.color === 'green')) this.go();
+  }
+
+  /** Headwind at five places between the table and the hill size, right now. */
+  private slopeWind(): number[] {
+    const { poly } = this.built();
+    return this.sim.sampleHillWind(poly.atS(poly.marks.hsPointS).x, 5);
+  }
+
+  private startGateView(): StartGateView | null {
+    if (!this.gatesHere()) return null;
+    const hill = this.hillDef();
+    const { startGateSlope } = scoreParams(hill);
+    const pts = (gates: number): number =>
+      startGatePoints(gates * START_GATE_M, hill.kM, startGateSlope);
+    const official = this.competing();
+    const middle = hill.environment.defaultWind.baseHeadwindMs + this.slot.windMs;
+    const half = corridorMs(hill);
+    const l = this.light;
+    return {
+      jury: this.slot.gate,
+      request: this.request,
+      max: official ? REQUEST_MAX : FREE_MAX,
+      official,
+      points: pts(this.gateNow()),
+      requestPoints: Math.round((pts(this.gateNow()) - pts(this.slot.gate)) * 10) / 10,
+      reachM: requestReachM(hill),
+      wind: this.atStart ? this.slopeWind() : [],
+      corridor: [middle - half, middle + half],
+      light: l && {
+        color: l.color,
+        leftS: l.color === 'green' && !this.menuOpen ? Math.max(0, LIGHT.greenS - l.ageS) : null,
+      },
+      armed: this.goArmed,
+    };
   }
 
   /**
@@ -1134,6 +1304,7 @@ export class GameEngine {
     const t = startTournament(90000 + this.jumpIndex * 7919, this.difficulty, this.profileId, {
       field: this.fieldKind(),
       taken: this.jumper.pick,
+      gates: this.gatesOn,
     });
     this.flyHill(stageHillId(t));
     this.askGhosts(stageHillId(t));
@@ -1182,6 +1353,7 @@ export class GameEngine {
     const t = startTournament(ev.seed, DIVISIONS[ev.divisionIdx]!.tier, this.profileId, {
       field: fieldOf(this.career),
       taken: this.jumper.pick,
+      gates: this.gatesOn,
     });
     this.flyHill(stageHillId(t));
     this.askGhosts(stageHillId(t));
@@ -1207,6 +1379,12 @@ export class GameEngine {
       this.careerEvent = null; // this event is history now — one booking per weekend
       this.saveCareer();
     }
+  }
+
+  /** One decision of the jury for a whole round of the small meets. */
+  private roundSlot(round: number): Slot {
+    if (!this.gatesHere()) return PLAIN_SLOT;
+    return new Jury(this.hillDef(), 31_000 + (this.jumpIndex + round * 991) * 7919).next();
   }
 
   /** Name of a competitor as this player wants to read it. */
@@ -1255,13 +1433,23 @@ export class GameEngine {
           cur.roundIdx,
           this.difficulty,
           cur.bots,
+          (cur.slot = this.roundSlot(cur.roundIdx)),
         );
         return;
       }
     }
     const bots = meetField(this.fieldKind(), this.jumper.pick);
     this.comp = newMeetState(rounds, bots);
-    this.comp.fields[0] = jumpRound(hill, this.profileId, this.jumpIndex, 0, this.difficulty, bots);
+    this.comp.slot = this.roundSlot(0);
+    this.comp.fields[0] = jumpRound(
+      hill,
+      this.profileId,
+      this.jumpIndex,
+      0,
+      this.difficulty,
+      bots,
+      this.comp.slot,
+    );
   }
 
   /** What pressing R does right now, naming the LIVE key (M42). */
@@ -1570,6 +1758,12 @@ export class GameEngine {
     return room.code !== null && !room.traits ? NO_ABILITIES : this.active().traits;
   }
 
+  /** How the run begins, for the simulation, the replay and its hash. */
+  private startNow(): StartConditions | undefined {
+    const s = conditionsOf(this.slot, this.request, this.barTicks);
+    return this.gatesHere() && !isPlainStart(s) ? s : undefined;
+  }
+
   private createSim(): Simulation {
     this.traitsNow = this.flownTraits();
     // M27 sandbox: labeled physics deviations, applied only while sandbox mode
@@ -1582,6 +1776,7 @@ export class GameEngine {
       tickRateHz: TICK_HZ,
       assist: this.assist,
       abilities: this.traitsNow,
+      start: this.startNow(),
       ...(sandbox
         ? {
             physicsOverrides: sandbox.physicsOverrides,
@@ -1599,6 +1794,7 @@ export class GameEngine {
   private newRecorder(): void {
     const who = this.active();
     const windSeed = 1000 + this.jumpIndex;
+    const start = this.startNow();
     this.rec = new ReplayRecorder(
       {
         hillId: this.hillId,
@@ -1609,6 +1805,7 @@ export class GameEngine {
         ...(isPlain(this.traitsNow)
           ? {}
           : { abilities: ABILITY_KEYS.map((k) => this.traitsNow[k]) }),
+        ...(start ? { start: [start.gate, start.waitTicks, start.windMs] } : {}),
         ...(who.name ? { player: who.name } : {}),
         ...(who.nation ? { nation: who.nation } : {}),
         ...(this.bibNumber() === null ? {} : { bib: this.bibNumber()! }),
@@ -1621,6 +1818,7 @@ export class GameEngine {
             windSeed,
             assist: this.assist,
             abilities: abilityTag(this.traitsNow),
+            start: startTag(start),
             // M27: sandbox deviations change physics — the hash says so.
             physicsTag:
               this.mode === 'sandbox'
@@ -1805,6 +2003,7 @@ export class GameEngine {
       format: eventFormat(season),
       athletes: field.athletes,
       playerSeedPlace: field.playerPlace,
+      gates: this.gatesOn,
     });
     this.seasonNight = nextEvent(season)!.night === true;
     this.flyHill(stageHillId(tour));
@@ -1953,6 +2152,8 @@ export class GameEngine {
   /** Dress the scene's jumper as the one on the hill, and tell the room. */
   private dressJumper(): void {
     const who = this.active();
+    this.scene.setStartGate(this.gateNow());
+    this.scene.setStartLight(this.light?.color ?? null);
     this.scene.setJumperLook(who.look);
     this.scene.setJumperBib(this.bibNumber(), who.nation);
     const key = JSON.stringify([who.nation, who.look]);
@@ -1963,7 +2164,15 @@ export class GameEngine {
   private toldLook = '';
 
   /** Dress the scene's jumper as somebody else: a pilot of the room, a replay. */
-  private dressAs(who: { look?: unknown; nation?: string; bib?: number }): void {
+  private dressAs(who: {
+    look?: unknown;
+    nation?: string;
+    bib?: number;
+    /** As in a replay header: the start gate comes first. */
+    start?: number[];
+  }): void {
+    this.scene.setStartGate(who.start?.[0] ?? 0);
+    this.scene.setStartLight(null);
     this.scene.setJumperLook(readLook(who.look) ?? DEFAULT_JUMPER.look);
     this.scene.setJumperBib(who.bib ?? null, who.nation ?? '');
   }
@@ -2119,7 +2328,16 @@ export class GameEngine {
   go(): void {
     if (this.jumperPreview) this.setJumperPreview(false);
     if (!this.atStart) return;
+    if (this.light && this.light.color !== 'green') {
+      // Not yet: the jumper lets go by themselves the moment the light turns.
+      this.goArmed = !this.goArmed;
+      this.notify();
+      return;
+    }
     this.atStart = false;
+    this.light = null;
+    this.scene.setStartLight(null);
+    if (this.barTicks > 0) this.newRecorder(); // the wait belongs into its header
     if (this.balanceDrillOn()) {
       // Only the flight is practised: ride the approach ahead, same simulation.
       this.joinInrun(BALANCE_DRILL_LEAD_S);
@@ -2446,6 +2664,7 @@ export class GameEngine {
       .filter((f) => f.phase === 'flight')
       .map((f) => ({ alphaDeg: f.alphaDeg, wobble: f.wobble, vOpen: f.vOpen }));
     const input: JumpScoreInput = {
+      ...(this.gatesHere() ? gateInput(this.slot, this.request) : {}),
       distanceM: e.distanceM,
       outcome: e.outcome,
       telemarkQuality: e.telemarkQuality,
@@ -2456,10 +2675,7 @@ export class GameEngine {
     // M30: exactly these observables travel with the mp submission — the
     // server recomputes the FIS total from them (never trusts a points claim).
     this.lastScoreClaim = input;
-    this.score = computeJumpScore(
-      { kM: def.kM, hsM: def.hsM, windFactorHeadMs: def.scoring?.windFactorHeadMs },
-      input,
-    );
+    this.score = computeJumpScore(scoreParams(def), input);
     const entry: JumpRecordEntry = {
       hillId: def.id,
       profileId: this.profileId,
@@ -2471,6 +2687,7 @@ export class GameEngine {
       mode: this.mode,
       ...(this.active().key === OWN_JUMPER ? {} : { jumper: this.active().key }),
       ...(isPlain(this.traitsNow) ? {} : { traits: abilityTag(this.traitsNow) }),
+      ...(this.gateNow() > 0 ? { gate: this.gateNow() } : {}),
     };
     this.newRecord = isRecord(this.records.load(), entry);
     this.lastEntry = {
@@ -2548,8 +2765,9 @@ export class GameEngine {
   private refreshPb(): void {
     const def = this.hillDef();
     const all = this.records.load();
-    this.pbEntry = bestFor(all, def.id, this.profileId, this.active().key);
-    this.hillBest = bestFor(all, def.id, this.profileId);
+    const lowered = this.gateNow() > 0;
+    this.pbEntry = bestFor(all, def.id, this.profileId, this.active().key, lowered);
+    this.hillBest = bestFor(all, def.id, this.profileId, null, lowered);
   }
 
   /**
@@ -2569,18 +2787,21 @@ export class GameEngine {
     const hill = this.hillDef();
     const windSeed = 1000 + this.jumpIndex;
     const timingErrM = this.takeoffTimingErrS * Math.max(1, this.takeoffExitV);
+    const start = this.startNow();
     const r1 = runJumpOnHill(hill, {
       hillId: hill.id,
       profileId: this.profileId,
       windSeed,
       timingOffsetM: timingErrM,
       abilities: this.traitsNow,
+      start,
     });
     const ref = runJumpOnHill(hill, {
       hillId: hill.id,
       profileId: this.profileId,
       windSeed,
       abilities: this.traitsNow,
+      start,
     });
     const calm = runJumpOnHill(hill, {
       hillId: hill.id,
@@ -2588,6 +2809,7 @@ export class GameEngine {
       windSeed,
       windOverride: { baseHeadwindMs: 0, crosswindMs: 0, gustiness: 0 },
       abilities: this.traitsNow,
+      start: start && { ...start, windMs: 0 },
     });
     this.attribution = buildAttribution(
       {
@@ -2657,6 +2879,7 @@ export class GameEngine {
     const s = this.curr;
     const def = this.hillDef();
     const wind = this.sim.sampleWind();
+    const slope = this.atStart ? this.slopeWind() : [];
     return {
       lang: getLang(),
       hillId: def.id,
@@ -2706,7 +2929,8 @@ export class GameEngine {
       phase: s.phase,
       speedKmh: s.phase === 'stopped' ? 0 : s.speed * 3.6,
       distanceM: s.distanceM,
-      windAlongMs: wind.alongMs,
+      // On the bar the wind that matters is the one over the slope.
+      windAlongMs: this.atStart ? slope.reduce((a, v) => a + v, 0) / slope.length : wind.alongMs,
       windVerticalMs: wind.verticalMs,
       alphaDeg: (s.alphaRad * 180) / Math.PI,
       bandDeg: s.styleBandDeg,
@@ -2722,6 +2946,8 @@ export class GameEngine {
       earlyPress:
         this.earlyPressT !== null && s.phase === 'inrun' && s.timeS - this.earlyPressT < 1.2,
       atStart: this.atStart,
+      startGate: this.startGateView(),
+      gatesOn: this.gatesOn,
       autoGoS: this.mpAutoGoS(performance.now()),
       ribbonVisible: this.tweaks.ribbon !== 'off',
       controls: { ...this.controlPrefs },
@@ -3041,6 +3267,7 @@ export class GameEngine {
 
     rec?.seg('sim');
     if (this.mpAutoGoS(now) === 0) this.go();
+    this.stepBar(dt);
     // Phase 7 start bar: the world renders, the sim waits for the go.
     this.acc = this.atStart ? 0 : this.acc + dt;
     let steps = 0;
@@ -3185,7 +3412,8 @@ export class GameEngine {
       this.show.updateLeadLine({
         phase: this.curr.phase,
         atStart: this.atStart,
-        windMs: this.sim.sampleWind().alongMs,
+        windMs: this.atStart ? this.barWind : this.sim.sampleWind().alongMs,
+        gate: { jury: this.slot.gate, request: this.request },
       });
       this.notify();
     }

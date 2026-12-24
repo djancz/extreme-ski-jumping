@@ -124,6 +124,15 @@ one-handed, while mastery comes from _when_ and _how_ precisely, not from APM.
 Assists modify input interpretation and disturbance scaling — they never silently alter
 physics (ADR-0007). Records are tagged with assist level.
 
+### The start gate (Phase 18, ADR-0021)
+
+In a competition the jury sets the start gate and the light decides when the way is free. `←` asks for a
+lower gate, up to five below the jury's, `→` takes it back: less speed, a shorter jump, more points, and
+the points of the request are lost short of 95 % of the hill size. The card shows the wind at five places
+down the slope and the corridor it has to stay in. Space during yellow or red is remembered and obeyed on
+green; ten seconds of green unused send the jumper off, unless the menu is open. Outside competitions the
+gate is a free choice without a light. The menu can switch all of it off.
+
 ## 4. Failure design
 
 Failure is content, not punishment: ski-tip catch → wobble cascade → crash tumble with

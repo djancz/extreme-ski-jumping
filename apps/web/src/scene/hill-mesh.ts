@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createRng, hashString } from '@esj/shared';
 import type { BuiltHill } from '@esj/hills';
 import { corridorHalf, halfWidth, terrainFor, GIANT_HS_M, venueScale } from './terrain.ts';
+import { buildStartLight } from './start-light.ts';
 import { START_BAR } from './jumper-pose.ts';
 import { buildThemeProps, windZoneSigns } from './theme-props.ts';
 import { ALPINE, themeOf, type ThemeSpec } from './themes.ts';
@@ -483,6 +484,7 @@ function buildInrun(built: BuiltHill): THREE.Group {
   );
   barMesh.castShadow = true;
   g.add(barMesh);
+  g.add(buildStartLight(built, w));
   return g;
 }
 

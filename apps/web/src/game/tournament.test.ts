@@ -8,6 +8,7 @@ import {
   overallBoard,
   playerBib,
   recordHumanJump,
+  rivalRun,
   stageBoard,
   stageHillId,
   stageRank,
@@ -16,6 +17,7 @@ import {
   waitingCount,
   type TourCell,
 } from './tournament.ts';
+import { recordRival } from './broadcast.ts';
 
 const cell = (points: number): TourCell => ({ distanceM: 130, points, outcome: 'landed' });
 
@@ -184,5 +186,42 @@ describe('start order', () => {
       expect(sums[order[i - 1]!]).toBeGreaterThanOrEqual(sums[order[i]!]!);
     // Last in round two, yet leading overall: the player closes the event.
     expect(s.bibs[2]![you]).toBe(s.athletes.length);
+  });
+});
+
+describe('with start gates', () => {
+  const start = (gates: boolean, seed = 11) =>
+    startTournament(seed, 'world-cup', 'sport', { field: 'men', gates });
+
+  it('off, nobody starts anywhere but at the top', () => {
+    const s = start(false);
+    expect(s.starts[0]!.every((q) => q === null)).toBe(true);
+    expect(rivalRun(s, 0, 0).start).toBeUndefined();
+  });
+
+  it('gives everybody a gate and a wind, and the best a coach', () => {
+    const s = start(true);
+    expect(JSON.stringify(start(true))).toBe(JSON.stringify(s));
+    expect(s.starts[0]!.every((q) => q !== null)).toBe(true);
+    // The player's gate is the jury's; what they ask for is up to them.
+    expect(s.starts[0]![humanIdx(s)]!.request).toBe(0);
+    let asked = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const starts = start(true, seed).starts[0]!;
+      asked += starts.filter((q) => q!.request > 0).length;
+      expect(starts.slice(20, 40).every((q) => q!.request === 0)).toBe(true);
+    }
+    expect(asked).toBeGreaterThan(0);
+  });
+
+  it('shows on the air the very jump that stands on the board', () => {
+    const s = start(true);
+    for (const idx of [0, 5, 30]) {
+      const run = rivalRun(s, 0, idx);
+      expect(run.start!.gate).toBe(run.gate.gate + run.gate.request);
+      const again = recordRival(s, idx);
+      expect(again.score!.totalPoints).toBe(s.cells[0]![idx]!.points);
+      expect(again.file.header.distanceM).toBe(s.cells[0]![idx]!.distanceM);
+    }
   });
 });

@@ -70,8 +70,11 @@ export interface ShowView {
     droppedHigh: number;
     droppedLow: number;
     windPoints: number;
+    gatePoints: number;
     outcome: string;
   } | null;
+  /** Start gates below the top one. */
+  gate: number;
   leadM: number | null;
 }
 
@@ -172,6 +175,7 @@ export interface CareerView {
 /** Live tournament framing for the HUD: stage story, board, cut state. */
 export interface TourView {
   format: string;
+  stageIdx: number;
   stageLabel: string;
   hillId: string;
   hillName: string;
@@ -200,6 +204,27 @@ export interface LastEntryView {
   distanceM: number;
   /** M39: WHICH hill scored it — an E2E must never mistake an old hop's entry. */
   hillId: string;
+}
+
+/** The start gate as the start card shows it. */
+export interface StartGateView {
+  /** Gates below the top one: set by the jury, and asked for on top. */
+  jury: number;
+  request: number;
+  max: number;
+  /** A competition with a jury, as opposed to a free choice. */
+  official: boolean;
+  /** Points the gate is worth, and how many of them need `reachM`. */
+  points: number;
+  requestPoints: number;
+  reachM: number;
+  /** Headwind at even distances down the slope, and the corridor of the jury. */
+  wind: number[];
+  corridor: [number, number];
+  /** Traffic light with the seconds left of its green; null = go whenever ready. */
+  light: { color: 'red' | 'yellow' | 'green'; leftS: number | null } | null;
+  /** Go has been pressed and waits for the green. */
+  armed: boolean;
 }
 
 export interface HudSnapshot {
@@ -247,6 +272,10 @@ export interface HudSnapshot {
   earlyPress: boolean;
   /** Phase 7: the jumper waits on the start bar for the player's go. */
   atStart: boolean;
+  /** Start gates here and now; null where there are none (rooms, giant hills). */
+  startGate: StartGateView | null;
+  /** The option itself, wherever the player is. */
+  gatesOn: boolean;
   /** Multiplayer: seconds until a parked pilot is sent off (null = no clock). */
   autoGoS: number | null;
   /** The flight ribbon is drawn (menu option / G). */

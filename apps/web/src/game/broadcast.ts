@@ -1,8 +1,15 @@
 import { ReplayRecorder, stateAtTick, type ReplayFile } from '@esj/replay';
 import { runJumpOnHill } from '@esj/headless';
 import { getHill, type HillDefinition } from '@esj/hills';
-import { distancePoints, meterValue, windPoints, type JumpScore } from '@esj/scoring';
-import type { ProfileId, SimState } from '@esj/sim';
+import {
+  distancePoints,
+  meterValue,
+  startGatePoints,
+  windPoints,
+  type JumpScore,
+} from '@esj/scoring';
+import { requestReachM, scoreParams } from './start-gate.ts';
+import { START_GATE_M, type ProfileId, type SimState } from '@esj/sim';
 import type { AirMode } from '../scene/camera.ts';
 import { scoreJumpResult } from './meet.ts';
 import { humanIdx, rivalRun, type TourState } from './tournament.ts';
@@ -106,6 +113,7 @@ export function recordRival(tour: TourState, idx: number): OnAir {
       telemarkSkipChance: a.telemarkSkipChance,
     },
     abilities: a.abilities,
+    start: run.start,
     observer: rec,
   });
   const file = rec.finish({ distanceM: r.distanceM, outcome: r.outcome });
@@ -115,7 +123,7 @@ export function recordRival(tour: TourState, idx: number): OnAir {
     kind: 'jump',
     file,
     idx,
-    score: scoreJumpResult(hill, r, run.judgeSeed),
+    score: scoreJumpResult(hill, r, run.judgeSeed, run.gate),
     segments: [{ from: 0, to: Math.min(file.totalTicks, end), speed: 1, camera: null }],
   };
 }
@@ -220,10 +228,20 @@ export function leadDistance(
   leaderTotal: number,
   broughtAlong: number,
   windMs: number,
+  /** Gates below the top one: set by the jury, and asked for on top. */
+  gate: { jury: number; request: number } = { jury: 0, request: 0 },
 ): number | null {
   const wind = windPoints(windMs, hill.kM, hill.scoring?.windFactorHeadMs).points;
-  const need = leaderTotal - broughtAlong - LINE_STYLE - wind;
-  const d = hill.kM + (need - distancePoints(hill.kM, hill.kM)) / meterValue(hill.kM);
-  const half = Math.ceil(d * 2) / 2;
+  const { startGateSlope } = scoreParams(hill);
+  const metres = (gates: number): number => {
+    const extra = startGatePoints(gates * START_GATE_M, hill.kM, startGateSlope);
+    const need = leaderTotal - broughtAlong - LINE_STYLE - wind - extra;
+    const d = hill.kM + (need - distancePoints(hill.kM, hill.kM)) / meterValue(hill.kM);
+    return Math.ceil(d * 2) / 2;
+  };
+  // A requested gate pays only past its mark; whichever way is shorter leads.
+  const half = gate.request
+    ? Math.min(metres(gate.jury), Math.max(requestReachM(hill), metres(gate.jury + gate.request)))
+    : metres(gate.jury);
   return half < hill.kM * 0.55 || half > hill.hsM * 1.08 ? null : half;
 }

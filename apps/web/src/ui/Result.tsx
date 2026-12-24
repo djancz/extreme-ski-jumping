@@ -58,7 +58,15 @@ export function Result({
               b: fx(s.score.stylePoints, 1),
               c: `${s.score.windPoints >= 0 ? '+' : '−'}${fx(Math.abs(s.score.windPoints), 1)}`,
             })}
+            {s.score.gatePoints > 0 && ` · ${t('GATE +{pts}', { pts: fx(s.score.gatePoints, 1) })}`}
           </div>
+          {s.score.gateForfeited > 0 && (
+            <div className="balance-note" data-testid="hud-gate-forfeited">
+              {t('Short of 95 % of the hill size: {pts} pts for your gate are gone.', {
+                pts: fx(s.score.gateForfeited, 1),
+              })}
+            </div>
+          )}
           <div className="score-judges" data-testid="hud-judges">
             {s.score.judgeScores.map((m, i) => (
               <span key={i} className={judgeDropped(s.score!.judgeScores, i) ? 'dropped' : ''}>

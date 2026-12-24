@@ -414,6 +414,18 @@ export function Menu({
           </select>
         </label>
       )}
+      <label>
+        {t('Start gates')}
+        <select
+          data-testid="hud-gates-select"
+          disabled={mpRoundLive}
+          value={s.gatesOn ? 'on' : 'off'}
+          onChange={(e) => engine.setGates(e.target.value === 'on')}
+        >
+          <option value="on">{t('jury, light and lower gates')}</option>
+          <option value="off">{t('always from the top')}</option>
+        </select>
+      </label>
       {s.balanceOn ? (
         <>
           <label>

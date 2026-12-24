@@ -24,7 +24,7 @@ import {
 } from './broadcast.ts';
 import type { ShowView } from './engine-types.ts';
 import { readPref, storePref } from './prefs.ts';
-import { humanIdx, type TourAthlete, type TourState } from './tournament.ts';
+import { humanIdx, startOf, type TourAthlete, type TourState } from './tournament.ts';
 
 /** What the broadcast needs from the game around it. */
 export interface ShowHost {
@@ -44,7 +44,7 @@ export interface ShowHost {
   nameOf(a: TourAthlete): string;
   /** Dress the scene's jumper as the player, or as somebody else. */
   dressMe(): void;
-  dressAs(who: { look?: unknown; nation?: string; bib?: number }): void;
+  dressAs(who: { look?: unknown; nation?: string; bib?: number; start?: number[] }): void;
   /** Clear the turntable and the opening flight before going on the air. */
   clearStage(): void;
   notify(): void;
@@ -200,12 +200,14 @@ export class Show {
       const waiting = new Set(on.queue.filter((q) => typeof q === 'number'));
       for (const i of [...this.unseen])
         if (bibs[i]! < bibs[item.idx]! && !waiting.has(i)) this.unseen.delete(i);
+      const gate = startOf(tour, tour.stageIdx, item.idx);
       this.host.dressAs({
         look: a.athleteId
           ? athleteById(a.athleteId)!.look
           : seededLook(a.country, hashString(a.name)),
         nation: a.country,
         bib: bibs[item.idx]!,
+        start: [gate.gate + gate.request],
       });
       const name = this.host.nameOf(a);
       this.host.audio.reset();
@@ -248,11 +250,21 @@ export class Show {
     if (item.kind === 'highlight' || !item.score) return null;
     const leader = this.leaderTotal(item.idx);
     if (leader === null) return null;
-    return leadDistance(this.host.hill(), leader, this.broughtAlong(item.idx), item.score.windMs);
+    const tour = this.host.tour()!;
+    const s = startOf(tour, tour.stageIdx, item.idx);
+    return leadDistance(this.host.hill(), leader, this.broughtAlong(item.idx), item.score.windMs, {
+      jury: s.gate,
+      request: s.request,
+    });
   }
 
   /** The line for the player's own jump follows the wind until the takeoff. */
-  updateLeadLine(run: { phase: string; atStart: boolean; windMs: number }): void {
+  updateLeadLine(run: {
+    phase: string;
+    atStart: boolean;
+    windMs: number;
+    gate: { jury: number; request: number };
+  }): void {
     const tour = this.host.tour();
     if (!tour || tour.cells[tour.stageIdx]?.[humanIdx(tour)]) {
       if (this.leadM !== null) this.host.scene.setLeadLine((this.leadM = null));
@@ -264,7 +276,13 @@ export class Show {
     const next =
       leader === null
         ? null
-        : leadDistance(this.host.hill(), leader, this.broughtAlong(humanIdx(tour)), this.leadWind);
+        : leadDistance(
+            this.host.hill(),
+            leader,
+            this.broughtAlong(humanIdx(tour)),
+            this.leadWind,
+            run.gate,
+          );
     if (next !== this.leadM) this.host.scene.setLeadLine((this.leadM = next));
   }
 
@@ -398,6 +416,7 @@ export class Show {
     const isPlayer = item.idx === humanIdx(tour);
     const me = this.host.me();
     const s = item.score;
+    const start = startOf(tour, tour.stageIdx, item.idx);
     const total = this.totalNow(item.idx) ?? 0;
     return {
       kind: item.kind,
@@ -419,9 +438,11 @@ export class Show {
               droppedHigh: s.droppedHigh,
               droppedLow: s.droppedLow,
               windPoints: s.windPoints,
+              gatePoints: s.gatePoints,
               outcome: item.file.header.outcome ?? '',
             }
           : null,
+      gate: start.gate + start.request,
       leadM: this.lead(),
     };
   }

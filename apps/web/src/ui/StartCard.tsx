@@ -1,5 +1,6 @@
 import type { GameEngine, HudSnapshot } from '../game/engine.ts';
 import type { BindAction } from '../game/bindings.ts';
+import { StartGate } from './StartGate.tsx';
 import { t } from '../i18n.ts';
 
 /** The card on the start bar: the hill, what to press, and the go button. */
@@ -12,6 +13,7 @@ export function StartCard({
   engine: GameEngine;
   kb: (a: BindAction) => string;
 }) {
+  const later = (s.tour?.stageIdx ?? 0) > 0 || s.meetRound > 1;
   return (
     <div
       className={`start-card${s.intro ? ' is-intro' : ''}`}
@@ -48,51 +50,60 @@ export function StartCard({
           </p>
         )}
       </div>
-      <ul>
-        <li>
-          <kbd>{kb('crouch')}</kbd> {t('push off the bar')}
-        </li>
-        {s.training?.balance ? (
-          <li>{t('the takeoff is automatic — only balance counts')}</li>
-        ) : (
+      {s.startGate && <StartGate g={s.startGate} engine={engine} kb={kb} />}
+      {/* From the second round on nobody needs to be told the keys. */}
+      {!later && (
+        <ul>
           <li>
-            <kbd>{kb('crouch')}</kbd>{' '}
-            {s.controls.takeoff === 'press'
-              ? t('at the blue gate — jump')
-              : t('hold, release at the gate')}
+            <kbd>{kb('crouch')}</kbd> {t('push off the bar')}
           </li>
-        )}
-        <li>
-          {s.balanceOn ? (
-            s.balanceControl === 'keys' || s.pad ? (
+          {s.training?.balance ? (
+            <li>{t('the takeoff is automatic — only balance counts')}</li>
+          ) : (
+            <li>
+              <kbd>{kb('crouch')}</kbd>{' '}
+              {s.controls.takeoff === 'press'
+                ? t('at the blue gate — jump')
+                : t('hold, release at the gate')}
+            </li>
+          )}
+          <li>
+            {s.balanceOn ? (
+              s.balanceControl === 'keys' || s.pad ? (
+                <>
+                  <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd>{' '}
+                  {t('keep your balance in the air')}
+                </>
+              ) : (
+                <>
+                  <kbd>{t('Mouse')}</kbd> {t('up and down to keep your balance in the air')}
+                </>
+              )
+            ) : !s.pad && (s.flightControl === 'follow' || s.flightControl === 'drag') ? (
               <>
-                <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd>{' '}
-                {t('keep your balance in the air')}
+                <kbd>{t('Mouse')}</kbd>{' '}
+                {s.flightControl === 'follow'
+                  ? t('point to aim the skis in flight')
+                  : t('push up or down to tilt the skis')}
               </>
             ) : (
               <>
-                <kbd>{t('Mouse')}</kbd> {t('up and down to keep your balance in the air')}
+                <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd>{' '}
+                {t('trim the skis in flight')}
               </>
-            )
-          ) : !s.pad && (s.flightControl === 'follow' || s.flightControl === 'drag') ? (
-            <>
-              <kbd>{t('Mouse')}</kbd>{' '}
-              {s.flightControl === 'follow'
-                ? t('point to aim the skis in flight')
-                : t('push up or down to tilt the skis')}
-            </>
-          ) : (
-            <>
-              <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd> {t('trim the skis in flight')}
-            </>
-          )}
-        </li>
-        <li>
-          <kbd>{kb('crouch')}</kbd> {t('just before touchdown — telemark')}
-        </li>
-      </ul>
+            )}
+          </li>
+          <li>
+            <kbd>{kb('crouch')}</kbd> {t('just before touchdown — telemark')}
+          </li>
+        </ul>
+      )}
       <button type="button" className="btn btn-primary" onClick={() => engine.go()}>
-        {t('Press {key} to go', { key: kb('crouch') })}
+        {s.startGate?.light && s.startGate.light.color !== 'green'
+          ? s.startGate.armed
+            ? t('Wait after all')
+            : t('{key} — go on green', { key: kb('crouch') })
+          : t('Press {key} to go', { key: kb('crouch') })}
       </button>
     </div>
   );

@@ -235,13 +235,16 @@ export const START_BAR = { x: -0.44, y: BODY.ankleY + 0.27, halfM: 0.07 } as con
 
 /** Metres of track over which the push-off folds the sit into the tuck. */
 export const PUSH_OFF_M = 5;
+/** What the top of an inrun does to a jumper at rest: about 35° of slope (m/s²). */
+const PUSH_OFF_MS2 = 5.3;
 
 /**
  * The jumper sits on the start bar: the run has not begun. Read off the sim
  * state alone, so ghosts, replays and spectated pilots sit down too.
  */
-export function onStartBar(view: Pick<SimState, 'phase' | 'trackS' | 'speed'>): boolean {
-  return view.phase === 'inrun' && view.trackS < 0.02 && view.speed < 0.05;
+export function onStartBar(view: Pick<SimState, 'phase' | 'speed'>): boolean {
+  // At rest on the inrun means the bar, whichever start gate it is at.
+  return view.phase === 'inrun' && view.speed < 0.05;
 }
 
 /** Out of control in the air. The flag travels in local states and replays; a
@@ -266,8 +269,9 @@ export function targetPose(view: SimState, ctx: PoseContext): PoseParams {
   switch (view.phase) {
     case 'inrun': {
       if (onStartBar(view)) return { ...POSES.sit };
-      if (view.trackS < PUSH_OFF_M)
-        return lerpPose(POSES.sit, POSES.tuck, smooth(view.trackS / PUSH_OFF_M));
+      // Metres since the bar, read off the speed: runs begin at different gates.
+      const ridden = view.speed ** 2 / (2 * PUSH_OFF_MS2);
+      if (ridden < PUSH_OFF_M) return lerpPose(POSES.sit, POSES.tuck, smooth(ridden / PUSH_OFF_M));
       // Auto-crouch rides the tuck from the start; a classic-scheme pilot who
       // releases early rises toward the stand (charge decays visibly).
       const tuck = smooth(Math.min(1, ctx.phaseAgeS / 0.6 + view.charge));

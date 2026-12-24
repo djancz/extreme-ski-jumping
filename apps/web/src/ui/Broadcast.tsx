@@ -47,6 +47,9 @@ export function Broadcast({
             <Flag nation={show.nation} />
             <b>{show.name}</b>
             <span className="tv-nation">{show.nation}</span>
+            {show.gate > 0 && !slow && (
+              <span className="tv-gate">{t('gate −{n}', { n: show.gate })}</span>
+            )}
             {slow && <span className="tv-slow">{t('Slow motion')}</span>}
           </div>
           {res ? (
@@ -67,6 +70,9 @@ export function Broadcast({
                   pts: `${res.windPoints > 0 ? '+' : res.windPoints < 0 ? '−' : ''}${fx(Math.abs(res.windPoints), 1)}`,
                 })}
               </span>
+              {res.gatePoints > 0 && (
+                <span className="tv-wind">{t('gate +{pts}', { pts: fx(res.gatePoints, 1) })}</span>
+              )}
               <span className="tv-total">{fx(res.total, 1)}</span>
               <span className={`tv-rank${res.rank === 1 ? ' tv-first' : ''}`}>{res.rank}.</span>
             </div>

@@ -60,13 +60,18 @@ The pass corrected a stale attribution: the pre-M22 ladder claimed K120→11.70
 Oslo/Innsbruck jumps were over-compensated by ~18 % under the interpolation.
 Historical sheets (2015/2020) also show the pre-2026 tailwind rule (17.42, not
 1.5×), which is why factors are attached per hill with their sheet dates.
-Gate compensation stays out of scope (single fixed gate).
+Gate compensation: see below.
 
 ## Gate compensation
 
-Not modeled in v1 — every jump starts from the same gate, so the correction is a
-constant. When hill start-gates become a gameplay feature, gate points follow
-ICR 432bis (points per metre of inrun, 95 %-of-HS rule).
+A start gate below the top one earns `metres × slope × meter value × 1.12` points (Phase 18,
+ADR-0021). `slope` is how many metres of distance a metre of inrun is worth on that hill in this
+game's physics (`packages/hills/src/start-gates.ts`, provenance: measured in the game, not
+published); hills without a measurement use 1.6. The factor 1.12 is game design: a small reward for
+a risk. Points of a gate set by the jury always count, points of a gate asked for on top of it only
+when the measured distance reaches 95 % of the hill size (ICR 422.1). Published gate factors
+(about 7–8 points per metre on large hills) are not used, because skis in this game answer to a
+shorter inrun several times less than real ones.
 
 ## Extremes and non-compliant hills
 

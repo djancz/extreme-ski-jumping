@@ -112,6 +112,7 @@ export function tourView(
   }
   return {
     format: t(tour.format.name),
+    stageIdx: tour.stageIdx,
     stageLabel: stageLabel(tour),
     hillId: stageHillId(tour),
     hillName: o.hillName,

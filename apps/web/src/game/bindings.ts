@@ -38,6 +38,8 @@ export const BIND_ACTIONS = [
   'mute',
   // Last on purpose: a key the player already claimed for another action wins.
   'ribbon',
+  'gateLower',
+  'gateRaise',
 ] as const;
 
 export type BindAction = (typeof BIND_ACTIONS)[number];
@@ -64,6 +66,8 @@ export const DEFAULT_BINDINGS: BindingMap = {
   theater: ['KeyT'],
   mute: ['KeyM'],
   ribbon: ['KeyG'],
+  gateLower: ['ArrowLeft'],
+  gateRaise: ['ArrowRight'],
 };
 
 /** Human names for the Controls panel and conflict refusals. */
@@ -86,6 +90,8 @@ export const ACTION_LABELS: Record<BindAction, string> = {
   theater: msg('replay theater'),
   mute: msg('mute sound'),
   ribbon: msg('flight ribbon'),
+  gateLower: msg('lower start gate'),
+  gateRaise: msg('higher start gate'),
 };
 
 const LETTERS = Array.from({ length: 26 }, (_, i) => `Key${String.fromCharCode(65 + i)}`);

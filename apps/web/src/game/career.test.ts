@@ -93,6 +93,8 @@ function fixture(o: {
     cells,
     revealed,
     bibs,
+    starts: [],
+    gates: false,
     qualified: o.phase === 'final' ? order : order.filter((i) => i !== you),
   };
 }

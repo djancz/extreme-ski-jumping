@@ -257,7 +257,9 @@ describe('start bar (Phase 8)', () => {
   });
 
   it('folds from the sit into the tuck over the first metres, without a jump', () => {
-    const at = (trackS: number) => targetPose(state({ trackS, speed: 3, charge: 0 }), ctx);
+    // Metres since the bar, as the speed tells them; the start gate does not matter.
+    const at = (m: number) =>
+      targetPose(state({ trackS: 40 + m, speed: Math.sqrt(2 * 5.3 * m), charge: 0 }), ctx);
     expect(at(0.03).hipY).toBeCloseTo(POSES.sit.hipY, 2);
     expect(at(PUSH_OFF_M - 0.01).torso).toBeCloseTo(POSES.tuck.torso, 1);
     for (let s = 0.1; s < PUSH_OFF_M; s += 0.1)

@@ -370,6 +370,12 @@ export class GameAudio {
     return this.ctx !== null && !this.muted;
   }
 
+  /** The light has changed: a high note for green, a low one for red. */
+  lightEvent(color: string): void {
+    if (color === 'green') this.blip(1046, 0.07, 0.22);
+    else if (color === 'red') this.blip(262, 0.06, 0.3);
+  }
+
   /** Two notes of the loudspeakers before the announcer speaks. */
   chime(): void {
     if (!this.ctx || !this.layers || !this.audible) return;

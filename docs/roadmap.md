@@ -1187,6 +1187,16 @@ Scope: stands full of people one can hear, and an announcer.
 - [x] **WP40 — the crowd**, baked from CC0 recordings, follows the flight and takes the landing.
 - [x] **WP41 — the announcer**, with the voice of the player's own device; volumes in the menu.
 
+## Phase 18 — Start gate and traffic light (2026-12-24)
+
+Scope: a decision before every jump of a competition (ADR-0021).
+
+- [x] **WP42 — physics and points**: start gates below the top one, the wait on the bar and the wind of the
+      day as an optional part of a run; points measured on every hill.
+- [x] **WP43 — jury and coaches**: the gate follows the wind and the length of the jumps, the better rivals
+      ask for less inrun, the player can as well.
+- [x] **WP44 — the light**: yellow, green, red by the wind over the slope; the wind shown at five places.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

@@ -53,7 +53,8 @@ describe('default bindings (M42)', () => {
     const bound = boundCodes(DEFAULT_BINDINGS);
     for (const c of legacy) expect(bound.has(c), `default map misses ${c}`).toBe(true);
     expect(bound.has('KeyG'), 'flight ribbon toggle (Phase 8)').toBe(true);
-    expect(bound.size).toBe(legacy.length + 1); // nothing else snuck in
+    for (const c of ['ArrowLeft', 'ArrowRight']) expect(bound.has(c), 'start gate').toBe(true);
+    expect(bound.size).toBe(legacy.length + 3); // nothing else snuck in
   });
 
   it('maps each code to exactly the action the switch fired', () => {
@@ -125,9 +126,15 @@ describe('codec — persistence must survive junk', () => {
     expect(encodeBindings(DEFAULT_BINDINGS)).toBe('{}');
     const m = clone();
     m.telemark = ['KeyK'];
-    m.crouch = ['KeyJ', 'ArrowRight'];
+    m.crouch = ['KeyJ', 'KeyH'];
     expect(decodeBindings(encodeBindings(m))).toEqual(m);
-    expect(encodeBindings(m)).toBe('{"crouch":["KeyJ","ArrowRight"],"telemark":["KeyK"]}');
+    expect(encodeBindings(m)).toBe('{"crouch":["KeyJ","KeyH"],"telemark":["KeyK"]}');
+  });
+
+  it('leaves a key claimed before the start gates existed with its owner', () => {
+    const m = decodeBindings('{"crouch":["ArrowRight"]}');
+    expect(m.crouch).toEqual(['ArrowRight']);
+    expect(m.gateRaise).toEqual([]);
   });
 
   it('degrades corrupt storage to the defaults', () => {
