@@ -664,6 +664,22 @@ body {
 .sandbox {
   width: 300px;
 }
+/* Volumes: name, slider, number. */
+.panel label.sound-row {
+  display: grid;
+  grid-template-columns: minmax(84px, 1fr) 2fr 26px;
+  align-items: center;
+  gap: 8px;
+}
+.panel label.sound-row input[type='range'] {
+  width: 100%;
+  min-width: 0;
+  accent-color: #8fd3ff;
+}
+.panel label.sound-row input[type='checkbox'] {
+  justify-self: start;
+}
+
 .sandbox .sandbox-row {
   display: grid;
   grid-template-columns: 110px 1fr 48px;

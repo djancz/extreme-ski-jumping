@@ -1170,6 +1170,23 @@ Scope: jump under floodlights, and with a gamepad in hand.
 - [x] **WP36 — controllers**: the browser's standard layout; one button goes, jumps and lands, the stick
       balances smoothly, the cross walks the menus; hints name the buttons in hand. No vibration.
 
+## Phase 16 — Groundwork (2026-12-24)
+
+Scope: room for the phases below, and the faults found on the way.
+
+- [x] **WP37 — modules**: the engine's view types, preferences, broadcast, event boards and dev hook, and
+      the parts of the HUD, live in files of their own.
+- [x] **WP38 — CI**: `pnpm verify` runs on every pull request.
+- [x] **WP39 — faults**: a recording from another hill no longer moves an event off its hill; a reverse
+      start order counts every round; the server measures the wind of a submitted jump itself.
+
+## Phase 17 — Sound and atmosphere (2026-12-24)
+
+Scope: stands full of people one can hear, and an announcer.
+
+- [x] **WP40 — the crowd**, baked from CC0 recordings, follows the flight and takes the landing.
+- [x] **WP41 — the announcer**, with the voice of the player's own device; volumes in the menu.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are
@@ -1209,3 +1226,5 @@ recorded as ADRs or dated notes at the bottom of this file.
 - 2026-12-23: **Phase 8 opened** (balance, start bar, new hills) after playtesting Phase
   7: one balance axis, a new default physics profile, HS1000 next to a repaired HS5000,
   fictional hills of the "other physics" and "crazy weather" kind.
+- 2026-12-24: **Phases 16–21 opened**: sound, start gates with a traffic light, team events and
+  championships, a daily challenge, and touch play (M43 option B and more). Hosting stays outside.

@@ -55,7 +55,8 @@ import {
   ReplayRecorder,
   type ReplayFile,
 } from '@esj/replay';
-import { GameAudio } from './audio.ts';
+import { GameAudio, readVolumes, type Volumes } from './audio.ts';
+import { resultCall, startCall } from './announcer.ts';
 import { MpClient } from './net.ts';
 import type { ScoreClaim } from '@esj/net';
 import { interpSimState } from './interp.ts';
@@ -274,6 +275,7 @@ import {
 export * from './engine-types.ts';
 
 export const TICK_HZ = 240;
+const GESTURES = ['keydown', 'pointerup', 'click'] as const;
 const SIM_DT = 1 / TICK_HZ;
 const TEL_EVERY = 8; // sim ticks per telemetry frame → 30 Hz overlay contract stream
 const SNAPSHOT_EVERY_TICKS = 60; // full-state snapshots in replays (ADR-0006)
@@ -405,9 +407,24 @@ export class GameEngine {
   private readonly audio: GameAudio;
   /** M29 multiplayer presence client — presentation-only, like audio. */
   readonly mp = new MpClient();
-  private readonly onGesture = (): void => this.audio.unlock();
+  private volumes: Volumes = readVolumes(readPref('esj-sound'));
+  /** Browsers let sound begin only from a finished gesture; any will do. */
+  private readonly onGesture = (): void => {
+    this.audio.unlock();
+    this.dropGestures();
+  };
+  private dropGestures(): void {
+    for (const g of GESTURES) window.removeEventListener(g, this.onGesture);
+  }
+
+  setVolumes(patch: Partial<Volumes>): void {
+    this.volumes = { ...this.volumes, ...patch };
+    storePref('esj-sound', JSON.stringify(this.volumes));
+    this.audio.setVolumes(this.volumes);
+    this.notify();
+  }
   /** M42: sound toggle — fired through the remappable bindings (KeyM default). */
-  private toggleMute(): void {
+  toggleMute(): void {
     this.audio.setMuted(!this.audio.isMuted);
     storePref('esj-mute', this.audio.isMuted ? '1' : '0');
     this.notify();
@@ -468,12 +485,13 @@ export class GameEngine {
     this.scene.setHill(this.built());
     this.scene.setTakeoffGate(this.profile().takeoff.idealLeadM);
     this.gateLeadM = this.profile().takeoff.idealLeadM;
-    this.audio = new GameAudio(readPref('esj-mute') === '1');
+    this.audio = new GameAudio(readPref('esj-mute') === '1', this.volumes);
     this.show = new Show({
       scene: this.scene,
       audio: this.audio,
       tour: () => this.tour,
       hill: () => this.hillDef(),
+      tableEdgeS: () => this.built().poly.marks.tableEdgeS,
       lastReplay: () => this.lastReplay,
       score: () => this.score,
       theaterOpen: () => this.theater !== null,
@@ -489,6 +507,7 @@ export class GameEngine {
         this.scene.skipIntro();
       },
       notify: () => this.notify(),
+      ended: () => this.callMe(),
     });
     this.bindings = readBindings();
     this.controlPrefs = readControlPrefs(safeStorage(), import.meta.env.DEV);
@@ -641,8 +660,7 @@ export class GameEngine {
     this.lastFrameMs = performance.now();
     this.raf = requestAnimationFrame(this.frame);
     // Audio needs a user gesture (autoplay policy); M toggles sound.
-    window.addEventListener('keydown', this.onGesture, { once: true });
-    window.addEventListener('pointerdown', this.onGesture, { once: true });
+    for (const g of GESTURES) window.addEventListener(g, this.onGesture);
     if (import.meta.env.DEV) {
       window.__esj = devHook(this);
     }
@@ -654,8 +672,7 @@ export class GameEngine {
     this.input.detach();
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerdown', this.onPointerDown);
-    window.removeEventListener('keydown', this.onGesture);
-    window.removeEventListener('pointerdown', this.onGesture);
+    this.dropGestures();
     this.audio.dispose();
     this.mp.dispose();
     this.scene.dispose();
@@ -701,7 +718,7 @@ export class GameEngine {
     this.audio.reset();
     this.curr = this.sim.getState();
     this.prev = this.curr;
-    this.show.end();
+    this.show.end(true);
     if (!go) this.show.begin(false);
     this.acc = 0;
     this.frames = [];
@@ -735,6 +752,7 @@ export class GameEngine {
     this.scene.resetVisual();
     this.syncGhostTarget();
     this.syncGate();
+    this.callMe();
     this.notify();
   }
 
@@ -1470,6 +1488,25 @@ export class GameEngine {
   }
 
   // ── internals ─────────────────────────────────────────────────────────────
+
+  /** The jump counts against others: the stands and the announcer care. */
+  private competing(): boolean {
+    return this.tour !== null || this.comp !== null;
+  }
+
+  /** Place of the jump just scored among everything shown so far. */
+  private rankNow(): number | null {
+    if (this.tour) return this.show.rankOf(humanIdx(this.tour));
+    return this.comp && this.score ? compPlayerRank(meetEntries(this.comp)) : null;
+  }
+
+  /** The announcer calls the player to the start, once the screen is theirs. */
+  private callMe(): void {
+    if (!this.atStart || !this.competing() || this.show.onAir) return;
+    if (this.tour && this.tour.phase !== 'playing') return;
+    const me = this.active();
+    if (me.name.trim()) this.audio.announce(startCall({ ...me, bib: this.bibNumber() }), 0.4, true);
+  }
 
   private hillDef(): HillDefinition {
     return resolveProcHill(this.hillId) ?? getHill(this.hillId);
@@ -2337,15 +2374,28 @@ export class GameEngine {
         else this.computeScore(e);
         if (this.mode === 'extreme' && this.extremeChallenge)
           this.extremeVerdict = judgeChallenge(this.extremeChallenge, e);
+        const { kM, hsM } = this.hillDef();
+        const cheer = crowdCheer(e.outcome, e.distanceM, kM, hsM);
+        const rank = this.rankNow();
         this.audio.landingEvent(
           e.normalImpactMs,
           e.outcome,
           e.telemarkQuality,
           this.scene.envStats().crowd,
+          { cheer, lead: rank === 1, home: this.hillDef().country === this.active().nation },
         );
+        if (this.score && this.competing())
+          this.audio.announce(
+            resultCall({
+              distanceM: e.distanceM,
+              points: this.score.totalPoints,
+              rank,
+              fell: this.landing.crashed,
+            }),
+            1.8,
+          );
         this.scene.landingKick(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
-        const { kM, hsM } = this.hillDef();
-        this.scene.cheer(crowdCheer(e.outcome, e.distanceM, kM, hsM));
+        this.scene.cheer(cheer);
         this.notify();
       } else if (e.kind === 'finish') {
         if (this.rec) {
@@ -2774,6 +2824,8 @@ export class GameEngine {
           : null,
       fps: this.fps,
       muted: this.audio.isMuted,
+      volumes: this.volumes,
+      voiceAvailable: this.audio.announcer.available,
       cameraMode: this.cameraMode,
       cameraLabel: t(CAMERA_LABELS[this.cameraMode]),
       overlayOn: this.overlayOn,
@@ -3117,6 +3169,9 @@ export class GameEngine {
       windAlongMs: wind.alongMs,
       weather: this.weatherId(),
       crowd: this.scene.envStats().crowd,
+      ...this.scene.audienceFor(view.trackS - this.built().poly.marks.tableEdgeS),
+      kM: this.hillDef().kM,
+      clapping: this.atStart && this.competing(),
     });
     rec?.seg('hud');
     if (this.frames.length > this.trailSent) {

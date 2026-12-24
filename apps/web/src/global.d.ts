@@ -93,6 +93,8 @@ export interface EsjDebug {
     wind: number;
     crowd: number;
     tone: number;
+    stands: { murmur: number; applause: number; out: number; ready: boolean } | null;
+    volumes: { master: number; crowd: number; voice: number };
   };
   /** M44: open a frame-segment recording window (profiling harness). */
   perfReset(): void;

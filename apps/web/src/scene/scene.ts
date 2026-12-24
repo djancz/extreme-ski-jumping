@@ -482,6 +482,19 @@ export class GameScene {
     };
   }
 
+  /** The stands as the microphone hears them; `flownM` is passed through. */
+  audienceFor(flownM: number): { people: boolean; standsM: number; flownM: number } {
+    const cam = this.camera.position;
+    let d = Infinity;
+    for (const st of this.envPlan?.stands ?? [])
+      d = Math.min(d, Math.hypot(st.x - cam.x, st.y - cam.y, st.z - cam.z));
+    return {
+      people: Number.isFinite(d) && themeOf(this.built!.def.theme).crowd === 'people',
+      standsM: Number.isFinite(d) ? d : 400,
+      flownM,
+    };
+  }
+
   /** Snowfall state (E2E probe for M26 weather staging). */
   snowStats(): { points: number; visible: boolean; meanDist: number; inview: number } {
     const n = this.snowBase ? this.snowBase.length / 6 : 0;

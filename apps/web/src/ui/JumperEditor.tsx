@@ -18,6 +18,7 @@ import {
 } from '@esj/athletes';
 import { ABILITY_KEYS, ABILITY_MAX, type Abilities } from '@esj/sim';
 import type { GameEngine } from '../game/engine.ts';
+import { NATION_NAMES } from '../game/nations.ts';
 import { JUMPER_NAME_MAX, shownName, type AthleteNames, type MyJumper } from '../game/my-jumper.ts';
 import { msg, t } from '../i18n.ts';
 
@@ -43,33 +44,6 @@ const HAIR_LABELS: Record<string, string> = {
   short: msg('short hair'),
   long: msg('long hair'),
   braid: msg('braid'),
-};
-
-export const NATION_NAMES: Record<string, string> = {
-  AUT: msg('Austria'),
-  BUL: msg('Bulgaria'),
-  CAN: msg('Canada'),
-  CHN: msg('China'),
-  CZE: msg('Czechia'),
-  DEN: msg('Denmark'),
-  EST: msg('Estonia'),
-  FIN: msg('Finland'),
-  FRA: msg('France'),
-  GER: msg('Germany'),
-  ISL: msg('Iceland'),
-  ITA: msg('Italy'),
-  JPN: msg('Japan'),
-  KAZ: msg('Kazakhstan'),
-  NOR: msg('Norway'),
-  POL: msg('Poland'),
-  ROU: msg('Romania'),
-  SLO: msg('Slovenia'),
-  SUI: msg('Switzerland'),
-  SVK: msg('Slovakia'),
-  SWE: msg('Sweden'),
-  TUR: msg('Türkiye'),
-  UKR: msg('Ukraine'),
-  USA: msg('United States'),
 };
 
 function Colors({ label, children }: { label: string; children: ReactNode }) {

@@ -349,6 +349,18 @@ than fabricated; stand geometry scaling lands with crowd-size variety later. No 
 were needed — the CC0 path stayed unused (licensing non-issue). `audioState()` on the dev
 handle exposes the live graph; the E2E asserts layers spin up from real sim state.
 
+Implemented (Phase 17): **people one can hear**. A crowd baked from CC0 recordings murmurs before the
+jump, claps the player down in a competition, carries the flight with a rising call that grows
+towards the K-point, and takes the landing the way the picture does (`crowdCheer`): a gasp for a
+fall, polite applause for a short jump, a roar with horns and cowbells for a long one, louder still
+for the lead and for a jumper of the home country. It is close at the run-out and distant at the
+start. The **stadium announcer** calls number, name and country before a jump in a competition and
+distance, points and place after it. The voice is one installed on the player's own device; voices
+that work through a server are never used, and without one the announcer is silent. Speech cannot
+be routed through the game's mix, so it stays clean: a chime comes before it and the crowd steps
+back under it. Volume, crowd and announcer have their own sliders. Penguins and astronauts keep the
+synthesized swells.
+
 ## 12. Accessibility & platforms
 
 Target desktop browsers (evergreen two versions). Remappable keys, colorblind-safe UI,

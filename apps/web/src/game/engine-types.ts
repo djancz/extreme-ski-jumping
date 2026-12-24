@@ -7,6 +7,7 @@ import type { JumpScore } from '@esj/scoring';
 import type { CameraMode, QualityTier } from '../scene/scene.ts';
 import type { Lang } from '../i18n.ts';
 import type { Attribution } from './analysis.ts';
+import type { Volumes } from './audio.ts';
 import type { BalanceControl, BalanceReading, GustWarning } from './balance.ts';
 import type { BindingMap } from './bindings.ts';
 import type { ShowLevel, ShowSpeed } from './broadcast.ts';
@@ -328,6 +329,9 @@ export interface HudSnapshot {
   mpLive: { name: string; hillId: string | null; stalled: boolean; staleMs: number } | null;
   /** Sound on/off (M toggles). */
   muted: boolean;
+  volumes: Volumes;
+  /** The computer has a voice of its own for the language of the game. */
+  voiceAvailable: boolean;
   fps: number;
   cameraMode: CameraMode;
   cameraLabel: string;

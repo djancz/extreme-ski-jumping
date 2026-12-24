@@ -25,6 +25,7 @@ import {
 } from '../game/balance.ts';
 import { JumperEditor } from './JumperEditor.tsx';
 import { PAD, padButtonName } from '../game/gamepad.ts';
+import { SoundMenu } from './SoundMenu.tsx';
 import { t } from '../i18n.ts';
 
 /** Key capture of the Controls panel; the HUD must know while it listens. */
@@ -256,6 +257,7 @@ export function Menu({
           {t('Presentation only — physics, scoring and records ignore all of it.')}
         </p>
       </details>
+      <SoundMenu s={s} engine={engine} kb={kb} />
       <details className="gfx-adv" data-testid="hud-controls">
         <summary>
           {t('Controls')}

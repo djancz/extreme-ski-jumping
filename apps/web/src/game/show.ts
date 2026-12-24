@@ -6,6 +6,7 @@ import { hashString } from '@esj/shared';
 import { crowdCheer } from '../scene/people-look.ts';
 import type { AirMode, CameraMode, GameScene } from '../scene/scene.ts';
 import { t } from '../i18n.ts';
+import { resultCall, startCall } from './announcer.ts';
 import type { GameAudio } from './audio.ts';
 import {
   AirPlayer,
@@ -31,6 +32,7 @@ export interface ShowHost {
   readonly audio: GameAudio;
   tour(): TourState | null;
   hill(): HillDefinition;
+  tableEdgeS(): number;
   /** The player's last recorded jump and its score, for the slow motion. */
   lastReplay(): ReplayFile | null;
   score(): JumpScore | null;
@@ -46,6 +48,8 @@ export interface ShowHost {
   /** Clear the turntable and the opening flight before going on the air. */
   clearStage(): void;
   notify(): void;
+  /** The screen belongs to the player's own run again. */
+  ended(): void;
 }
 
 /**
@@ -203,6 +207,10 @@ export class Show {
         nation: a.country,
         bib: bibs[item.idx]!,
       });
+      const name = this.host.nameOf(a);
+      this.host.audio.reset();
+      if (this.speed === 1)
+        this.host.audio.announce(startCall({ name, nation: a.country, bib: bibs[item.idx]! }), 0.3);
     }
     on.landed = false;
     on.cut = null;
@@ -279,10 +287,21 @@ export class Show {
       this.unseen.delete(player.item.idx);
       const e = player.item.file.events.find((q) => q.kind === 'landing');
       if (e?.kind === 'landing') {
-        const { kM, hsM } = this.host.hill();
-        audio.landingEvent(e.normalImpactMs, e.outcome, e.telemarkQuality, scene.envStats().crowd);
-        scene.landingKick(e.normalImpactMs, e.outcome === 'fall' || e.outcome === 'crash');
-        scene.cheer(crowdCheer(e.outcome, e.distanceM, kM, hsM));
+        const { kM, hsM, country } = this.host.hill();
+        const cheer = crowdCheer(e.outcome, e.distanceM, kM, hsM);
+        const rank = this.rankOf(player.item.idx);
+        const fell = e.outcome === 'fall' || e.outcome === 'crash';
+        const nation = this.host.tour()!.athletes[player.item.idx]!.country;
+        audio.landingEvent(e.normalImpactMs, e.outcome, e.telemarkQuality, scene.envStats().crowd, {
+          cheer,
+          lead: rank === 1,
+          home: nation === country,
+        });
+        const points = player.item.score?.totalPoints ?? null;
+        if (this.speed <= 2)
+          audio.announce(resultCall({ distanceM: e.distanceM, points, rank, fell }), 1.2);
+        scene.landingKick(e.normalImpactMs, fell);
+        scene.cheer(cheer);
       }
       this.host.notify();
     }
@@ -305,6 +324,8 @@ export class Show {
       windAlongMs: wind.alongMs,
       weather: this.host.weather(),
       crowd: scene.envStats().crowd,
+      ...scene.audienceFor(view.trackS - this.host.tableEdgeS()),
+      kM: this.host.hill().kM,
     });
     return true;
   }
@@ -337,8 +358,8 @@ export class Show {
     this.end();
   }
 
-  /** Give the scene back to the player's own run. */
-  end(): void {
+  /** Give the scene back to the player's own run; `quietly` when that run begins anew. */
+  end(quietly = false): void {
     this.unseen.clear();
     if (!this.on) return;
     this.on = null;
@@ -348,6 +369,24 @@ export class Show {
     this.host.dressMe();
     this.host.audio.reset();
     this.host.notify();
+    if (!quietly) this.host.ended();
+  }
+
+  /** Place among all jumps of this stage that have been on the air. */
+  rankOf(idx: number): number | null {
+    const tour = this.host.tour()!;
+    const total = this.totalNow(idx);
+    if (total === null) return null;
+    return (
+      1 +
+      tour.athletes.filter(
+        (_, i) =>
+          i !== idx &&
+          !this.unseen.has(i) &&
+          tour.revealed[tour.stageIdx]?.[i] &&
+          (this.totalNow(i) ?? -Infinity) > total,
+      ).length
+    );
   }
 
   view(): ShowView | null {
@@ -360,15 +399,6 @@ export class Show {
     const me = this.host.me();
     const s = item.score;
     const total = this.totalNow(item.idx) ?? 0;
-    const rank =
-      1 +
-      tour.athletes.filter(
-        (_, i) =>
-          i !== item.idx &&
-          !this.unseen.has(i) &&
-          tour.revealed[tour.stageIdx]?.[i] &&
-          (this.totalNow(i) ?? -Infinity) > total,
-      ).length;
     return {
       kind: item.kind,
       name: isPlayer ? me.name || t('YOU') : this.host.nameOf(a),
@@ -384,7 +414,7 @@ export class Show {
               distanceM: s.distanceM,
               points: s.totalPoints,
               total,
-              rank,
+              rank: this.rankOf(item.idx) ?? 1,
               marks: s.judgeScores,
               droppedHigh: s.droppedHigh,
               droppedLow: s.droppedLow,

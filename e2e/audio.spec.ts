@@ -17,6 +17,8 @@ interface AudioState {
   wind: number;
   crowd: number;
   tone: number;
+  stands: { murmur: number; applause: number; out: number; ready: boolean } | null;
+  volumes: { master: number; crowd: number; voice: number };
 }
 
 type EsjWindow = {
@@ -75,6 +77,47 @@ test.describe('audio graph (M28 audit)', () => {
     expect(maxima.tone, 'gate cue tone must rise before release').toBeGreaterThan(0);
     expect(maxima.wind, 'flight wind bed must open from airspeed').toBeGreaterThan(0.02);
     expect(maxima.crowd, 'crowd swell must open as the landing hill closes').toBeGreaterThan(0);
+  });
+
+  test('the stands murmur, carry the flight and applaud the landing', async ({ page }) => {
+    await openAndUnlock(page);
+    await expect
+      .poll(async () => (await audioState(page))?.stands?.ready, { timeout: 30_000 })
+      .toBe(true);
+    const max = await page.evaluate(
+      () =>
+        new Promise<{ murmur: number; applause: number }>((resolve) => {
+          const m = { murmur: 0, applause: 0 };
+          const tick = (): void => {
+            const e = (window as unknown as EsjWindow).__esj;
+            const st = e?.audioState().stands;
+            if (st) {
+              m.murmur = Math.max(m.murmur, st.murmur);
+              m.applause = Math.max(m.applause, st.applause);
+            }
+            if (!e || e.probe().phase === 'stopped') return resolve(m);
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    expect(max.murmur, 'people are heard from the start').toBeGreaterThan(0.05);
+    expect(max.applause, 'and take notice of the landing').toBeGreaterThan(0.01);
+  });
+
+  test('volumes are set in the menu and survive a reload', async ({ page }) => {
+    await openAndUnlock(page);
+    await page.getByTestId('hud-sound').locator('summary').click();
+    await page.getByTestId('hud-sound-crowd').fill('20');
+    await page.getByTestId('hud-sound-master').fill('0');
+    await expect
+      .poll(async () => (await audioState(page))?.master, { timeout: 5_000 })
+      .toBeLessThan(0.01);
+    await page.reload();
+    await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj, null, {
+      timeout: 30_000,
+    });
+    expect((await audioState(page))!.volumes).toMatchObject({ master: 0, crowd: 0.2 });
   });
 
   test('mute silences the master, unmute restores the mix, persistence survives reload', async ({
