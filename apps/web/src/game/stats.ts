@@ -4,6 +4,7 @@ import {
   isCleanRecord,
   isCompetitiveRecord,
   isLowered,
+  isOlderPoints,
   isQuarantined,
   isRankableRecord,
   type JumpRecordEntry,
@@ -43,6 +44,8 @@ export interface MedalRow {
   /** Best from a lower start gate, on the ranked profiles; its points include the
    *  compensation, so it stands beside the others, not among them. */
   lowered: JumpRecordEntry | null;
+  /** Best by the scoring rules before the present ones (ADR-0024). */
+  older: JumpRecordEntry | null;
   /** Best non-competitive jump (assist or quarantine) — dimmed and tagged. */
   historyBest: JumpRecordEntry | null;
 }
@@ -88,7 +91,8 @@ export function summarizeStats(entries: readonly JumpRecordEntry[]): StatsSummar
     // jumps on a ranked profile (Sport or realistic) only.
     if (!isRankableRecord(e) || !isRankedProfile(e.profileId) || !countsOverall(e.hillId)) continue;
     if (s.longestRankedM === null || e.distanceM > s.longestRankedM) s.longestRankedM = e.distanceM;
-    if (isLowered(e)) continue; // points with a gate compensation are another scale
+    // Points with a gate compensation, or by older rules, are another scale.
+    if (isLowered(e) || isOlderPoints(e)) continue;
     if (s.bestRankedPoints === null || e.points > s.bestRankedPoints) s.bestRankedPoints = e.points;
   }
   return s;
@@ -108,7 +112,7 @@ export function hillMedals(
     for (const p of PROFILE_ORDER) {
       let best: JumpRecordEntry | null = null;
       for (const e of forHill) {
-        if (e.profileId !== p || !isRankableRecord(e) || isLowered(e)) continue;
+        if (e.profileId !== p || !isRankableRecord(e) || isLowered(e) || isOlderPoints(e)) continue;
         if (
           !best ||
           e.points > best.points ||
@@ -119,16 +123,19 @@ export function hillMedals(
       if (best) bests.push(best);
     }
     let lowered: JumpRecordEntry | null = null;
+    let older: JumpRecordEntry | null = null;
     for (const e of forHill) {
-      if (!isLowered(e) || !isRankableRecord(e) || !isRankedProfile(e.profileId)) continue;
-      if (!lowered || e.points > lowered.points) lowered = e;
+      if (!isRankableRecord(e) || !isRankedProfile(e.profileId)) continue;
+      if (isOlderPoints(e)) {
+        if (!older || e.points > older.points) older = e;
+      } else if (isLowered(e) && (!lowered || e.points > lowered.points)) lowered = e;
     }
     let historyBest: JumpRecordEntry | null = null;
     for (const e of forHill) {
       if (isCompetitiveRecord(e)) continue;
       if (!historyBest || e.points > historyBest.points) historyBest = e;
     }
-    rows.push({ hillId: h.id, name: h.name, bests, lowered, historyBest });
+    rows.push({ hillId: h.id, name: h.name, bests, lowered, older, historyBest });
   }
   return rows;
 }
@@ -145,6 +152,7 @@ export function recordTags(e: JumpRecordEntry): string[] {
   if ((e.assist ?? 'off') !== 'off') tags.push(t('assist {level}', { level: t(e.assist!) }));
   if (isQuarantined(e)) tags.push(t(e.mode!)); // 'extreme' | 'sandbox' — never ranked
   if (isLowered(e)) tags.push(t('gate −{n}', { n: e.gate! }));
+  if (isOlderPoints(e)) tags.push(t('older points'));
   return tags;
 }
 

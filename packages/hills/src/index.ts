@@ -7,3 +7,4 @@ export * from './catalog/index.ts';
 export * from './venues.ts';
 export * from './surroundings.ts';
 export * from './start-gates.ts';
+export * from './wind-slopes.ts';

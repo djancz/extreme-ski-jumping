@@ -82,6 +82,13 @@ export function StatsBook({
                 <em className="stats-tag">{t('gate −{n}', { n: m.lowered.gate! })}</em>
               </span>
             )}
+            {m.older && (
+              <span className="stats-entry dim" data-testid="hud-stats-older">
+                {' · '}
+                {fx(m.older.distanceM, 1)} m · {t('{pts} pts', { pts: fx(m.older.points, 1) })}{' '}
+                <em className="stats-tag">{t('older points')}</em>
+              </span>
+            )}
             {m.historyBest && (
               <em className="stats-tag">
                 {' '}

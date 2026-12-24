@@ -1,3 +1,4 @@
+import { SCORING_RULES } from '@esj/scoring';
 import type { AssistLevel } from '@esj/sim';
 
 export interface JumpRecordEntry {
@@ -27,6 +28,9 @@ export interface JumpRecordEntry {
   traits?: string;
   /** Start gates below the top one, when there were any: a board of its own. */
   gate?: number;
+  /** Version of the scoring rules the points were given by (`SCORING_RULES`); absent =
+   *  the first one, with the published wind factors. */
+  rules?: number;
 }
 
 /** Key of the player's own jumper on the boards. */
@@ -70,6 +74,10 @@ export function isStandingRecord(e: JumpRecordEntry): boolean {
 export function isRankableRecord(e: JumpRecordEntry): boolean {
   return isCompetitiveRecord(e) && isStandingRecord(e);
 }
+
+/** Scored by other rules than today's: kept as history, ranked with nothing. */
+export const isOlderPoints = (e: Pick<JumpRecordEntry, 'rules'>): boolean =>
+  (e.rules ?? 1) !== SCORING_RULES;
 
 /** Jumped from below the top start gate. */
 export const isLowered = (e: Pick<JumpRecordEntry, 'gate'>): boolean => (e.gate ?? 0) > 0;
@@ -119,7 +127,7 @@ export function bestFor(
   for (const e of entries) {
     if (e.hillId !== hillId || e.profileId !== profileId) continue;
     if (jumper !== null && jumperOf(e) !== jumper) continue;
-    if (isLowered(e) !== lowered) continue;
+    if (isLowered(e) !== lowered || isOlderPoints(e)) continue;
     if (!isRankableRecord(e)) continue;
     if (
       !best ||

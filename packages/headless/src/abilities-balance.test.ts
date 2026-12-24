@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getHill } from '@esj/hills';
+import { getHill, WIND_SLOPE } from '@esj/hills';
 import { computeJumpScore, type ScoredOutcome } from '@esj/scoring';
 import { ABILITY_KEYS, NO_ABILITIES, type Abilities } from '@esj/sim';
 import { runJumpOnHill } from './runner.ts';
@@ -28,7 +28,7 @@ function meanPoints(hillId: string, abilities: Abilities): { points: number; fal
     const land = r.events.find((e) => e.kind === 'landing');
     if (r.outcome === 'fall' || r.outcome === 'crash') falls++;
     points += computeJumpScore(
-      { kM: hill.kM, hsM: hill.hsM, windFactorHeadMs: hill.scoring?.windFactorHeadMs },
+      { kM: hill.kM, hsM: hill.hsM, windSlope: WIND_SLOPE[hill.id] },
       {
         distanceM: r.distanceM,
         outcome: r.outcome as ScoredOutcome,

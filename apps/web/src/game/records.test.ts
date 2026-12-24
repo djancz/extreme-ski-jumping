@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCORING_RULES } from '@esj/scoring';
 import {
   bestFor,
   isCleanRecord,
@@ -14,6 +15,7 @@ const e = (hillId: string, profileId: string, points: number, distanceM = 90): J
   distanceM,
   outcome: 'telemark',
   tsMs: 0,
+  rules: SCORING_RULES,
 });
 
 describe('hill records', () => {
@@ -35,6 +37,22 @@ describe('hill records', () => {
     expect(bestFor(all, 'h', 'sport')).toBe(star);
     expect(isRecord(all, e('h', 'sport', 210))).toBe(true);
     expect(isRecord(all, { ...e('h', 'sport', 210), jumper: 'm01' })).toBe(false);
+  });
+
+  it('points by older rules are kept, but nothing is measured against them', () => {
+    const old = { ...e('h', 'sport', 400), rules: undefined };
+    expect(bestFor([old], 'h', 'sport')).toBeNull();
+    expect(isRecord([old], e('h', 'sport', 90))).toBe(true);
+    expect(bestFor([old, e('h', 'sport', 90)], 'h', 'sport')!.points).toBe(90);
+  });
+
+  it('jumps from a lower gate have a board of their own', () => {
+    const low = { ...e('h', 'sport', 300), gate: 3 };
+    const top = e('h', 'sport', 200);
+    expect(bestFor([low, top], 'h', 'sport')).toBe(top);
+    expect(bestFor([low, top], 'h', 'sport', null, true)).toBe(low);
+    expect(isRecord([low], e('h', 'sport', 210))).toBe(true);
+    expect(isRecord([top], { ...e('h', 'sport', 100), gate: 1 })).toBe(true);
   });
 
   it('a new jump is a record only if strictly better', () => {

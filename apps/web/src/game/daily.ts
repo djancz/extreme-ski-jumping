@@ -107,12 +107,15 @@ export interface DailyDay {
   friends: DailyFriend[];
 }
 
+/** Points of the first version were given by the published wind factors (ADR-0024). */
+const BOOK_VERSION = 2;
+
 export interface DailyBook {
-  v: 1;
+  v: typeof BOOK_VERSION;
   days: Record<string, DailyDay>;
 }
 
-export const emptyBook = (): DailyBook => ({ v: 1, days: {} });
+export const emptyBook = (): DailyBook => ({ v: BOOK_VERSION, days: {} });
 const FRIENDS_MAX = 20;
 /** Days that keep their recordings; older ones keep the numbers. */
 const KEEP_FILES_DAYS = 10;
@@ -194,7 +197,7 @@ export function encodeBook(b: DailyBook, today: string): string {
         : [date, { ...d, best: null, friends: d.friends.map((f) => ({ ...f, shared: '' })) }],
     ),
   );
-  return JSON.stringify({ v: 1, days });
+  return JSON.stringify({ v: BOOK_VERSION, days });
 }
 
 const isJump = (v: unknown): v is DailyJump => {
@@ -217,7 +220,7 @@ export function decodeBook(json: string | null): DailyBook {
   } catch {
     return out;
   }
-  if (typeof raw !== 'object' || raw === null || raw.v !== 1) return out;
+  if (typeof raw !== 'object' || raw === null || raw.v !== BOOK_VERSION) return out;
   if (typeof raw.days !== 'object' || raw.days === null) return out;
   for (const [date, v] of Object.entries(raw.days as Record<string, DailyDay | null>)) {
     if (!isDate(date) || typeof v !== 'object' || v === null) continue;

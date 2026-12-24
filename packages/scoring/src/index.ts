@@ -3,7 +3,7 @@
  * Deterministic and pure: same input + seed → same score. Judge "opinions"
  * come from the seeded shared RNG, never from ambient randomness.
  *
- * ruleset-fis-v1 anchors (provenance in docs/scoring.md):
+ * ruleset-fis-v2 anchors (provenance in docs/scoring.md):
  * - ICR 432 distance points [V]: 60 pts at K; meter value 2.2 (K 75–79),
  *   2.0 (K 80–99), 1.8 (K 100–134); ski flying (K ≥ 185): 120 pts at K,
  *   1.2 pts/m. Distances measured to 0.5 m.
@@ -11,11 +11,10 @@
  *   lowest dropped, remaining three summed (max 60).
  * - FIS Judging Guidelines 2024 [V]: per-judge deductions — flight up to 5.0,
  *   landing up to 5.0 (missing telemark ≈ 3.0), outrun up to 7.0 (fall 4–6).
- * - Wind compensation (FIS since 2009, current WC sheets [V]): measured mean
- *   wind along the hill × hill factor; headwind subtracts, tailwind adds;
- *   tailwind factor = 1.5 × headwind factor (2026 sheets). Hill factors are
- *   published per hill — ours interpolate real sheets [~] until the Phase-2
- *   measured-profile pass attaches real factors to real hills.
+ * - Wind compensation (after FIS 2009+): mean headwind of the flight × meter value ×
+ *   metres it is worth. How many metres that is, is NOT taken from published sheets but
+ *   measured in this game's physics (hills `WIND_SLOPE`, docs/scoring.md): the
+ *   published factors made the scores of equal jumps differ more, not less.
  * - Gate compensation (after ICR 422.1): a lower start gate adds points, in the same
  *   proportion for everybody. A coach may ask for a lower gate than the jury set;
  *   those points count only past a mark: 95 % of the hill size at FIS [V], 90 % here. The points per metre are NOT
@@ -25,7 +24,10 @@
 
 import { clamp, createRng } from '@esj/shared';
 
-export const RULESET_FIS_V1 = 'ruleset-fis-v1';
+export const RULESET_FIS = 'ruleset-fis-v2';
+/** Version of the points. Results under another one are never ranked together: 1 took
+ *  the published wind factors, 2 takes what the wind does here (ADR-0024). */
+export const SCORING_RULES = 2;
 
 export type ScoredOutcome = 'telemark' | 'landed' | 'jump-out' | 'fall' | 'crash';
 
@@ -39,11 +41,9 @@ export interface StyleSample {
 export interface HillScoreParams {
   kM: number;
   hsM: number;
-  /**
-   * Published per-hill head-wind factor (FIS jury sheet, via hills `scoring`).
-   * Absent → the interpolated K-ladder is used and the factor is [~].
-   */
-  windFactorHeadMs?: number;
+  /** Metres of distance 1 m/s of headwind is worth on this hill (hills `WIND_SLOPE`).
+   *  Absent → `WIND_SLOPE_DEFAULT`. */
+  windSlope?: number;
   /** Metres of distance a metre of inrun is worth on this hill (hills
    *  `START_GATE_SLOPE`). Absent → `START_GATE_SLOPE_DEFAULT`. */
   startGateSlope?: number;
@@ -71,7 +71,7 @@ export interface JumpScoreInput {
 }
 
 export interface JumpScore {
-  rulesetId: typeof RULESET_FIS_V1;
+  rulesetId: typeof RULESET_FIS;
   /** Officially measured distance (0.5 m steps). */
   distanceM: number;
   distancePoints: number;
@@ -80,7 +80,7 @@ export interface JumpScore {
   droppedLow: number;
   stylePoints: number; // 0..60
   windMs: number;
-  windFactor: number; // pts per m/s of the branch applied
+  windFactor: number; // pts per m/s
   windPoints: number; // signed: headwind negative, tailwind positive
   /** Points for a lower start gate; 0 from the top one. */
   gatePoints: number;
@@ -103,52 +103,22 @@ export function distancePoints(kM: number, distanceM: number): number {
   return round01(base + (distanceM - kM) * mv);
 }
 
-/**
- * Fallback head-wind factor [pts/(m/s)] for hills without a published sheet —
- * fictional venues only since M22: every real catalog hill now carries its
- * jury-sheet factor in `HillDefinition.scoring` (8–15 pts per m/s, all [V]).
- * The endpoints are measured anchors [V] (K90→8.00; K200 flying hills→14.40,
- * Vikersund/Planica/Kulm sheets); the mid-hill anchors below are historical
- * [~] rough values that predate the M22 per-hill pass — do not cite them as
- * any venue's published factor.
- */
-const WIND_ANCHORS: [number, number][] = [
-  [75, 7.0],
-  [81, 8.0],
-  [90, 8.0],
-  [106, 9.3], // Oberstdorf HS137 intermediate [~]
-  [120, 11.7],
-  [125, 10.8],
-  [130, 11.7],
-  [200, 14.4], // K200 flying hills, M22 verified sheets [V]
-];
-
-export function headWindFactor(kM: number): number {
-  const a = WIND_ANCHORS;
-  if (kM <= a[0]![0]) return a[0]![1];
-  for (let i = 1; i < a.length; i++) {
-    const [k0, f0] = a[i - 1]!;
-    const [k1, f1] = a[i]!;
-    if (kM <= k1) return f0 + ((kM - k0) / (k1 - k0)) * (f1 - f0);
-  }
-  return a[a.length - 1]![1];
-}
+/** Middle of the slopes measured on normal and large hills [~]. */
+export const WIND_SLOPE_DEFAULT = 2.3;
 
 /**
- * Wind compensation points: headwind costs, tailwind earns.
- * Tailwind factor = 1.5× headwind (current FIS sheets [V]).
- * A published per-hill factor (jury sheet, M22) wins over the [~] ladder.
- * Pure function of (meanWind, factor) so the real Willingen example is testable:
- * 0.86 m/s headwind × 11.70 → −10.1 pts.
+ * Wind compensation points: headwind costs, tailwind earns, both alike. Where a headwind
+ * was measured to carry nobody further, as on the flying hills, there is nothing to
+ * even out and the wind has no points.
  */
 export function windPoints(
   avgWindMs: number,
   kM: number,
-  headFactorMs?: number,
+  slope?: number,
 ): { points: number; factor: number } {
-  const head = headFactorMs ?? headWindFactor(kM);
-  const factor = avgWindMs >= 0 ? head : head * 1.5;
-  return { points: round01(-avgWindMs * factor), factor };
+  const metres = slope ?? (kM >= 185 ? 0 : WIND_SLOPE_DEFAULT);
+  const factor = Math.max(0, metres) * meterValue(kM);
+  return { points: round01(-avgWindMs * factor) + 0, factor };
 }
 
 /** Between the slopes measured on large hills (1.4–2.3 m per metre) [~]. */
@@ -241,14 +211,14 @@ export function computeJumpScore(hill: HillScoreParams, input: JumpScoreInput): 
 
   const measured = Math.round(input.distanceM * 2) / 2; // official 0.5 m measurement
   const distPts = distancePoints(hill.kM, measured);
-  const wind = windPoints(input.avgWindMs, hill.kM, hill.windFactorHeadMs);
+  const wind = windPoints(input.avgWindMs, hill.kM, hill.windSlope);
   const gate = input.startGate ?? { juryM: 0, requestedM: 0 };
   const byJury = startGatePoints(gate.juryM, hill.kM, hill.startGateSlope);
   const asked = requestedGatePoints(gate.requestedM, hill.kM, hill.startGateSlope);
   const reached = measured >= REQUEST_REACH * hill.hsM;
 
   return {
-    rulesetId: RULESET_FIS_V1,
+    rulesetId: RULESET_FIS,
     distanceM: measured,
     distancePoints: distPts,
     judgeScores: marks as JumpScore['judgeScores'],

@@ -12,3 +12,4 @@ export * from './telemetry.ts';
 export * from './generate.ts';
 export * from './sport-gates.ts';
 export * from './start-gates.ts';
+export * from './wind-slopes.ts';

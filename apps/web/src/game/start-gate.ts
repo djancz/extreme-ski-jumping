@@ -3,7 +3,7 @@
  * coach asks for, and when the light turns green. Pure rules; the engine keeps the
  * clock and `@esj/sim` start.ts carries the result into the physics.
  */
-import { START_GATE_SLOPE, type HillDefinition } from '@esj/hills';
+import { START_GATE_SLOPE, WIND_SLOPE, type HillDefinition } from '@esj/hills';
 import {
   REQUEST_REACH,
   START_GATE_SLOPE_DEFAULT,
@@ -32,7 +32,7 @@ export function scoreParams(hill: HillDefinition): HillScoreParams {
   return {
     kM: hill.kM,
     hsM: hill.hsM,
-    windFactorHeadMs: hill.scoring?.windFactorHeadMs,
+    windSlope: WIND_SLOPE[hill.id],
     startGateSlope: slopeOf(hill),
   };
 }
