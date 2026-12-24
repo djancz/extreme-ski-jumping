@@ -287,8 +287,9 @@ remembered. A Czech or Slovak browser starts in Czech.
 
 Phase 11: **My jumper.** A menu section dresses the player's jumper: name, nation, suit cut and two
 colours, helmet, goggles, gloves, boots, skis, skin, hair and height. The jumper stands on a turntable
-in the run-out meanwhile, and nothing covers them. Stored in the browser. Spectators are people with
-clothes, flags and moods; how many jump up, and how high, follows how good the landing was.
+in the run-out meanwhile, and nothing covers them. Stored in the browser. Every result table calls the
+player by the name of the jumper, or YOU while there is none. Spectators are people with clothes, flags
+and moods; how many jump up, and how high, follows how good the landing was.
 
 Phase 13: the same section chooses **who to jump as**: the own jumper or one of ninety athletes of an
 invented World Cup field. Four traits (takeoff, flight, stability, landing) run from −2 to +2 and

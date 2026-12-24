@@ -369,12 +369,16 @@ function tourCutIdx(tour: NonNullable<HudSnapshot['tour']>): number {
   return i === -1 ? tour.rows.length : i;
 }
 
-function TourRowLine({ r, showTotal }: { r: TourRowView; showTotal: boolean }) {
+/** The player on the result tables: the name of the jumper, once there is one. */
+const playerLabel = (s: HudSnapshot): string => s.active.name.trim() || t('YOU');
+
+function TourRowLine({ r, you, showTotal }: { r: TourRowView; you: string; showTotal: boolean }) {
+  const name = r.isPlayer ? you : r.name;
   return (
     <p className={`${r.isPlayer ? 'me-you' : ''}${r.revealed ? '' : ' to-wait'}`}>
       <span className="me-pos">{r.rank !== null ? r.rank : r.bib}</span>
-      <span className="me-name" title={r.isPlayer ? t('YOU') : `${r.name} ${r.country} — AI`}>
-        {r.isPlayer ? t('YOU') : r.name}
+      <span className="me-name" title={`${name} ${r.country}${r.isPlayer ? '' : ' — AI'}`}>
+        {name}
         {r.country ? ` ${r.country}` : ''}
         {!r.isPlayer && (
           <span
@@ -392,12 +396,12 @@ function TourRowLine({ r, showTotal }: { r: TourRowView; showTotal: boolean }) {
   );
 }
 
-function TourBoard({ tour }: { tour: NonNullable<HudSnapshot['tour']> }) {
+function TourBoard({ tour, you }: { tour: NonNullable<HudSnapshot['tour']>; you: string }) {
   const wide = tour.showOverall || tour.cutTo === null;
   const me = tour.rows.find((r) => r.isPlayer) ?? null;
   const cut = tourCutIdx(tour);
   const line = (list: TourRowView[]) =>
-    list.map((r) => <TourRowLine key={r.name} r={r} showTotal={wide} />);
+    list.map((r) => <TourRowLine key={r.name} r={r} you={you} showTotal={wide} />);
   return (
     <div className={`tour ${wide ? 'to-wide' : ''}`} data-testid="hud-tour">
       <h3>
@@ -441,19 +445,21 @@ function TourBoard({ tour }: { tour: NonNullable<HudSnapshot['tour']> }) {
 /** M37: the career arc — season, division, booked weekends, promotion line. */
 function CareerPanel({
   career,
+  you,
   engine,
 }: {
   career: NonNullable<HudSnapshot['career']>;
+  you: string;
   engine: GameEngine;
 }) {
-  // M38 standing rows: top five, plus YOU whenever that slice misses them.
+  // M38 standing rows: top five, plus the player whenever that slice misses them.
   const standRows =
     career.standing === null
       ? []
       : (() => {
           const rows = career.standing.slice(0, 5);
-          const you = career.standing.find((r) => r.isPlayer);
-          if (you && !rows.includes(you)) rows.push(you);
+          const mine = career.standing.find((r) => r.isPlayer);
+          if (mine && !rows.includes(mine)) rows.push(mine);
           return rows;
         })();
   const achEarned = career.achievements.filter((a) => a.earned).length;
@@ -500,7 +506,7 @@ function CareerPanel({
           <>
             {standRows.map((r) => (
               <p className={`cr-stand-line${r.isPlayer ? ' cr-you' : ''}`} key={r.name}>
-                {`P${r.rank} ${r.isPlayer ? t('YOU') : r.name} — ${t('{pts} pts', { pts: r.pts })}`}
+                {`P${r.rank} ${r.isPlayer ? you : r.name} — ${t('{pts} pts', { pts: r.pts })}`}
               </p>
             ))}
             {career.standing.length > standRows.length && (
@@ -2026,8 +2032,11 @@ function Hud({ engine }: { engine: GameEngine }) {
             {s.meet.map((r, i) => (
               <p key={r.name} className={r.isPlayer ? 'me-you' : ''}>
                 <span className="me-pos">{i + 1}</span>
-                <span className="me-name" title={`${r.name}${r.country ? ` ${r.country}` : ''}`}>
-                  {r.isPlayer ? t('YOU') : r.name}
+                <span
+                  className="me-name"
+                  title={`${r.isPlayer ? playerLabel(s) : r.name}${r.country ? ` ${r.country}` : ''}`}
+                >
+                  {r.isPlayer ? playerLabel(s) : r.name}
                   {r.country ? ` ${r.country}` : ''}
                 </span>
                 <span className="me-dist">{lastDist(r.dist)}</span>
@@ -2037,10 +2046,12 @@ function Hud({ engine }: { engine: GameEngine }) {
           </div>
         )}
 
-        {s.career && (!clean || !running) && <CareerPanel career={s.career} engine={engine} />}
+        {s.career && (!clean || !running) && (
+          <CareerPanel career={s.career} you={playerLabel(s)} engine={engine} />
+        )}
         {s.season && (!clean || !running) && <SeasonPanel season={s.season} engine={engine} />}
 
-        {s.tour && (!clean || !running) && <TourBoard tour={s.tour} />}
+        {s.tour && (!clean || !running) && <TourBoard tour={s.tour} you={playerLabel(s)} />}
 
         {s.phase === 'stopped' && s.attribution && (
           <div className="attrib" data-testid="hud-attrib">

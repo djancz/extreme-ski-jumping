@@ -859,6 +859,12 @@ body {
   color: var(--esj-warn);
   font-weight: 700;
 }
+/* The player's own name is shown in full, however long it is. */
+.meet .me-you .me-name,
+.tour .me-you .me-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .meet.me-2r {
   width: 290px;
 }

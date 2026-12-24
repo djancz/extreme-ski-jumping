@@ -93,6 +93,22 @@ test('an athlete of the field jumps with abilities of their own', async ({ page 
   expect((await state(page)).flown).toEqual({ push: 1, glide: 0, balance: 0, landing: -1 });
 });
 
+test('the result tables call the player by the name of the jumper', async ({ page }) => {
+  await page.goto('/');
+  await boot(page);
+  const mode = page.getByTestId('hud-mode-select');
+  await mode.selectOption('meet');
+  const inMeet = page.getByTestId('hud-meet').locator('.me-you');
+  await expect(inMeet).toContainText('YOU'); // nobody has been named yet
+  await page.getByTestId('hud-jumper-toggle').click();
+  await page.getByTestId('je-name').fill('Vrtmc');
+  await page.getByTestId('je-nation').selectOption('CZE');
+  await page.getByTestId('hud-jumper-toggle').click();
+  await expect(inMeet).toContainText('Vrtmc CZE');
+  await mode.selectOption('tournament');
+  await expect(page.getByTestId('hud-tour').locator('.me-you')).toContainText('Vrtmc CZE');
+});
+
 test('starting a jump ends the fitting', async ({ page }) => {
   await page.goto('/');
   await boot(page);
