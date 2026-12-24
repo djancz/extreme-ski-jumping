@@ -6,6 +6,7 @@
  *   node packages/headless/src/cli.ts check        # calibration gates (--hills a,b)
  *   node packages/headless/src/cli.ts fuzz --count 10000
  *   node packages/headless/src/cli.ts gen --count 100   # procedural-hill sweep (M39)
+ *   node packages/headless/src/cli.ts gates        # what a lower start gate costs (--hills a,b)
  */
 import { writeFileSync } from 'node:fs';
 import { generateHill, HILL_CATALOG, getHill } from '@esj/hills';
@@ -14,6 +15,7 @@ import { cloneProfile, PROFILES, tuningLabels, type ProfileId, type TuningProfil
 import { calibrateGeneratedHill } from './generate.ts';
 import { runJump, runJumpOnHill, telemetryToCsv, type JumpResult } from './runner.ts';
 import { sportGateFailures } from './sport-gates.ts';
+import { gateSlope } from './start-gates.ts';
 
 function arg(name: string, fallback?: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -44,6 +46,14 @@ const CALIB_TARGETS = {
     flightMax: 8.6,
   },
 };
+
+/** The table of `packages/hills/src/start-gates.ts`: metres of distance per metre of inrun. */
+function cmdStartGates(): void {
+  const only = arg('hills')?.split(',');
+  for (const h of Object.values(HILL_CATALOG))
+    if ((!only || only.includes(h.id)) && h.hsM <= 260)
+      console.log(`  '${h.id}': ${gateSlope(h, Number(arg('count', '200'))).toFixed(2)},`);
+}
 
 function cmdJump(): void {
   const hillId = arg('hill', 'proto-100')!;
@@ -309,6 +319,9 @@ switch (command) {
     break;
   case 'fuzz':
     cmdFuzz();
+    break;
+  case 'gates':
+    cmdStartGates();
     break;
   case 'gen':
     cmdGen();

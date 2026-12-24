@@ -1,5 +1,6 @@
 import type { HillDefinition, WindRegime } from '@esj/hills';
 import type { Abilities } from './abilities.ts';
+import type { StartConditions } from './start.ts';
 import type { ProfileId, TuningProfile } from './tuning.ts';
 
 export type PhaseId = 'inrun' | 'flight' | 'outrun' | 'stopped';
@@ -41,6 +42,8 @@ export interface SimConfig {
   assist?: AssistLevel;
   /** Traits of the jumper; absent or all zero = the plain profile. */
   abilities?: Abilities;
+  /** Start gate, wait on the bar and wind of the day; absent = the top gate at once. */
+  start?: StartConditions;
   tickRateHz?: number; // default 240
 }
 

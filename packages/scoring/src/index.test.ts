@@ -4,6 +4,7 @@ import {
   distancePoints,
   headWindFactor,
   meterValue,
+  startGatePoints,
   sumAfterDropping,
   windPoints,
 } from './index.ts';
@@ -148,5 +149,34 @@ describe('ICR 433 style judging', () => {
     expect(s.distancePoints).toBe(80); // 60 + 10 × 2.0
     expect(s.windPoints).toBeCloseTo(-8, 10);
     expect(s.totalPoints).toBeCloseTo(80 + s.stylePoints - 8, 10);
+  });
+});
+
+describe('start gate points', () => {
+  const hill = { kM: 120, hsM: 136, startGateSlope: 1.5 };
+  const jump = (distanceM: number, startGate?: { juryM: number; requestedM: number }) =>
+    computeJumpScore(hill, {
+      distanceM,
+      outcome: 'telemark',
+      telemarkQuality: 1,
+      flight: [{ alphaDeg: 32, wobble: 0, vOpen: 1 }],
+      avgWindMs: 0,
+      seed: 5,
+      startGate,
+    });
+
+  it('counts the gate of the jury at any distance, a requested one from 95 % of HS', () => {
+    const plain = jump(130);
+    expect(plain.gatePoints).toBe(0);
+    const jury = jump(100, { juryM: 2, requestedM: 0 });
+    expect(jury.gatePoints).toBe(startGatePoints(2, 120, 1.5));
+    expect(jury.gateForfeited).toBe(0);
+    // 95 % of 136 m is 129.2 m, measured in half metres.
+    const reached = jump(129.5, { juryM: 2, requestedM: 1 });
+    expect(reached.gatePoints).toBe(startGatePoints(3, 120, 1.5));
+    const short = jump(129, { juryM: 2, requestedM: 1 });
+    expect(short.gatePoints).toBe(startGatePoints(2, 120, 1.5));
+    expect(short.gateForfeited).toBeCloseTo(reached.gatePoints - short.gatePoints, 6);
+    expect(reached.totalPoints - jump(129.5).totalPoints).toBeCloseTo(reached.gatePoints, 6);
   });
 });

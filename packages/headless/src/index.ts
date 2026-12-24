@@ -11,3 +11,4 @@ export * from './runner.ts';
 export * from './telemetry.ts';
 export * from './generate.ts';
 export * from './sport-gates.ts';
+export * from './start-gates.ts';
