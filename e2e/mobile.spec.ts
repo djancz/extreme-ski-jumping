@@ -27,6 +27,7 @@ type EsjWindow = {
     probe(): Probe;
     queueTakeoffAt(trackS: number): void;
     setHill(id: string): void;
+    setAssist(level: string): void;
     scene: { skipIntro(): void };
   };
 };
@@ -151,21 +152,26 @@ class Fingers {
   static async on(page: Page): Promise<Fingers> {
     return new Fingers(await page.context().newCDPSession(page));
   }
-  private send(type: 'touchStart' | 'touchMove' | 'touchEnd'): Promise<unknown> {
-    const touchPoints = [...this.down].map(([id, p]) => ({ id, ...p, radiusX: 8, radiusY: 8 }));
+  private send(
+    type: 'touchStart' | 'touchMove' | 'touchEnd',
+    fingers: Iterable<[number, { x: number; y: number }]>,
+  ): Promise<unknown> {
+    const touchPoints = [...fingers].map(([id, p]) => ({ id, ...p, radiusX: 8, radiusY: 8 }));
     return this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
   }
   async press(id: number, x: number, y: number): Promise<void> {
     this.down.set(id, { x, y });
-    await this.send('touchStart');
+    await this.send('touchStart', this.down);
   }
   async move(id: number, x: number, y: number): Promise<void> {
     this.down.set(id, { x, y });
-    await this.send('touchMove');
+    await this.send('touchMove', this.down);
   }
   async lift(id: number): Promise<void> {
+    const at = this.down.get(id)!;
     this.down.delete(id);
-    await this.send('touchEnd');
+    // The end of a touch names the finger that goes, not the ones that stay.
+    await this.send('touchEnd', [[id, at]]);
   }
 }
 
@@ -219,28 +225,40 @@ test.describe('phone held sideways', () => {
   test('the big button lands, and a drag never scrolls the page away', async ({ page }) => {
     test.setTimeout(240_000);
     await boot(page, LONG_FLIGHT);
+    // Half of the balancing is done by the game: the flight lasts long enough to test in.
+    await page.evaluate(() => (window as unknown as EsjWindow).__esj!.setAssist('beginner'));
     const size = page.viewportSize()!;
     await page.locator('.start-card .btn-primary').tap();
     await expect.poll(async () => (await probe(page)).speedMs).toBeGreaterThan(3);
     await takeoff(page);
-    await expect
-      .poll(async () => (await probe(page)).takeoffAgeS ?? 0, { timeout: 90_000, intervals: [30] })
-      .toBeGreaterThan(0.4);
     const cancels = await page.evaluateHandle(() => {
       const seen = { n: 0 };
       window.addEventListener('pointercancel', () => seen.n++, true);
       return seen;
     });
     const finger = await Fingers.on(page);
-    await finger.press(1, 160, size.height * 0.5);
-    for (let i = 1; i <= 8; i++) await finger.move(1, 160, size.height * (0.5 + 0.02 * (i % 3)));
-    // The other thumb presses while the first one keeps flying.
     const button = page.getByTestId('touch-main');
-    await expect(button).toHaveText('Telemark');
     const box = (await button.boundingBox())!;
-    await finger.press(2, box.x + box.width / 2, box.y + box.height / 2);
-    await expect(page.getByTestId('hud-telelock')).toBeVisible();
-    await finger.lift(2);
+    await expect(button).toHaveText('Telemark', { timeout: 90_000 });
+    await finger.press(1, 160, size.height * 0.5);
+    await finger.move(1, 160, size.height * 0.52);
+    // The stance is shown for less than half a second: watch every frame for it.
+    const locked = page.waitForFunction(
+      () => document.querySelector('[data-testid="hud-telelock"]') !== null,
+      null,
+      { timeout: 20_000, polling: 'raf' },
+    );
+    // The other thumb presses while the first one keeps flying. The stance is taken only
+    // on the way down, so it presses again until it is.
+    let done = false;
+    void locked.then(() => (done = true));
+    for (let i = 0; i < 60 && !done; i++) {
+      await finger.press(2, box.x + box.width / 2, box.y + box.height / 2);
+      await finger.lift(2);
+      await page.waitForTimeout(60);
+    }
+    await locked;
+    for (let i = 1; i <= 6; i++) await finger.move(1, 160, size.height * (0.5 + 0.02 * (i % 3)));
     await finger.lift(1);
     expect(await cancels.evaluate((s) => s.n), 'the browser took no gesture for itself').toBe(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
