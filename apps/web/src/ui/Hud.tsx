@@ -372,7 +372,7 @@ function Hud({ engine }: { engine: GameEngine }) {
       <div className="panel-r">
         {s.training && <TrainingPanel s={s} />}
         {s.challenge && <ChallengePanel s={s} />}
-        {s.ghostAllowed && !s.theater && (!clean || !running) && (
+        {s.ghostAllowed && !s.theater && (!s.daily || s.ghost) && (!clean || !running) && (
           <GhostPanel s={s} engine={engine} />
         )}
         {s.sandbox && (!clean || !running) && <SandboxPanel s={s} engine={engine} />}

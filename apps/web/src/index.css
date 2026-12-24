@@ -1430,6 +1430,13 @@ b.minus {
   gap: 7px;
   padding: 2px 0;
 }
+.daily button {
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 7px;
+  cursor: pointer;
+}
 .dy-table button {
   padding: 1px 5px;
 }
@@ -1454,7 +1461,7 @@ b.minus {
   text-align: center;
   opacity: 0.6;
 }
-.dy-calendar .is-done {
+.daily .dy-calendar .is-done {
   opacity: 1;
   background: rgba(63, 224, 111, 0.28);
 }
