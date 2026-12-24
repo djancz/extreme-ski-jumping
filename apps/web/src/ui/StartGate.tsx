@@ -31,28 +31,30 @@ export function StartGate({
           {t('Start gate')}{' '}
           <b data-testid="hud-start-gate-value">{total === 0 ? '0' : `−${total}`}</b>
         </span>
-        <span className="sg-buttons">
-          <button
-            type="button"
-            className="btn"
-            data-testid="hud-gate-lower"
-            disabled={g.request >= g.max}
-            title={kb('gateLower')}
-            onClick={() => engine.setStartRequest(g.request + 1)}
-          >
-            {t('▼ lower')}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            data-testid="hud-gate-raise"
-            disabled={g.request === 0}
-            title={kb('gateRaise')}
-            onClick={() => engine.setStartRequest(g.request - 1)}
-          >
-            {t('▲ back up')}
-          </button>
-        </span>
+        {g.max > 0 && (
+          <span className="sg-buttons">
+            <button
+              type="button"
+              className="btn"
+              data-testid="hud-gate-lower"
+              disabled={g.request >= g.max}
+              title={kb('gateLower')}
+              onClick={() => engine.setStartRequest(g.request + 1)}
+            >
+              {t('▼ lower')}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              data-testid="hud-gate-raise"
+              disabled={g.request === 0}
+              title={kb('gateRaise')}
+              onClick={() => engine.setStartRequest(g.request - 1)}
+            >
+              {t('▲ back up')}
+            </button>
+          </span>
+        )}
       </div>
       <p className="dim" data-testid="hud-start-gate-note">
         {gateText(g)}

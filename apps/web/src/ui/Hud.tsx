@@ -9,6 +9,7 @@ import { padMenu } from './pad-menu.ts';
 import { BalanceGauge } from './BalanceGauge.tsx';
 import { LiveCue, TimingBar } from './LiveCue.tsx';
 import { AlphaGauge } from './AlphaGauge.tsx';
+import { DailyPanel } from './DailyPanel.tsx';
 import { ChampPanel, Podium } from './Events.tsx';
 import { Attribution, CareerPanel, MeetBoard, TourBoard } from './Boards.tsx';
 import { Menu, useRemap, type HudMode } from './Menu.tsx';
@@ -384,6 +385,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         )}
         {s.season && (!clean || !running) && <SeasonPanel season={s.season} engine={engine} />}
 
+        {s.daily && (!clean || !running) && <DailyPanel daily={s.daily} engine={engine} />}
         {s.champ && (!clean || !running) && <ChampPanel s={s} engine={engine} />}
         {s.tour && (!clean || !running) && <TourBoard tour={s.tour} you={playerLabel(s)} />}
 

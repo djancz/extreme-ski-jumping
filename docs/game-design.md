@@ -124,6 +124,15 @@ one-handed, while mastery comes from _when_ and _how_ precisely, not from APM.
 Assists modify input interpretation and disturbance scaling — they never silently alter
 physics (ADR-0007). Records are tagged with assist level.
 
+### Daily challenge (Phase 20, ADR-0022)
+
+Every date has one hill, one wind, one start gate and one weather, the same for everybody. Three attempts,
+the best counts; an attempt is spent on leaving the bar. The panel keeps the attempts, a table with friends,
+the last two weeks and the days in a row. _Send my jump_ hands over a small file (or opens the share sheet
+of a phone), _Copy the message_ a few words for a chat. A friend's file is dropped anywhere or opened from
+the panel: the game flies the jump again, scores it itself and lets the player race it as a ghost. An older
+day can still be played, it just does not count in the row. `?daily=2026-12-24` in the address opens a day.
+
 ### Teams and championships (Phase 19)
 
 A **team event** adds up the jumps of four team mates in two rounds, two women and two men in the mixed one,

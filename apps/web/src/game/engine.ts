@@ -146,6 +146,28 @@ import {
   type AthleteNames,
   type MyJumper,
 } from './my-jumper.ts';
+import {
+  addFriend,
+  attachBest,
+  attemptsLeft,
+  bestOf,
+  checkShared,
+  DAILY_KEY,
+  dailyFor,
+  dateAfter,
+  dateOf,
+  dayOf,
+  decodeBook,
+  encodeBook,
+  isDate,
+  isSharedJump,
+  settleAttempt,
+  shareJump,
+  spendAttempt,
+  streak,
+  type Daily,
+  type DailyBook,
+} from './daily.ts';
 import { ReplayTheater, theaterTrailPoints, type TheaterSpeed } from './theater.ts';
 import {
   isWeatherId,
@@ -298,6 +320,7 @@ import {
 
 import {
   GHOST_MODES,
+  type DailyView,
   type E2eProbe,
   type GameMode,
   type HudCue,
@@ -645,6 +668,7 @@ export class GameEngine {
       // back. (Placed before the turn logic below so a restart for MY turn
       // never renders one stale remote frame.)
       const s0 = this.mp.getSnapshot();
+      if (s0.code !== null && this.daily) this.setMode('quick');
       if (
         this.liveKey &&
         (!s0.match ||
@@ -739,6 +763,7 @@ export class GameEngine {
     const joinedName = readPref('esj-mp-name') || 'Pilot';
     if (roomParam && roomParam.trim())
       this.mp.joinRoom(roomParam.trim().toUpperCase(), joinedName, url.has('spectate'));
+    else if (url.has('daily')) this.openDaily(url.get('daily'));
   }
 
   // ── lifecycle ─────────────────────────────────────────────────────────────
@@ -793,6 +818,11 @@ export class GameEngine {
     this.ghostDeltaM = null;
     this.scene.setGhostView(null);
     this.scene.setGhostTrail(null);
+    if (this.dailyUnfiled && this.rec && this.landing) {
+      // On to the next attempt before the skis stood still: the jump itself is complete.
+      const { distanceM, outcome } = this.landing;
+      this.fileDaily(this.rec.finish({ distanceM, outcome }));
+    }
     const roundDone = this.score !== null;
     this.jumpIndex++;
     // M36: stage advance (with its hill swap) must run BEFORE the sim is
@@ -870,6 +900,7 @@ export class GameEngine {
 
   /** Gates exist here: not in a room, not where records are quarantined anyway. */
   private gatesHere(): boolean {
+    if (this.daily) return true;
     return (
       this.gatesOn &&
       hasStartGates(this.hillDef()) &&
@@ -891,9 +922,11 @@ export class GameEngine {
         : 'free';
     const { jury } = !this.gatesHere()
       ? TOP_GATE
-      : tour
-        ? startOf(tour, tour.stageIdx, humanIdx(tour))
-        : (this.comp?.gates ?? TOP_GATE);
+      : this.daily
+        ? { jury: this.daily.gate }
+        : tour
+          ? startOf(tour, tour.stageIdx, humanIdx(tour))
+          : (this.comp?.gates ?? TOP_GATE);
     this.gates = { jury, request: round === this.requestFor ? this.gates.request : 0 };
     this.requestFor = round;
     this.scene.setStartGate(this.gateNow());
@@ -907,7 +940,7 @@ export class GameEngine {
   setStartRequest(gates: number): void {
     const max = this.competing() ? REQUEST_MAX : FREE_MAX;
     const next = Math.max(0, Math.min(max, Math.round(gates)));
-    if (!this.atStart || this.theater || this.show.onAir) return;
+    if (!this.atStart || this.theater || this.show.onAir || this.daily) return;
     if (!this.gatesHere() || next === this.gates.request) return;
     this.gates = { ...this.gates, request: next };
     // The run has not begun: the same attempt, from another bar.
@@ -975,8 +1008,8 @@ export class GameEngine {
     return {
       jury,
       request,
-      max: official ? REQUEST_MAX : FREE_MAX,
-      official,
+      max: this.daily ? 0 : official ? REQUEST_MAX : FREE_MAX,
+      official: official || this.daily !== null,
       juryPoints: byJury,
       requestPoints: requestedGatePoints(request * START_GATE_M, hill.kM, startGateSlope),
       reachM: requestReachM(hill),
@@ -1041,6 +1074,7 @@ export class GameEngine {
   }
 
   setHill(id: string): void {
+    if (this.daily) return; // the day has settled it
     // M39: generated hills fly the sandbox only — record boards, tournaments,
     // career and multiplayer stay on curated catalog hills (the mp server
     // structurally refuses unknown ids on resim, so nothing else could rank them).
@@ -1149,6 +1183,10 @@ export class GameEngine {
   /** Ghost from raw .esjreplay text (UI file open / drop; E2E through the
    *  production decode path). Decode failures say so honestly. */
   ghostLoadJson(json: string): void {
+    if (isSharedJump(json)) {
+      this.takeFriend(json);
+      return;
+    }
     try {
       this.setGhost(decodeReplay(json));
     } catch (e) {
@@ -1176,6 +1214,7 @@ export class GameEngine {
   }
 
   setProfile(id: ProfileId): void {
+    if (this.daily) return; // the day has settled it
     if (id !== this.profileId) this.comp = null; // the rivals flew by the other physics
     this.profileId = id;
     storePref('esj-physics', id);
@@ -1186,7 +1225,12 @@ export class GameEngine {
   }
 
   setMode(mode: GameMode): void {
+    // A room has its own conditions; the challenge waits until one has left it.
+    if (mode === 'daily' && this.mp.getSnapshot().code !== null) return;
+    if (this.daily) this.leaveDaily();
     this.mode = mode;
+    if (mode === 'daily') this.enterDaily(this.dailyWanted ?? dateOf(new Date()));
+    this.dailyWanted = null;
     this.drillVerdict = null;
     this.drillStreak = 0;
     this.extremeVerdict = null;
@@ -1344,6 +1388,198 @@ export class GameEngine {
     this.passGroups();
     this.flyHill(stageHillId(t));
     this.askGhosts(stageHillId(t));
+  }
+
+  // ── daily challenge ──────────────────────────────────────────────────────
+
+  private daily: Daily | null = null;
+  private book: DailyBook = decodeBook(readPref(DAILY_KEY));
+  /** What the player had set before the challenge fixed it. */
+  private beforeDaily: {
+    hillId: string;
+    profileId: ProfileId;
+    assist: AssistLevel;
+    weather: 'auto' | WeatherId;
+  } | null = null;
+  private dailyNote: DailyView['note'] = null;
+  /** The jump on the snow has no recording in the book yet. */
+  private dailyUnfiled = false;
+
+  private storeBook(b: DailyBook): void {
+    if (b === this.book) return;
+    this.book = b;
+    storePref(DAILY_KEY, encodeBook(b, dateOf(new Date())));
+  }
+
+  /** Hill, wind, physics and weather are those of the day. */
+  private enterDaily(date: string): void {
+    this.beforeDaily ??= {
+      hillId: this.hillId,
+      profileId: this.profileId,
+      assist: this.assist,
+      weather: this.weatherPref,
+    };
+    this.daily = dailyFor(date);
+    this.profileId = 'sport';
+    this.assist = 'off';
+    this.weatherPref = this.daily.weather;
+    this.hillId = this.daily.hillId;
+    this.clearGhost();
+    this.scene.setHill(this.built());
+    this.scene.applyWeather(this.weatherSpec());
+  }
+
+  private leaveDaily(): void {
+    const was = this.beforeDaily;
+    this.daily = null;
+    this.beforeDaily = null;
+    this.dailyNote = null;
+    if (!was) return;
+    this.profileId = was.profileId;
+    this.assist = was.assist;
+    this.weatherPref = was.weather;
+    this.hillId = was.hillId;
+    this.scene.setHill(this.built());
+    this.scene.applyWeather(this.weatherSpec());
+  }
+
+  /** Open the challenge of a day; today's when the date makes no sense. */
+  openDaily(date: string | null = null): void {
+    const today = dateOf(new Date());
+    // A friend further east may already be in tomorrow.
+    const ok = isDate(date) && date <= dateAfter(today, 1);
+    const wanted = ok ? date : today;
+    if (this.mode === 'daily' && this.daily?.date === wanted) return;
+    this.dailyWanted = wanted;
+    this.setMode('daily');
+  }
+  private dailyWanted: string | null = null;
+
+  /** The recording of the attempt just finished, or cut short by going on. */
+  private fileDaily(file: ReplayFile | null): void {
+    if (!this.daily || !this.dailyUnfiled || !file) return;
+    this.dailyUnfiled = false;
+    this.storeBook(attachBest(this.book, this.daily.date, shareJump(this.daily.date, file)));
+  }
+
+  /** A friend's file: fly it again, and show their day with the result in the table. */
+  takeFriend(json: string): void {
+    const c = checkShared(json);
+    if (!c.ok) {
+      this.openDaily(this.daily?.date ?? null);
+      this.dailyNote = {
+        good: false,
+        text:
+          c.reason === 'foreign'
+            ? t('This is not a result of the daily challenge.')
+            : t('This jump was not flown under the conditions of its day.'),
+      };
+      this.notify();
+      return;
+    }
+    const name = cleanName(c.file.header.player).trim() || t('A friend');
+    const nation = c.file.header.nation ?? '';
+    this.storeBook(addFriend(this.book, c.date, { ...c.jump, name, nation, shared: json }));
+    this.openDaily(c.date);
+    this.dailyNote = {
+      good: true,
+      text: t('{name}: {m} m, {pts} pts. Flown again and confirmed.', {
+        name,
+        m: fx(c.jump.distanceM, 1),
+        pts: fx(c.jump.points, 1),
+      }),
+    };
+    this.notify();
+  }
+
+  /** Fly against a friend's jump of the day, or one's own best. */
+  raceDaily(who: number | 'me'): void {
+    if (!this.daily) return;
+    const d = dayOf(this.book, this.daily.date);
+    const json = who === 'me' ? d.best : d.friends[who]?.shared;
+    const c = json ? checkShared(json) : null;
+    if (c?.ok) this.setGhost(c.file);
+  }
+
+  /** The best jump of the day as a file for friends. */
+  dailyFile(): { name: string; json: string } | null {
+    if (!this.daily) return null;
+    const json = dayOf(this.book, this.daily.date).best;
+    return json ? { name: `esj-${this.daily.date}.esjday`, json } : null;
+  }
+
+  /** A few words to go with it. */
+  dailyMessage(): string | null {
+    const best = this.daily && bestOf(dayOf(this.book, this.daily.date));
+    if (!this.daily || !best) return null;
+    const { protocol, hostname, origin, pathname } = window.location;
+    const reachable = protocol === 'https:' && hostname !== 'localhost';
+    return [
+      t('Extreme Ski Jumping, daily challenge {date}', { date: this.dateText(this.daily.date) }),
+      `${this.hillDef().name}: ${fx(best.distanceM, 1)} m, ${t('{pts} pts', { pts: fx(best.points, 1) })}`,
+      ...(reachable ? [`${origin}${pathname}?daily=${this.daily.date}`] : []),
+    ].join('\n');
+  }
+
+  private dateText(date: string): string {
+    return new Intl.DateTimeFormat(getLang(), { dateStyle: 'medium', timeZone: 'UTC' }).format(
+      new Date(`${date}T00:00:00Z`),
+    );
+  }
+
+  private dailyView(): DailyView | null {
+    if (!this.daily) return null;
+    const { date } = this.daily;
+    const today = dateOf(new Date());
+    const d = dayOf(this.book, date);
+    const best = bestOf(d);
+    const me = this.me();
+    const table: DailyView['table'] = d.friends.map((f, i) => ({
+      name: f.name,
+      nation: f.nation,
+      distanceM: f.distanceM,
+      points: f.points,
+      isMe: false,
+      race: f.shared ? i : null,
+    }));
+    if (best)
+      table.push({
+        name: me.name || t('YOU'),
+        nation: me.nation,
+        distanceM: best.distanceM,
+        points: best.points,
+        isMe: true,
+        race: d.best ? 'me' : null,
+      });
+    table.sort((a, b) => b.points - a.points);
+    return {
+      date,
+      dateText: this.dateText(date),
+      isToday: date === today,
+      gate: this.daily.gate,
+      left: attemptsLeft(d),
+      attempts: d.attempts.map((a) => a && { ...a, isBest: a === best }),
+      table,
+      streak: streak(this.book, today),
+      calendar: Array.from({ length: 14 }, (_, i) => {
+        const on = dateAfter(today, i - 13);
+        return {
+          date: on,
+          points: bestOf(dayOf(this.book, on))?.points ?? null,
+          shown: on === date,
+        };
+      }),
+      canShare: d.best !== null,
+      note: this.dailyNote,
+    };
+  }
+
+  /** Wind and judges of the jump about to begin. */
+  private windSeed(): number {
+    return this.daily?.windSeed ?? 1000 + this.jumpIndex;
+  }
+  private judgeSeed(): number {
+    return this.daily?.judgeSeed ?? 2000 + this.jumpIndex;
   }
 
   // ── team events and championships ─────────────────────────────────────────
@@ -1812,6 +2048,7 @@ export class GameEngine {
    */
 
   setAssist(level: AssistLevel): void {
+    if (this.daily) return; // the day has settled it
     this.assist = level;
     this.careerEventClean = false; // M37: a mid-weekend assist swap tags the weekend
     storePref('esj-assist', level);
@@ -1835,6 +2072,7 @@ export class GameEngine {
   }
 
   setWeather(v: string): void {
+    if (this.daily) return; // the day has settled it
     if (v !== 'auto' && !isWeatherId(v)) return;
     this.weatherPref = v;
     storePref('esj-weather', v);
@@ -1985,7 +2223,7 @@ export class GameEngine {
   /** Traits that count for the next jump: none in the sandbox and in a room
    *  flown on equal terms. */
   private flownTraits(): Abilities {
-    if (this.mode === 'sandbox') return NO_ABILITIES;
+    if (this.mode === 'sandbox' || this.daily) return NO_ABILITIES;
     const room = this.mp.getSnapshot();
     return room.code !== null && !room.traits ? NO_ABILITIES : this.active().traits;
   }
@@ -2004,7 +2242,7 @@ export class GameEngine {
     return createSimulation({
       hill: this.hillDef(),
       profileId: this.profileId,
-      windSeed: 1000 + this.jumpIndex,
+      windSeed: this.windSeed(),
       tickRateHz: TICK_HZ,
       assist: this.assist,
       abilities: this.traitsNow,
@@ -2025,7 +2263,7 @@ export class GameEngine {
   /** Fresh replay recording for the jump about to be simulated (ADR-0006). */
   private newRecorder(): void {
     const who = this.active();
-    const windSeed = 1000 + this.jumpIndex;
+    const windSeed = this.windSeed();
     const start = this.startNow();
     this.rec = new ReplayRecorder(
       {
@@ -2125,7 +2363,7 @@ export class GameEngine {
     }
     if (file.header.hillId !== this.hillId) {
       // An event keeps its hill: only the scene travels to the recording.
-      if (this.tour || this.comp) this.setSceneHill(file.header.hillId);
+      if (this.tour || this.comp || this.daily) this.setSceneHill(file.header.hillId);
       else this.setHill(file.header.hillId);
     }
     this.ghost?.reset(); // the ghost waits for a live takeoff, not a playback
@@ -2154,6 +2392,10 @@ export class GameEngine {
 
   /** Load a saved .esjreplay (canonical esj-replay-v1 JSON). */
   theaterLoad(json: string): void {
+    if (isSharedJump(json)) {
+      this.takeFriend(json);
+      return;
+    }
     try {
       this.openTheater(decodeReplay(json));
     } catch (e) {
@@ -2593,6 +2835,12 @@ export class GameEngine {
       this.notify();
       return;
     }
+    if (this.daily) {
+      const { date } = this.daily;
+      if (attemptsLeft(dayOf(this.book, date)) === 0) return;
+      this.storeBook(spendAttempt(this.book, date, dateOf(new Date())));
+      this.dailyNote = null;
+    }
     this.atStart = false;
     this.light = null;
     this.scene.setStartLight(null);
@@ -2881,6 +3129,7 @@ export class GameEngine {
             outcome: e.outcome,
           });
           this.rec = null;
+          this.fileDaily(this.lastReplay);
         }
         this.mpAutoSubmit();
         this.show.schedule(2500);
@@ -2929,12 +3178,21 @@ export class GameEngine {
       telemarkQuality: e.telemarkQuality,
       flight,
       avgWindMs: this.flightWindSum / Math.max(1, this.flightWindTicks),
-      seed: 2000 + this.jumpIndex,
+      seed: this.judgeSeed(),
     };
     // M30: exactly these observables travel with the mp submission — the
     // server recomputes the FIS total from them (never trusts a points claim).
     this.lastScoreClaim = input;
     this.score = computeJumpScore(scoreParams(def), input);
+    if (this.daily) {
+      // The day has a table of its own; the record boards never see it.
+      const { distanceM, totalPoints: points } = this.score;
+      this.storeBook(
+        settleAttempt(this.book, this.daily.date, { distanceM, points, outcome: e.outcome }),
+      );
+      this.dailyUnfiled = true;
+      return;
+    }
     const entry: JumpRecordEntry = {
       hillId: def.id,
       profileId: this.profileId,
@@ -3045,7 +3303,7 @@ export class GameEngine {
       return;
     }
     const hill = this.hillDef();
-    const windSeed = 1000 + this.jumpIndex;
+    const windSeed = this.windSeed();
     const timingErrM = this.takeoffTimingErrS * Math.max(1, this.takeoffExitV);
     const start = this.startNow();
     const r1 = runJumpOnHill(hill, {
@@ -3341,6 +3599,7 @@ export class GameEngine {
           ? { ...this.team, nation: this.teamNation() }
           : null,
       podium: this.podium(),
+      daily: this.dailyView(),
       eventIdle: this.eventIdle(),
       difficulty: this.difficulty,
       assist: this.assist,

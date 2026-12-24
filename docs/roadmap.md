@@ -1207,6 +1207,14 @@ Scope: jump for a nation, and for medals.
 - [x] **WP47 — championships**: ski flying in four rounds and as a team, Winter Games with four events, medal
       table, podium. Stored after every event, apart from the World Cup season.
 
+## Phase 20 — Daily challenge (2026-12-24)
+
+Scope: one jump a day against friends, without a server (ADR-0022).
+
+- [x] **WP48 — the day**: hill, wind, weather and gate from the date, three attempts, calendar and streak.
+- [x] **WP49 — friends**: a small file with the inputs of a jump, flown again and scored by whoever opens it;
+      their jump as a ghost.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

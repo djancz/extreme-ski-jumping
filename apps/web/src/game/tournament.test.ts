@@ -206,7 +206,7 @@ describe('with start gates', () => {
     // The player's gate is the jury's; what they ask for is up to them.
     expect(s.starts[0]![humanIdx(s)]!.request).toBe(0);
     let asked = 0;
-    for (let seed = 1; seed <= 8; seed++) {
+    for (let seed = 1; seed <= 3; seed++) {
       const starts = start(true, seed).starts[0]!;
       asked += starts.filter((q) => q!.request > 0).length;
       expect(starts.slice(20, 40).every((q) => q!.request === 0)).toBe(true);

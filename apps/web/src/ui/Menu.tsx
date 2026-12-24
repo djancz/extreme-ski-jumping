@@ -89,7 +89,9 @@ export function Menu({
    *  the HUD never offers an action that does nothing. They re-arm between
    *  rounds, so the hill can still change then. */
   const mpRoundLive = s.mp.match?.phase === 'round';
-  const fixedHills = ['tournament', 'career', 'season', 'champ'].includes(s.mode);
+  const fixedHills = ['tournament', 'career', 'season', 'champ', 'daily'].includes(s.mode);
+  // The daily challenge sets hill, physics, assist, weather and gate itself.
+  const ofTheDay = s.daily !== null;
   return (
     <div className="menu-body">
       <label>
@@ -124,7 +126,7 @@ export function Menu({
         {t('Physics')}
         <select
           data-testid="hud-profile-select"
-          disabled={mpRoundLive}
+          disabled={mpRoundLive || ofTheDay}
           value={s.profileId}
           onChange={(e) => engine.setProfile(e.target.value as ProfileId)}
         >
@@ -350,7 +352,7 @@ export function Menu({
         {t('Weather')}
         <select
           data-testid="hud-weather-select"
-          disabled={mpRoundLive}
+          disabled={mpRoundLive || ofTheDay}
           value={s.weather}
           onChange={(e) => engine.setWeather(e.target.value)}
         >
@@ -377,6 +379,7 @@ export function Menu({
         >
           <option value="quick">{t('Quick Jump')}</option>
           <option value="training">{t('Training')}</option>
+          <option value="daily">{t('Daily challenge')}</option>
           <option value="meet">{t('5-Bot Meet')}</option>
           <option value="comp">{t('2-Round Competition')}</option>
           <option value="tournament">{t('Four Hills Tournament')}</option>
@@ -426,7 +429,7 @@ export function Menu({
         {t('Start gates')}
         <select
           data-testid="hud-gates-select"
-          disabled={mpRoundLive}
+          disabled={mpRoundLive || ofTheDay}
           value={s.gatesOn ? 'on' : 'off'}
           onChange={(e) => engine.setGates(e.target.value === 'on')}
         >
@@ -497,7 +500,7 @@ export function Menu({
           {t('Assist')}
           <select
             data-testid="hud-assist-select"
-            disabled={mpRoundLive}
+            disabled={mpRoundLive || ofTheDay}
             value={s.assist}
             onChange={(e) => engine.setAssist(e.target.value as AssistLevel)}
           >

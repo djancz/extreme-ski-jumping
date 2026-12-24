@@ -1408,6 +1408,64 @@ b.minus {
 .start-card li {
   font-size: 14px;
 }
+/* Daily challenge (Phase 20). */
+.dy-tries,
+.dy-table {
+  margin: 6px 0 10px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.dy-tries li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+}
+.dy-table li {
+  display: grid;
+  grid-template-columns: 20px 22px 1fr auto 28px;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 0;
+}
+.dy-table button {
+  padding: 1px 5px;
+}
+.dy-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.daily .is-me {
+  color: #ffe98a;
+  font-weight: 700;
+}
+.dy-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin: 10px 0 6px;
+}
+.dy-calendar button {
+  padding: 3px 0;
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.6;
+}
+.dy-calendar .is-done {
+  opacity: 1;
+  background: rgba(63, 224, 111, 0.28);
+}
+.dy-calendar .is-shown {
+  outline: 2px solid #8fd3ff;
+}
+.sc-done {
+  max-width: 200px;
+  font-weight: 600;
+}
+
 /* Podium and championships (Phase 19). */
 .podium {
   position: absolute;

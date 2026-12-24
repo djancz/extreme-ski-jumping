@@ -32,7 +32,7 @@ apps/server      └──────┬──────┘
 ```
 
 Allowed imports (enforced by review + future lint rule):
-`shared` ← `hills` ← `sim` ← `replay`/`scoring` ← `headless`/`web`/`server`.
+`shared` ← `hills` ← `sim` ← `replay`/`scoring` ← `resim`/`headless` ← `web`/`server`.
 `athletes` (jumpers as data) sits beside `hills` and imports only `shared`.
 `sim` and below: no DOM, no Node APIs, no `Math.random`/`Date.now`/`performance.now`.
 

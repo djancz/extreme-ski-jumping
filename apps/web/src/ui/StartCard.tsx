@@ -44,6 +44,11 @@ export function StartCard({
             hs: s.hsM,
           })}
         </p>
+        {s.daily && s.daily.left > 0 && (
+          <p className="sc-turn" data-testid="hud-daily-left">
+            {t('{n} attempts left', { n: s.daily.left })}
+          </p>
+        )}
         {s.autoGoS !== null && (
           <p className="sc-turn" data-testid="hud-auto-go">
             {t('Your turn — the run starts by itself in {s} s', { s: Math.ceil(s.autoGoS) })}
@@ -98,13 +103,21 @@ export function StartCard({
           </li>
         </ul>
       )}
-      <button type="button" className="btn btn-primary" onClick={() => engine.go()}>
-        {s.startGate?.light && s.startGate.light.color !== 'green'
-          ? s.startGate.armed
-            ? t('Wait after all')
-            : t('{key} — go on green', { key: kb('crouch') })
-          : t('Press {key} to go', { key: kb('crouch') })}
-      </button>
+      {s.daily?.left === 0 ? (
+        <p className="sc-done" data-testid="hud-daily-done">
+          {s.daily.isToday
+            ? t('Three attempts are all there is. The next hill waits tomorrow.')
+            : t('Three attempts are all there is.')}
+        </p>
+      ) : (
+        <button type="button" className="btn btn-primary" onClick={() => engine.go()}>
+          {s.startGate?.light && s.startGate.light.color !== 'green'
+            ? s.startGate.armed
+              ? t('Wait after all')
+              : t('{key} — go on green', { key: kb('crouch') })
+            : t('Press {key} to go', { key: kb('crouch') })}
+        </button>
+      )}
     </div>
   );
 }

@@ -103,6 +103,7 @@ export interface SeasonView {
 /** All game modes. Extreme/Sandbox jumps are quarantined (records.ts). */
 export type GameMode =
   | 'quick'
+  | 'daily'
   | 'meet'
   | 'comp'
   | 'tournament'
@@ -115,6 +116,7 @@ export type GameMode =
   | 'sandbox';
 export const GAME_MODES: readonly GameMode[] = [
   'quick',
+  'daily',
   'meet',
   'comp',
   'tournament',
@@ -132,7 +134,13 @@ export function isGameMode(v: string): v is GameMode {
 /** M40 (ADR-0016): ghost pacing is a training/challenge aid — the ranking
  *  modes (meet/comp/tournament/career) and live multiplayer structurally
  *  never see a ghost, exactly like the record-quarantine doctrine. */
-export const GHOST_MODES: readonly GameMode[] = ['quick', 'training', 'extreme', 'sandbox'];
+export const GHOST_MODES: readonly GameMode[] = [
+  'quick',
+  'daily',
+  'training',
+  'extreme',
+  'sandbox',
+];
 
 /** One tournament board row, shaped for the HUD (M36). */
 export interface TourRowView {
@@ -235,6 +243,32 @@ export interface StartGateView {
   light: { color: 'red' | 'yellow' | 'green'; leftS: number | null } | null;
   /** Go has been pressed and waits for the green. */
   armed: boolean;
+}
+
+/** The daily challenge on the date shown. */
+export interface DailyView {
+  date: string;
+  dateText: string;
+  isToday: boolean;
+  gate: number;
+  left: number;
+  attempts: ({ distanceM: number; points: number; outcome: string; isBest: boolean } | null)[];
+  /** Own best and the friends', best first. */
+  table: {
+    name: string;
+    nation: string;
+    distanceM: number;
+    points: number;
+    isMe: boolean;
+    /** Index for `raceDaily`; null when there is no recording to fly against. */
+    race: number | 'me' | null;
+  }[];
+  streak: number;
+  /** Two weeks up to today. */
+  calendar: { date: string; points: number | null; shown: boolean }[];
+  canShare: boolean;
+  /** What came of the last file opened. */
+  note: { text: string; good: boolean } | null;
 }
 
 /** The three best of a decided event. */
@@ -443,6 +477,7 @@ export interface HudSnapshot {
   /** Set in modes with team events; `nation` is then the one in force. */
   teamPrefs: TeamPrefs | null;
   podium: PodiumView | null;
+  daily: DailyView | null;
   /** The event has been decided without a jump of the player's: nothing to go for. */
   eventIdle: boolean;
   /** Difficulty axis (M20): rival field strength for meet/competition modes. */
