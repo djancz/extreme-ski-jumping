@@ -16,6 +16,7 @@
     "@esj/hills": "workspace:*",
     "@esj/net": "workspace:*",
     "@esj/replay": "workspace:*",
+    "@esj/resim": "workspace:*",
     "@esj/scoring": "workspace:*",
     "@esj/shared": "workspace:*",
     "@esj/sim": "workspace:*",

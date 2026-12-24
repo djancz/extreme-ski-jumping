@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeReplay, encodeReplay } from '@esj/replay';
 import type { ScoreClaim } from '@esj/net';
-import { genuineJump } from './testjump.ts';
+import { genuineJump } from '@esj/resim/testjump';
 import { verifySubmission } from './matchscore.ts';
 
 const PHYSICS = { assist: 'off' };
