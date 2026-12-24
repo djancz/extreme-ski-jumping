@@ -124,6 +124,21 @@ one-handed, while mastery comes from _when_ and _how_ precisely, not from APM.
 Assists modify input interpretation and disturbance scaling — they never silently alter
 physics (ADR-0007). Records are tagged with assist level.
 
+### Teams and championships (Phase 19)
+
+A **team event** adds up the jumps of four team mates in two rounds, two women and two men in the mixed one,
+or of two in three rounds. Twelve nations start (sixteen pairs), eight reach the last round. One jumper of
+every nation jumps in a group; the first round goes by the strength of the nations, later ones in reverse
+order of the standing, drawn up again before every group. The player closes the team, or jumps for all of
+its members with their looks and abilities. Nations with too small a field are filled up with invented
+reserves (`packages/athletes/src/reserves.ts`), who start nowhere else. Groups without the player are shown
+like the rest of a broadcast and lead on by themselves; `R` goes straight to the player's next turn.
+
+**Championships** are stored after every event. The Ski Flying Championships take four rounds on one of the
+five flying hills (forty start, thirty go on), then the teams. The Winter Games hold the normal hill and the
+mixed event in Frenštát, the large hill and the pairs in Liberec. The three best stand on a podium with a
+fanfare, and a table counts medals by nation. The name avoids the protected one of the real Games.
+
 ### The start gate (Phase 18, ADR-0021)
 
 In a competition the jury sets the start gate and the light decides when the way is free. `←` asks for a

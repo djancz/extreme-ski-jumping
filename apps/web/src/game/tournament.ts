@@ -38,7 +38,9 @@ import { msg, t } from '../i18n.ts';
  * difficulty.ts.
  *
  * The same machine runs a World Cup weekend (Phase 14): its first round counts
- * and cuts the field, and the second starts in reverse order of the first.
+ * and cuts the field, and the second starts in reverse order of the first. Team
+ * events (Phase 19) are the same again, one group of a round at a time: `teams`
+ * says who jumps together, team.ts puts them together.
  */
 
 export type TournamentProfile = ProfileId;
@@ -122,11 +124,43 @@ export interface TourState {
   gates: boolean;
   /** Athlete indices advancing past qualification (you included); null until the cut. */
   qualified: number[] | null;
+  /** Team event: who jumps together. Absent in individual ones. */
+  teams?: TeamSetup;
 }
 
-/** Index of the player row inside any TourState roster. */
-export function humanIdx(s: TourState): number {
-  return s.athletes.length - 1;
+export interface Team {
+  nation: string;
+  /** Athlete indices by group, in the order they jump. */
+  members: readonly number[];
+}
+
+/** A team event: a stage is one group of one round, with one jumper of every team. */
+export interface TeamSetup {
+  /** Jumpers per team, which is the number of groups in a round. */
+  size: number;
+  /** Teams that go on after each round but the last. */
+  cuts: readonly number[];
+  /** In order of the nations' strength, the best first. */
+  teams: readonly Team[];
+  /** The team of the player. */
+  mine: number;
+  /** Groups the player jumps in: one of them, or all. */
+  turns: readonly number[];
+}
+
+export const NOBODY = -1;
+
+/** The player's row in a stage; `NOBODY` in a group of a team event they sit out. */
+export function humanIdx(s: TourState, stage = s.stageIdx): number {
+  const t = s.teams;
+  if (!t) return s.athletes.length - 1;
+  const group = stage % t.size;
+  return t.turns.includes(group) ? t.teams[t.mine]!.members[group]! : NOBODY;
+}
+
+/** Team of an athlete; only in team events. */
+export function teamOf(s: TourState, idx: number): number {
+  return s.teams!.teams.findIndex((t) => t.members.includes(idx));
 }
 
 // ── field roster ────────────────────────────────────────────────────────────
@@ -282,23 +316,12 @@ function stageSeed(seed: number, stageIdx: number, slot: number): number {
  *  revealed only by bib order: the field ahead of you stands, the field
  *  behind you hasn't jumped yet as far as your turn is concerned. */
 function prepareStage(s: TourState, stageIdx: number): void {
-  const you = humanIdx(s);
+  const you = humanIdx(s, stageIdx);
   const hill = getHill(s.format.stageHills[stageIdx]!);
-  const field =
-    stageIdx === 0
-      ? s.athletes.map((_, i) => i).filter((i) => i !== you)
-      : (s.qualified ?? []).filter((i) => i !== you);
-  // Reverse order: the best so far starts last. In stage 0 the field stands in
-  // order of strength, and the player keeps the place given at the start.
-  const order =
-    s.format.order === 'drawn'
-      ? shuffle([...field, you], createRng(stageSeed(s.seed, stageIdx, 991)))
-      : stageIdx === 0
-        ? startList(field, you, s.playerSeedPlace)
-        : standingBefore(s, stageIdx).reverse();
+  const order = s.teams ? groupOrder(s, stageIdx) : fieldOrder(s, stageIdx);
   const bibs = new Array<number>(s.athletes.length).fill(0);
   order.forEach((idx, i) => (bibs[idx] = i + 1));
-  const playerBib = bibs[you]!;
+  const playerBib = you === NOBODY ? Infinity : bibs[you]!;
   const cells: (TourCell | null)[] = new Array(s.athletes.length).fill(null);
   const revealed: boolean[] = new Array(s.athletes.length).fill(false);
   const starts: (StartGates | null)[] = new Array(s.athletes.length).fill(null);
@@ -362,11 +385,54 @@ function flyRival(s: TourState, stageIdx: number, idx: number, trial = false): J
 
 /** The better third have a coach who watches the trial jump and may ask for less inrun. */
 function requestOf(s: TourState, stageIdx: number, idx: number): number {
-  if (idx >= s.athletes.length / 3) return 0;
+  // Strength is the place in the roster, or in a team event the timing of the push.
+  const strong = s.teams ? s.athletes[idx]!.timingSigmaM < 2.6 : idx < s.athletes.length / 3;
+  if (!strong) return 0;
   const trial = flyRival(s, stageIdx, idx, true);
   return trial.outcome === 'fall' || trial.outcome === 'crash'
     ? 0
     : coachRequest(getHill(s.format.stageHills[stageIdx]!), trial.distanceM);
+}
+
+function fieldOrder(s: TourState, stageIdx: number): number[] {
+  const you = humanIdx(s, stageIdx);
+  const field =
+    stageIdx === 0
+      ? s.athletes.map((_, i) => i).filter((i) => i !== you)
+      : (s.qualified ?? []).filter((i) => i !== you);
+  // Reverse order: the best so far starts last. In stage 0 the field stands in
+  // order of strength, and the player keeps the place given at the start.
+  return s.format.order === 'drawn'
+    ? shuffle([...field, you], createRng(stageSeed(s.seed, stageIdx, 991)))
+    : stageIdx === 0
+      ? startList(field, you, s.playerSeedPlace)
+      : standingBefore(s, stageIdx).reverse();
+}
+
+/** One group of a team event: the weakest nation first in the first round, then in
+ *  reverse order of the standing, drawn up again before every group (as FIS does). */
+function groupOrder(s: TourState, stageIdx: number): number[] {
+  const { size, teams } = s.teams!;
+  const group = stageIdx % size;
+  const teamsIn = teams.map((_, t) => t).filter((t) => inEvent(s, teams[t]!.members[group]!));
+  if (stageIdx >= size) {
+    const total = (t: number): number => pointsBefore(s, teams[t]!.members[0]!, stageIdx);
+    teamsIn.sort((a, b) => total(b) - total(a) || a - b);
+  }
+  return teamsIn.reverse().map((t) => teams[t]!.members[group]!);
+}
+
+const inEvent = (s: TourState, idx: number): boolean =>
+  s.qualified === null || s.qualified.includes(idx);
+
+/** Points an entry (an athlete, or their whole team) has from the stages before one.
+ *  A qualification does not count. */
+export function pointsBefore(s: TourState, idx: number, stageIdx: number): number {
+  const who = s.teams ? s.teams.teams[teamOf(s, idx)]!.members : [idx];
+  let sum = 0;
+  for (let st = s.format.qualifies ? 1 : 0; st < stageIdx; st++)
+    for (const i of who) sum += s.cells[st]?.[i]?.points ?? 0;
+  return sum;
 }
 
 /** Those still in it, best first, by everything that counted before a stage;
@@ -375,11 +441,7 @@ function standingBefore(s: TourState, stageIdx: number): number[] {
   const first = s.format.qualifies ? 1 : 0;
   const last = rankedStage(s, stageIdx - 1).filter((i) => s.qualified!.includes(i));
   if (stageIdx <= first) return last;
-  const total = (i: number): number => {
-    let sum = 0;
-    for (let st = first; st < stageIdx; st++) sum += s.cells[st]?.[i]?.points ?? 0;
-    return sum;
-  };
+  const total = (i: number): number => pointsBefore(s, i, stageIdx);
   const place = new Map(last.map((i, at) => [i, at]));
   return last.sort((a, b) => total(b) - total(a) || place.get(a)! - place.get(b)!);
 }
@@ -399,6 +461,8 @@ export interface TournamentOptions {
   athletes?: TourAthlete[];
   /** Place in the standings that sets the player's start number. */
   playerSeedPlace?: number;
+  /** Makes it a team event; `athletes` then holds the members of all teams. */
+  teams?: TeamSetup;
   /** With a jury that moves the start gate; off, every run starts from the top. */
   gates?: boolean;
 }
@@ -452,6 +516,7 @@ export function startTournament(
     bibs: [],
     starts: [],
     gates: o.gates ?? false,
+    ...(o.teams ? { teams: o.teams } : {}),
     qualified: null,
   };
   prepareStage(s, 0);
@@ -473,13 +538,21 @@ function rankedStage(s: TourState, stage: number): number[] {
 /** One attempt per stage: your landing lands the cell, reveals the rivals
  *  still to jump, and resolves the stage (qualifying cut / event final). */
 export function recordHumanJump(s: TourState, cell: TourCell): void {
+  const cells = s.cells[s.stageIdx];
+  const you = humanIdx(s);
+  if (!cells || you === NOBODY || cells[you]) return;
+  cells[you] = cell;
+  closeStage(s);
+}
+
+/** Everybody has jumped: reveal it all and decide who goes on. In a group without the
+ *  player this is called when it has been watched, or skipped. */
+export function closeStage(s: TourState): void {
   const stage = s.stageIdx;
-  const cells = s.cells[stage];
-  const revealed = s.revealed[stage];
-  if (!cells || !revealed || cells[humanIdx(s)]) return;
-  cells[humanIdx(s)] = cell;
-  revealed.fill(true);
-  if (stage === 0) {
+  s.revealed[stage]!.fill(true);
+  if (s.teams) {
+    closeGroup(s, s.teams);
+  } else if (stage === 0) {
     s.qualified = rankedStage(s, 0).slice(0, s.format.cutTo);
     s.phase = s.qualified.includes(humanIdx(s)) ? 'playing' : 'eliminated';
   } else if (stage === s.format.stageHills.length - 1) {
@@ -487,11 +560,29 @@ export function recordHumanJump(s: TourState, cell: TourCell): void {
   }
 }
 
+function closeGroup(s: TourState, t: TeamSetup): void {
+  if (s.stageIdx === s.format.stageHills.length - 1) {
+    s.phase = 'final';
+    return;
+  }
+  if ((s.stageIdx + 1) % t.size !== 0) return;
+  const round = (s.stageIdx + 1) / t.size;
+  const left = t.teams.map((_, i) => i).filter((i) => inEvent(s, t.teams[i]!.members[0]!));
+  const total = (i: number): number => pointsBefore(s, t.teams[i]!.members[0]!, s.stageIdx + 1);
+  const on = left
+    .sort((a, b) => total(b) - total(a) || a - b)
+    .slice(0, t.cuts[round - 1] ?? left.length);
+  s.qualified = on.flatMap((i) => [...t.teams[i]!.members]);
+  if (!on.includes(t.mine)) s.phase = 'eliminated';
+}
+
 /** R after a scored stage moves the event on (engine calls this with the
  *  restart, so the hill swap happens before the new sim is built). */
 export function advanceStage(s: TourState): void {
   if (s.phase !== 'playing') return;
-  if (!s.cells[s.stageIdx]?.[humanIdx(s)]) return;
+  const you = humanIdx(s);
+  if (you === NOBODY ? !s.revealed[s.stageIdx]?.every(Boolean) : !s.cells[s.stageIdx]?.[you])
+    return;
   s.stageIdx += 1;
   prepareStage(s, s.stageIdx);
 }
@@ -503,6 +594,7 @@ export function playOut(s: TourState): TourState {
     c.stageIdx += 1;
     prepareStage(c, c.stageIdx);
     c.revealed[c.stageIdx]!.fill(true);
+    if (c.teams) closeGroup(c, c.teams);
   }
   return c;
 }
@@ -525,12 +617,12 @@ export interface TourRow {
 }
 
 export function cupTotal(s: TourState, idx: number): number {
-  let t = 0;
-  for (let st = s.format.qualifies ? 1 : 0; st < s.format.stageHills.length; st++) {
-    const cell = s.cells[st]?.[idx];
-    if (cell && (st < s.stageIdx || s.revealed[st]?.[idx])) t += cell.points;
-  }
-  return t;
+  let sum = pointsBefore(s, idx, s.stageIdx);
+  if (s.format.qualifies && s.stageIdx === 0) return sum;
+  const who = s.teams ? s.teams.teams[teamOf(s, idx)]!.members : [idx];
+  for (const i of who)
+    if (s.revealed[s.stageIdx]?.[i]) sum += s.cells[s.stageIdx]?.[i]?.points ?? 0;
+  return sum;
 }
 
 function rowOf(s: TourState, stage: number, idx: number): TourRow {
@@ -584,11 +676,14 @@ export function humanRank(s: TourState): number | null {
 }
 
 export function waitingCount(s: TourState): number {
-  return s.revealed[s.stageIdx]?.filter((r, i) => !r && i !== humanIdx(s)).length ?? 0;
+  const you = humanIdx(s);
+  const bibs = s.bibs[s.stageIdx];
+  return s.revealed[s.stageIdx]?.filter((r, i) => !r && i !== you && bibs?.[i]).length ?? 0;
 }
 
 /** Starters in the current stage (you included). */
 export function fieldCount(s: TourState): number {
+  if (s.teams) return s.bibs[s.stageIdx]!.filter((b) => b > 0).length;
   return s.stageIdx === 0 ? s.athletes.length : (s.qualified?.length ?? 0);
 }
 
@@ -597,6 +692,12 @@ export function playerBib(s: TourState): number {
 }
 
 export function stageLabel(s: TourState): string {
+  if (s.teams)
+    return t('Round {i} · group {g}/{all}', {
+      i: Math.floor(s.stageIdx / s.teams.size) + 1,
+      g: (s.stageIdx % s.teams.size) + 1,
+      all: s.teams.size,
+    });
   if (!s.format.qualifies) return t('Round {i}', { i: s.stageIdx + 1 });
   return s.stageIdx === 0 ? t('Qualification') : t('Cup round {i}/4', { i: s.stageIdx });
 }

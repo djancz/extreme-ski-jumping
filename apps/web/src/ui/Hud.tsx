@@ -9,6 +9,7 @@ import { padMenu } from './pad-menu.ts';
 import { BalanceGauge } from './BalanceGauge.tsx';
 import { LiveCue, TimingBar } from './LiveCue.tsx';
 import { AlphaGauge } from './AlphaGauge.tsx';
+import { ChampPanel, Podium } from './Events.tsx';
 import { Attribution, CareerPanel, MeetBoard, TourBoard } from './Boards.tsx';
 import { Menu, useRemap, type HudMode } from './Menu.tsx';
 import { MultiplayerPanel } from './Multiplayer.tsx';
@@ -315,7 +316,10 @@ function Hud({ engine }: { engine: GameEngine }) {
       <TimingBar engine={engine} keyLabel={kb('crouch')} />
       <BalanceGauge engine={engine} upKey={kb('pitchUp')} downKey={kb('pitchDown')} />
 
-      {s.atStart && !s.theater && !s.jumperPreview && <StartCard s={s} engine={engine} kb={kb} />}
+      {s.podium && !s.theater && !s.jumperPreview && <Podium s={s} engine={engine} />}
+      {s.atStart && !s.eventIdle && !s.theater && !s.jumperPreview && (
+        <StartCard s={s} engine={engine} kb={kb} />
+      )}
 
       {s.takeoff && s.timeS - s.takeoff.timeS < 2 && (
         <div className={`toast flash-${s.takeoff.verdict}`} data-testid="hud-takeoff-flash">
@@ -380,6 +384,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         )}
         {s.season && (!clean || !running) && <SeasonPanel season={s.season} engine={engine} />}
 
+        {s.champ && (!clean || !running) && <ChampPanel s={s} engine={engine} />}
         {s.tour && (!clean || !running) && <TourBoard tour={s.tour} you={playerLabel(s)} />}
 
         {s.phase === 'stopped' && s.attribution && <Attribution s={s} />}

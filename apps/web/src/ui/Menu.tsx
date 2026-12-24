@@ -23,6 +23,7 @@ import {
   balanceControlHint,
   type BalanceControl,
 } from '../game/balance.ts';
+import { EventOptions } from './Events.tsx';
 import { JumperEditor } from './JumperEditor.tsx';
 import { PAD, padButtonName } from '../game/gamepad.ts';
 import { SoundMenu } from './SoundMenu.tsx';
@@ -88,7 +89,7 @@ export function Menu({
    *  the HUD never offers an action that does nothing. They re-arm between
    *  rounds, so the hill can still change then. */
   const mpRoundLive = s.mp.match?.phase === 'round';
-  const fixedHills = s.mode === 'tournament' || s.mode === 'career' || s.mode === 'season';
+  const fixedHills = ['tournament', 'career', 'season', 'champ'].includes(s.mode);
   return (
     <div className="menu-body">
       <label>
@@ -151,7 +152,9 @@ export function Menu({
         jumper={s.jumper}
         names={s.names}
         traitsOff={s.traitsOff}
-        settled={s.season !== null && s.season.done > 0}
+        settled={
+          (s.season !== null && s.season.done > 0) || (s.champ?.begun === true && !s.champ.over)
+        }
         open={s.jumperPreview}
         disabled={mpRoundLive || !!s.theater || (!s.atStart && s.phase !== 'stopped')}
       />
@@ -378,17 +381,22 @@ export function Menu({
           <option value="comp">{t('2-Round Competition')}</option>
           <option value="tournament">{t('Four Hills Tournament')}</option>
           <option value="season">{t('World Cup season')}</option>
+          <option value="team">{t('Team event')}</option>
+          <option value="champ">{t('Championships')}</option>
           <option value="career">{t('Career Season')}</option>
           <option value="extreme">{t('Extreme Challenge')}</option>
           <option value="sandbox">{t('Sandbox')}</option>
         </select>
       </label>
+      <EventOptions s={s} engine={engine} />
       {(s.meeting || (s.tour && !s.career)) && (
         <label>
           {t('Field')}
           <select
             data-testid="hud-difficulty-select"
-            disabled={mpRoundLive || (s.season !== null && s.season.done > 0)}
+            disabled={
+              mpRoundLive || (s.season !== null && s.season.done > 0) || s.champ?.begun === true
+            }
             value={s.difficulty}
             onChange={(e) => engine.setDifficulty(e.target.value as DifficultyTier)}
           >

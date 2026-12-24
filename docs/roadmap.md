@@ -1197,6 +1197,16 @@ Scope: a decision before every jump of a competition (ADR-0021).
       ask for less inrun, the player can as well.
 - [x] **WP44 — the light**: yellow, green, red by the wind over the slope; the wind shown at five places.
 
+## Phase 19 — Teams and championships (2026-12-24)
+
+Scope: jump for a nation, and for medals.
+
+- [x] **WP45 — team events**: four jumpers in two rounds, mixed teams, pairs in three rounds; jumped as one
+      member or as all of them; invented reserves give every nation a team.
+- [x] **WP46 — on the air**: group after group, the board and the line to lead by nations.
+- [x] **WP47 — championships**: ski flying in four rounds and as a team, Winter Games with four events, medal
+      table, podium. Stored after every event, apart from the World Cup season.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

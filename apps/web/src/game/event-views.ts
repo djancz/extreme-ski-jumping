@@ -16,8 +16,20 @@ import {
   weekendText,
   type CareerState,
 } from './career.ts';
+import {
+  CHAMP_LABELS,
+  champEvents,
+  finalOrder,
+  ME,
+  medalTable,
+  type ChampState,
+  type Placed,
+} from './championship.ts';
+import { NATION_NAMES } from './nations.ts';
 import type {
   CareerView,
+  ChampView,
+  PodiumView,
   GameMode,
   SeasonLine,
   SeasonView,
@@ -30,7 +42,9 @@ import { CALENDAR, seasonOver, standings, YOU, type SeasonState } from './season
 import {
   fieldCount,
   humanIdx,
+  NOBODY,
   overallBoard,
+  pointsBefore,
   playerBib,
   stageBoard,
   stageHillId,
@@ -39,6 +53,7 @@ import {
   waitingCount,
   type TourAthlete,
   type TourRow,
+  type TeamSetup,
   type TourState,
 } from './tournament.ts';
 
@@ -67,6 +82,7 @@ export function tourView(
     ghostsKnown: boolean;
   },
 ): TourView {
+  if (tour.teams) return teamView(tour, tour.teams, o);
   const { unseen, names } = o;
   const final = tour.phase === 'final';
   const pending = unseen.size > 0;
@@ -120,12 +136,144 @@ export function tourView(
     bib: playerBib(tour),
     fieldCount: fieldCount(tour),
     waiting: Math.max(waitingCount(tour), unseen.size),
+    sitsOut: false,
     cutTo: tour.stageIdx === 0 ? tour.format.cutTo : null,
     rows: viewRows,
     message,
     showOverall: (final && !pending) || bothRounds,
     ghosts: o.ghosts,
     ghostNote: ghostBoardNote(o.ghosts, o.hillName, o.ghostsKnown, tour.stageIdx === 0),
+  };
+}
+
+/** The same board with a row per nation: the points of its jumpers so far. */
+function teamView(tour: TourState, setup: TeamSetup, o: Parameters<typeof tourView>[1]): TourView {
+  const { unseen, names } = o;
+  const group = tour.stageIdx % setup.size;
+  const you = humanIdx(tour);
+  const bibs = tour.bibs[tour.stageIdx]!;
+  const seen = (i: number): boolean => !!tour.revealed[tour.stageIdx]?.[i] && !unseen.has(i);
+  const rows = setup.teams
+    .map((team, k) => ({ team, k, now: team.members[group]! }))
+    .filter((q) => bibs[q.now]! > 0)
+    .map(({ team, k, now }) => {
+      const cell = seen(now) ? (tour.cells[tour.stageIdx]?.[now] ?? null) : null;
+      // The last jump of each member that has been shown.
+      const lastOf = (g: number) => {
+        for (let st = tour.stageIdx; st >= 0; st--) {
+          if (st % setup.size !== g) continue;
+          const c = tour.cells[st]?.[team.members[g]!];
+          if (c && (st < tour.stageIdx || seen(team.members[g]!))) return c;
+        }
+        return null;
+      };
+      return {
+        rank: null as number | null,
+        bib: bibs[now]!,
+        name: nationName(team.nation),
+        country: team.nation,
+        isPlayer: k === setup.mine,
+        dist: cell?.distanceM ?? null,
+        pts: cell?.points ?? null,
+        total: pointsBefore(tour, now, tour.stageIdx) + (cell?.points ?? 0),
+        revealed: cell !== null,
+        team: team.members.map((i, g) => {
+          const a = tour.athletes[i]!;
+          const c = lastOf(g);
+          return {
+            name: a.isPlayer && !a.athleteId ? names.me.name || t('YOU') : names.nameOf(a),
+            dist: c?.distanceM ?? null,
+            pts: c?.points ?? null,
+            isPlayer: a.isPlayer,
+          };
+        }),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.revealed) - Number(a.revealed) ||
+        (a.revealed ? b.total - a.total : 0) ||
+        a.bib - b.bib,
+    );
+  rows.forEach((r, i) => (r.rank = r.revealed ? i + 1 : null));
+  const round = Math.floor(tour.stageIdx / setup.size);
+  const cut = setup.cuts[round] ?? null;
+  const pending = unseen.size > 0;
+  let message: string | null = null;
+  if (!pending && tour.phase === 'eliminated')
+    message = t('{nation} is out: {top} teams go on.', {
+      nation: nationName(setup.teams[setup.mine]!.nation),
+      top: cut ?? 0,
+    });
+  else if (!pending && tour.phase === 'final' && rows[0])
+    message = t('{nation} wins: {event}', { nation: rows[0].name, event: t(tour.format.name) });
+  return {
+    format: t(tour.format.name),
+    stageIdx: tour.stageIdx,
+    stageLabel: stageLabel(tour),
+    hillId: stageHillId(tour),
+    hillName: o.hillName,
+    phase: tour.phase,
+    bib: you === NOBODY ? 0 : bibs[you]!,
+    fieldCount: fieldCount(tour),
+    waiting: Math.max(waitingCount(tour), unseen.size),
+    sitsOut: you === NOBODY,
+    cutTo: cut !== null && cut < rows.length ? cut : null,
+    rows,
+    message,
+    showOverall: true,
+    ghosts: [],
+    ghostNote: '',
+  };
+}
+
+const nationName = (code: string): string => (NATION_NAMES[code] ? t(NATION_NAMES[code]) : code);
+
+/** The podium of a decided event, once everybody has been on the air. */
+export function podiumView(tour: TourState, names: Naming): PodiumView {
+  const order = finalOrder(tour);
+  const label = (p: Placed): string =>
+    tour.teams ? nationName(p.nation) : p.isMe ? names.me.name || t('YOU') : names.nameOfId(p.key);
+  return {
+    event: t(tour.format.name),
+    isTeam: tour.teams !== undefined,
+    rows: order.slice(0, 3).map((p, i) => ({
+      place: i + 1,
+      name: label(p),
+      nation: p.isMe && !tour.teams ? names.me.nation : p.nation,
+      total: p.total,
+      isMe: p.isMe,
+    })),
+    myPlace: order.findIndex((p) => p.isMe) + 1,
+  };
+}
+
+export function champView(s: ChampState, names: Naming, nation: string): ChampView {
+  const events = champEvents(s);
+  const winner = (key: string): string =>
+    key === ME
+      ? names.me.name || t('YOU')
+      : NATION_NAMES[key]
+        ? nationName(key)
+        : names.nameOfId(key);
+  return {
+    id: s.id,
+    name: t(CHAMP_LABELS[s.id]),
+    hillId: s.hillId,
+    begun: s.results.length > 0,
+    over: s.results.length >= events.length,
+    events: events.map((e, i) => {
+      const r = s.results[i];
+      return {
+        name: t(e.name),
+        hill: getHill(e.hillId).name.replace(/\s*HS\d+$/, ''),
+        night: e.night === true,
+        state: r ? 'done' : i === s.results.length ? 'now' : 'later',
+        winner: r ? winner(r.podium[0]!.key) : null,
+        myPlace: r?.place ?? null,
+      };
+    }),
+    medals: medalTable(s).map((m) => ({ ...m, isMine: m.nation === nation })),
   };
 }
 
@@ -221,6 +369,8 @@ export function retryHint(o: {
   season: SeasonState | null;
   career: CareerState;
   comp: MeetState | null;
+  /** Events left of the championship once this one is decided; null outside one. */
+  champLeft: number | null;
 }): string {
   const { mode, key, scored, tour, career, comp } = o;
   const again = (): string => t('Press {key} to jump again', { key });
@@ -245,6 +395,18 @@ export function retryHint(o: {
         ? t('{key} starts a new season', { key })
         : t('{key} — on to the next hill', { key });
     return scored ? t('{key} starts round 2', { key }) : again();
+  }
+  if ((mode === 'team' || mode === 'champ') && tour) {
+    if (tour.phase !== 'playing') {
+      if (o.champLeft === null) return t('{key} starts a new event', { key });
+      return o.champLeft > 0
+        ? t('{key} — on to the next event', { key })
+        : t('{key} starts a new championship', { key });
+    }
+    if (!scored) return again();
+    return tour.teams
+      ? t('{key} — the next group', { key })
+      : t('{key} starts round {i}', { key, i: tour.stageIdx + 2 });
   }
   if (mode === 'career' && tour) {
     if (tour.phase !== 'playing')

@@ -33,7 +33,9 @@ export function Broadcast({
             <li key={r.bib} className={r.isPlayer ? 'tv-me' : undefined}>
               <span className="tv-place">{r.rank}</span>
               <Flag nation={r.country} />
-              <span className="tv-who">{r.isPlayer ? s.active.name || t('YOU') : r.name}</span>
+              <span className="tv-who">
+                {r.isPlayer && !r.team ? s.active.name || t('YOU') : r.name}
+              </span>
               <span>{fx(totals ? r.total : (r.pts ?? 0), 1)}</span>
             </li>
           ))}

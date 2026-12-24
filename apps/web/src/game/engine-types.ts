@@ -6,6 +6,8 @@ import type { LandingOutcome, PhaseId, ProfileId, AssistLevel } from '@esj/sim';
 import type { JumpScore } from '@esj/scoring';
 import type { CameraMode, QualityTier } from '../scene/scene.ts';
 import type { Lang } from '../i18n.ts';
+import type { ChampId } from './championship.ts';
+import type { TeamKind, TeamRole } from './team.ts';
 import type { Attribution } from './analysis.ts';
 import type { Volumes } from './audio.ts';
 import type { BalanceControl, BalanceReading, GustWarning } from './balance.ts';
@@ -105,6 +107,8 @@ export type GameMode =
   | 'comp'
   | 'tournament'
   | 'season'
+  | 'team'
+  | 'champ'
   | 'career'
   | 'training'
   | 'extreme'
@@ -115,6 +119,8 @@ export const GAME_MODES: readonly GameMode[] = [
   'comp',
   'tournament',
   'season',
+  'team',
+  'champ',
   'career',
   'training',
   'extreme',
@@ -141,6 +147,8 @@ export interface TourRowView {
   /** Cup-round point sum so far (qualification excluded). */
   total: number;
   revealed: boolean;
+  /** Team events: the row is a nation, and these are its jumpers in order. */
+  team?: { name: string; dist: number | null; pts: number | null; isPlayer: boolean }[];
 }
 
 /** M37 career framing for the HUD (null outside career mode). */
@@ -183,6 +191,8 @@ export interface TourView {
   bib: number;
   fieldCount: number;
   waiting: number;
+  /** No jump of the player in this group: the others are jumping. */
+  sitsOut: boolean;
   /** Rank cut shown on the qualification board; null later in the event. */
   cutTo: number | null;
   rows: TourRowView[];
@@ -225,6 +235,41 @@ export interface StartGateView {
   light: { color: 'red' | 'yellow' | 'green'; leftS: number | null } | null;
   /** Go has been pressed and waits for the green. */
   armed: boolean;
+}
+
+/** The three best of a decided event. */
+export interface PodiumView {
+  event: string;
+  isTeam: boolean;
+  rows: { place: number; name: string; nation: string; total: number; isMe: boolean }[];
+  /** The player's own place when they are not on it. */
+  myPlace: number;
+}
+
+export interface ChampView {
+  id: ChampId;
+  name: string;
+  hillId: string;
+  /** Something has been decided: jumper, team and hill are settled. */
+  begun: boolean;
+  over: boolean;
+  events: {
+    name: string;
+    hill: string;
+    night: boolean;
+    state: 'done' | 'now' | 'later';
+    winner: string | null;
+    myPlace: number | null;
+  }[];
+  medals: { nation: string; medals: readonly [number, number, number]; isMine: boolean }[];
+}
+
+/** Choices for team events, in the menu. */
+export interface TeamPrefs {
+  kind: TeamKind;
+  /** Empty = the nation of the player's jumper. */
+  nation: string;
+  role: TeamRole;
 }
 
 export interface HudSnapshot {
@@ -394,6 +439,12 @@ export interface HudSnapshot {
   /** Distance that takes the lead with the player's next (or current) jump. */
   leadM: number | null;
   season: SeasonView | null;
+  champ: ChampView | null;
+  /** Set in modes with team events; `nation` is then the one in force. */
+  teamPrefs: TeamPrefs | null;
+  podium: PodiumView | null;
+  /** The event has been decided without a jump of the player's: nothing to go for. */
+  eventIdle: boolean;
   /** Difficulty axis (M20): rival field strength for meet/competition modes. */
   difficulty: DifficultyTier;
   /** Player assist level (M20); anything but 'off' tags records (ADR-0007). */

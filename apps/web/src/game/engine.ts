@@ -87,7 +87,7 @@ import {
   OWN_JUMPER,
   type JumpRecordEntry,
 } from './records.ts';
-import { athleteById, readLook, seededLook } from '@esj/athletes';
+import { anyAthleteById, isKitNation, readLook, seededLook } from '@esj/athletes';
 import { meetField, type FieldKind } from './rivals.ts';
 import {
   bookEvent,
@@ -106,7 +106,31 @@ import {
 import { crowdCheer } from '../scene/people-look.ts';
 import { devHook } from './dev-hook.ts';
 import { Show } from './show.ts';
-import { careerView, retryHint, seasonView, tourView, type Naming } from './event-views.ts';
+import { startTeamEvent, isTeamKind } from './team.ts';
+import {
+  bookChampEvent,
+  CHAMP_KEY,
+  champEvents,
+  champOver,
+  decodeChamp,
+  encodeChamp,
+  FLYING_HILLS,
+  isChampId,
+  nextChampEvent,
+  startChamp,
+  startChampEvent,
+  type ChampId,
+  type ChampState,
+} from './championship.ts';
+import {
+  careerView,
+  champView,
+  podiumView,
+  retryHint,
+  seasonView,
+  tourView,
+  type Naming,
+} from './event-views.ts';
 import {
   activeJumper,
   cleanName,
@@ -141,6 +165,8 @@ import {
 import {
   FOUR_HILLS,
   advanceStage,
+  closeStage,
+  NOBODY,
   humanIdx,
   playerBib,
   recordHumanJump,
@@ -279,6 +305,8 @@ import {
   type LandingEvent,
   type LastEntryView,
   type LiveFrame,
+  type PodiumView,
+  type TeamPrefs,
   type SeasonView,
   type StartGateView,
   type TourView,
@@ -305,6 +333,22 @@ import {
 export * from './engine-types.ts';
 
 export const TICK_HZ = 240;
+/** Modes whose jumps belong to an event of the tournament machine. */
+const EVENT_MODES: readonly GameMode[] = ['tournament', 'career', 'season', 'team', 'champ'];
+
+function readTeamPrefs(json: string | null): TeamPrefs {
+  const p: TeamPrefs = { kind: 'team', nation: '', role: 'one' };
+  try {
+    const o = JSON.parse(json ?? '{}') as Partial<Record<keyof TeamPrefs, unknown>> | null;
+    if (isTeamKind(o?.kind)) p.kind = o.kind;
+    if (isKitNation(o?.nation)) p.nation = o.nation;
+    if (o?.role === 'all') p.role = 'all';
+  } catch {
+    /* damaged: the defaults */
+  }
+  return p;
+}
+
 const GESTURES = ['keydown', 'pointerup', 'click'] as const;
 const SIM_DT = 1 / TICK_HZ;
 const TEL_EVERY = 8; // sim ticks per telemetry frame → 30 Hz overlay contract stream
@@ -549,7 +593,7 @@ export class GameEngine {
         this.scene.skipIntro();
       },
       notify: () => this.notify(),
-      ended: () => this.callMe(),
+      ended: (skipped) => this.afterShow(skipped),
     });
     this.bindings = readBindings();
     this.controlPrefs = readControlPrefs(safeStorage(), import.meta.env.DEV);
@@ -816,7 +860,8 @@ export class GameEngine {
     this.atStart = !go && this.controlPrefs.startBar === 'on';
     this.mpParkedMs = null;
     this.goArmed = false;
-    this.light = this.atStart && this.gatesHere() && this.competing() ? newLight() : null;
+    this.light =
+      this.atStart && this.gatesHere() && this.competing() && !this.eventIdle() ? newLight() : null;
     this.barWind = this.hillDef().environment.defaultWind.baseHeadwindMs;
     if (this.controlPrefs.startBar === 'off') this.joinInrun();
   }
@@ -1006,7 +1051,10 @@ export class GameEngine {
       this.ghost = null;
       this.ghostDeltaM = null;
     }
-    if (id !== this.hillId) this.comp = null; // the rivals jumped on the other hill
+    if (id !== this.hillId) {
+      this.comp = null; // the rivals jumped on the other hill
+      if (this.mode === 'team') this.tour = null;
+    }
     this.hillId = id;
     this.scene.setHill(this.built());
     // 'auto' weather is per-hill identity — restage after the swap.
@@ -1255,7 +1303,7 @@ export class GameEngine {
    * decide which). Mid-attempt R keeps the solo convention: it retries.
    */
   private updateTour(roundDone: boolean): void {
-    if (this.mode !== 'tournament' && this.mode !== 'career' && this.mode !== 'season') {
+    if (!EVENT_MODES.includes(this.mode)) {
       this.tour = null;
       this.careerEvent = null;
       this.careerEventClean = true;
@@ -1270,21 +1318,197 @@ export class GameEngine {
         ? this.newCareerTour()
         : this.mode === 'season'
           ? this.newSeasonTour()
-          : this.newTour();
+          : this.mode === 'team'
+            ? this.newTeamTour()
+            : this.mode === 'champ'
+              ? this.newChampTour()
+              : this.newTour();
     const t = this.tour;
     if (!t) {
       this.tour = next();
+      this.passGroups();
       return;
     }
     if (t.phase !== 'playing') {
-      if (roundDone) this.tour = next(); // R on the decided board
+      if (roundDone || this.eventIdle()) {
+        this.tour = next(); // R on the decided board
+        this.passGroups();
+      }
       return; // before that R, the FINAL/elimination board stands
     }
-    if (!roundDone || !t.cells[t.stageIdx]?.[humanIdx(t)]) return; // retry same stage
+    const you = humanIdx(t);
+    // Retry the same stage, unless it was somebody else's group.
+    if (you === NOBODY ? !this.groupSeen : !roundDone || !t.cells[t.stageIdx]?.[you]) return;
     advanceStage(t);
+    this.groupSeen = false;
+    this.passGroups();
     this.flyHill(stageHillId(t));
     this.askGhosts(stageHillId(t));
   }
+
+  // ── team events and championships ─────────────────────────────────────────
+
+  private team: TeamPrefs = readTeamPrefs(readPref('esj-team'));
+  private champ: ChampState | null = null;
+  private champRead = false;
+  private champId: ChampId = 'flying';
+  private champHill = FLYING_HILLS[0]!;
+  /** The group on the board has been watched to its end. */
+  private groupSeen = false;
+  /** The viewer has skipped a group: go on to the player's next turn. */
+  private hurry = false;
+
+  /** Decided, and the player was not even jumping: the bar has nothing to offer. */
+  private eventIdle(): boolean {
+    const t = this.tour;
+    return t !== null && t.phase !== 'playing' && this.score === null;
+  }
+
+  /** Groups without the player that nobody wants to watch are jumped off the air. */
+  private passGroups(): void {
+    const t = this.tour;
+    if (!t?.teams) return;
+    while (
+      t.phase === 'playing' &&
+      humanIdx(t) === NOBODY &&
+      (this.hurry || this.show.level === 'off')
+    ) {
+      closeStage(t);
+      advanceStage(t);
+    }
+    if (t.phase !== 'playing' || humanIdx(t) !== NOBODY) this.hurry = false;
+    this.bookChamp();
+  }
+
+  /** The broadcast is over. Of somebody else's group: on to the next one. */
+  private afterShow(skipped: boolean): void {
+    const t = this.tour;
+    if (!t?.teams || humanIdx(t) !== NOBODY || t.phase !== 'playing') {
+      this.callMe();
+      return;
+    }
+    this.hurry = skipped;
+    closeStage(t);
+    if (t.phase !== 'playing') {
+      this.bookChamp();
+      this.notify();
+      return;
+    }
+    this.groupSeen = true;
+    this.restartNow();
+  }
+
+  /** Nation of the player's team: the one chosen, else the jumper's own. */
+  private teamNation(): string {
+    const own = this.me().nation;
+    return this.team.nation || own || (getLang() === 'cs' ? 'CZE' : 'NOR');
+  }
+
+  setTeam(patch: Partial<TeamPrefs>): void {
+    if (this.champSettled()) return;
+    this.team = { ...this.team, ...patch };
+    storePref('esj-team', JSON.stringify(this.team));
+    this.dropEvent();
+  }
+
+  /** Which championship, and on which hill the flying one is held. */
+  setChamp(id: string, hillId?: string): void {
+    if (this.champSettled()) return;
+    if (isChampId(id)) this.champId = id;
+    if (hillId && FLYING_HILLS.includes(hillId)) this.champHill = hillId;
+    this.champ = null;
+    this.dropEvent();
+  }
+
+  /** Throw the championship away and begin a new one. */
+  resetChamp(): void {
+    this.champ = null;
+    storePref(CHAMP_KEY, '');
+    this.dropEvent();
+  }
+
+  /** The event under way ends here and another one is drawn up. */
+  private dropEvent(): void {
+    this.tour = null;
+    if (this.champ && this.champ.results.length === 0) this.champ = null;
+    this.show.skipAll();
+    this.restart();
+  }
+
+  private champSettled(): boolean {
+    return this.mode === 'champ' && !!this.champ?.results.length && !champOver(this.champ);
+  }
+
+  private newTeamTour(): TourState {
+    const me = this.me();
+    return startTeamEvent(120_000 + this.jumpIndex * 7919, this.difficulty, this.profileId, {
+      kind: this.team.kind,
+      nation: this.teamNation(),
+      role: this.team.role,
+      me: { athleteId: this.jumper.pick, women: me.women },
+      hillId: this.hillId,
+      gates: this.gatesOn,
+    });
+  }
+
+  private newChampTour(): TourState {
+    if (!this.champRead) {
+      this.champRead = true;
+      this.champ = decodeChamp(readPref(CHAMP_KEY));
+      if (this.champ) {
+        this.champId = this.champ.id;
+        this.champHill = this.champ.hillId;
+      }
+    }
+    if (!this.champ || champOver(this.champ))
+      this.champ = startChamp({
+        id: this.champId,
+        seed: Date.now() >>> 1,
+        hillId: this.champHill,
+        women: this.me().women,
+        pick: this.jumper.pick,
+        nation: this.teamNation(),
+        role: this.team.role,
+        difficulty: this.difficulty,
+      });
+    else if (this.champ.results.length > 0) this.becomeAgain(this.champ);
+    const tour = startChampEvent(this.champ, this.profileId, this.gatesOn);
+    this.seasonNight = nextChampEvent(this.champ)!.night === true;
+    this.flyHill(stageHillId(tour));
+    this.scene.applyWeather(this.weatherSpec());
+    return tour;
+  }
+
+  /** A season or a championship is jumped to its end by the one who began it. */
+  private becomeAgain(began: { pick: string | null; women: boolean }): void {
+    if (this.jumper.pick === began.pick && this.me().women === began.women) return;
+    this.jumper = { ...this.jumper, pick: began.pick, women: began.women };
+    storePref(JUMPER_KEY, encodeJumper(this.jumper));
+    this.dressJumper();
+    this.refreshPb();
+  }
+
+  private bookChamp(): void {
+    if (this.mode !== 'champ' || !this.champ || !this.tour || this.tour.phase === 'playing') return;
+    if (this.booked === this.tour.seed) return;
+    this.booked = this.tour.seed;
+    if (bookChampEvent(this.champ, this.tour, this.me().nation || this.teamNation()))
+      storePref(CHAMP_KEY, encodeChamp(this.champ));
+  }
+  private booked = 0;
+
+  private podium(): PodiumView | null {
+    const t = this.tour;
+    if (!t || t.phase === 'playing' || this.show.onAir || this.show.unseen.size > 0) return null;
+    // Out in a qualification there is no result to wait for.
+    if (t.phase === 'eliminated' && this.mode !== 'champ' && !t.teams) return null;
+    if (this.podiumFor?.tour !== t) {
+      this.podiumFor = { tour: t, view: podiumView(t, this.naming()) };
+      this.audio.fanfare(this.podiumFor.view.myPlace <= 3);
+    }
+    return this.podiumFor.view;
+  }
+  private podiumFor: { tour: TourState; view: PodiumView } | null = null;
 
   /** M38: entering an event stage is the deliberate act that asks the history
    *  server for this hill's verified jumps (ghost guests). `browseRecords`
@@ -1314,7 +1538,7 @@ export class GameEngine {
 
   /** Men or women, by the jumper on the hill. */
   private fieldKind(): Exclude<FieldKind, 'classic'> {
-    return this.active().women ? 'women' : 'men';
+    return this.me().women ? 'women' : 'men';
   }
 
   /** Swap the flown hill in place (called inside restart paths — no restart). */
@@ -1459,12 +1683,16 @@ export class GameEngine {
   private retryHint(): string {
     return retryHint({
       mode: this.mode,
-      key: this.keyName('restart'),
+      key: this.keyName(this.eventIdle() ? 'crouch' : 'restart'),
       scored: this.score !== null,
       tour: this.tour,
       season: this.season,
       career: this.career,
       comp: this.comp,
+      champLeft:
+        this.mode === 'champ' && this.champ
+          ? champEvents(this.champ).length - this.champ.results.length
+          : null,
     });
   }
 
@@ -1571,6 +1799,7 @@ export class GameEngine {
     this.comp = null;
     this.tour = null; // M36: the field IS the tournament — a new field, a new event
     if (this.season && this.season.results.length === 0) this.season = null;
+    if (this.champ && this.champ.results.length === 0) this.champ = null;
     this.careerEvent = null; // M37: same convention — abandon the undecided weekend
     this.careerEventClean = true;
     this.restart();
@@ -1989,17 +2218,11 @@ export class GameEngine {
     if (!this.season || seasonOver(this.season))
       this.season = startSeason(
         Date.now() >>> 1,
-        this.active().women,
+        this.me().women,
         this.difficulty,
         this.jumper.pick,
       );
-    else if (this.jumper.pick !== this.season.pick || this.active().women !== this.season.women) {
-      // A season is jumped to its end by the one who began it.
-      this.jumper = { ...this.jumper, pick: this.season.pick, women: this.season.women };
-      storePref(JUMPER_KEY, encodeJumper(this.jumper));
-      this.dressJumper();
-      this.refreshPb();
-    }
+    else this.becomeAgain(this.season);
     const season = this.season;
     const field = eventField(season);
     const tour = startTournament(eventSeed(season), season.difficulty, this.profileId, {
@@ -2032,7 +2255,18 @@ export class GameEngine {
 
   /** The season on screen has a finished event: its jumper is settled. */
   private seasonBegun(): boolean {
-    return this.mode === 'season' && (this.season?.results.length ?? 0) > 0;
+    return (
+      (this.mode === 'season' && (this.season?.results.length ?? 0) > 0) || this.champSettled()
+    );
+  }
+
+  /** The championship without the event whose rest is still on the air. */
+  private champShown(): ChampState {
+    const hold = this.show.unseen.size > 0 || this.show.due;
+    const c = this.champ!;
+    return hold && this.tour?.phase !== 'playing' && this.booked === this.tour?.seed
+      ? { ...c, results: c.results.slice(0, -1) }
+      : c;
   }
 
   private seasonView(): SeasonView | null {
@@ -2052,12 +2286,29 @@ export class GameEngine {
   private names: AthleteNames = {};
   private jumperPreview = false;
 
-  private active(): ActiveJumper {
+  /** The player's jumper, whoever stands on the hill. */
+  private me(): ActiveJumper {
     return activeJumper(this.jumper, this.names);
   }
 
+  /** Whoever stands on the hill: in a team event that can be a team mate. */
+  private active(): ActiveJumper {
+    const t = this.tour;
+    const row = t?.teams ? t.athletes[humanIdx(t)] : undefined;
+    const mate = row?.athleteId ? anyAthleteById(row.athleteId) : null;
+    if (!mate) return this.me();
+    return {
+      key: mate.id,
+      name: shownName(mate, this.names),
+      nation: mate.nation,
+      women: mate.women,
+      look: mate.look,
+      traits: mate.traits,
+    };
+  }
+
   setJumper(change: Partial<MyJumper>): void {
-    const before = this.active();
+    const before = this.me();
     const patch = { ...change };
     if (this.seasonBegun()) {
       // A season is jumped to its end by the one who began it.
@@ -2071,7 +2322,7 @@ export class GameEngine {
     };
     storePref(JUMPER_KEY, encodeJumper(this.jumper));
     this.dressJumper();
-    const now = this.active();
+    const now = this.me();
     // Somebody else, or somebody who flies differently: the parked run is built
     // anew, and the rivals are drawn again without the athlete just taken.
     if (
@@ -2089,6 +2340,7 @@ export class GameEngine {
     else if (this.mode !== 'season' || !this.season?.results.length) {
       this.tour = null;
       if (this.mode === 'season') this.season = null; // nothing jumped yet: a fresh one
+      if (this.champ?.results.length === 0) this.champ = null;
     }
     this.comp = null;
     this.refreshPb();
@@ -2331,6 +2583,10 @@ export class GameEngine {
   go(): void {
     if (this.jumperPreview) this.setJumperPreview(false);
     if (!this.atStart) return;
+    if (this.eventIdle()) {
+      this.restart(); // nobody to jump any more: on to the next event
+      return;
+    }
     if (this.light && this.light.color !== 'green') {
       // Not yet: the jumper lets go by themselves the moment the light turns.
       this.goArmed = !this.goArmed;
@@ -2719,6 +2975,7 @@ export class GameEngine {
       // true finish by switching modes or settings after the fact.
       this.bookCareerWeekend();
       this.bookSeasonEvent();
+      this.bookChamp();
       this.show.holdBack();
     }
   }
@@ -2761,7 +3018,7 @@ export class GameEngine {
 
   /** Name for a key of the record boards. */
   private jumperName(key: string): string {
-    const a = athleteById(key);
+    const a = anyAthleteById(key);
     return a ? shownName(a, this.names) : this.jumper.name || t('My jumper');
   }
 
@@ -3075,6 +3332,16 @@ export class GameEngine {
       showLevel: this.show.level,
       leadM: this.show.leadM,
       season: this.seasonView(),
+      champ:
+        this.mode === 'champ' && this.champ
+          ? champView(this.champShown(), this.naming(), this.me().nation || this.teamNation())
+          : null,
+      teamPrefs:
+        this.mode === 'team' || this.mode === 'champ'
+          ? { ...this.team, nation: this.teamNation() }
+          : null,
+      podium: this.podium(),
+      eventIdle: this.eventIdle(),
       difficulty: this.difficulty,
       assist: this.assist,
       weather: this.weatherPref,

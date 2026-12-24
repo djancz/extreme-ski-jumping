@@ -63,7 +63,7 @@ const ALPHA_FLOOR_DEG = 0.5;
 const SKIP_CAP = 0.6;
 
 /** Scale a bot roster to a tier — pure, order-preserving, non-mutating. */
-export function scaleBots(tier: DifficultyTier, bots: readonly BotDef[]): BotDef[] {
+export function scaleBots<T extends BotDef>(tier: DifficultyTier, bots: readonly T[]): T[] {
   const s = SCALE[tier];
   return bots.map((b) => ({
     ...b,

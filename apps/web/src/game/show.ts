@@ -1,4 +1,4 @@
-import { athleteById, seededLook } from '@esj/athletes';
+import { anyAthleteById, seededLook } from '@esj/athletes';
 import type { HillDefinition } from '@esj/hills';
 import type { ReplayFile } from '@esj/replay';
 import type { JumpScore } from '@esj/scoring';
@@ -25,7 +25,14 @@ import {
 import type { ShowView } from './engine-types.ts';
 import { readPref, storePref } from './prefs.ts';
 import type { StartGates } from './start-gate.ts';
-import { humanIdx, startOf, type TourAthlete, type TourState } from './tournament.ts';
+import {
+  humanIdx,
+  NOBODY,
+  pointsBefore,
+  startOf,
+  type TourAthlete,
+  type TourState,
+} from './tournament.ts';
 
 /** What the broadcast needs from the game around it. */
 export interface ShowHost {
@@ -49,8 +56,9 @@ export interface ShowHost {
   /** Clear the turntable and the opening flight before going on the air. */
   clearStage(): void;
   notify(): void;
-  /** The screen belongs to the player's own run again. */
-  ended(): void;
+  /** The screen belongs to the player's own run again; `skipped`: the viewer wants no
+   *  more of the others until then. */
+  ended(skipped: boolean): void;
 }
 
 /**
@@ -204,7 +212,7 @@ export class Show {
       const gate = startOf(tour, tour.stageIdx, item.idx);
       this.host.dressAs({
         look: a.athleteId
-          ? athleteById(a.athleteId)!.look
+          ? anyAthleteById(a.athleteId)!.look
           : seededLook(a.country, hashString(a.name)),
         nation: a.country,
         bib: bibs[item.idx]!,
@@ -242,7 +250,8 @@ export class Show {
 
   private broughtAlong(i: number): number {
     const tour = this.host.tour()!;
-    return tour.format.qualifies || tour.stageIdx === 0 ? 0 : (tour.cells[0]![i]?.points ?? 0);
+    // The rounds of the Four Hills are competitions of their own on the air.
+    return tour.format.qualifies ? 0 : pointsBefore(tour, i, tour.stageIdx);
   }
 
   /** The distance that takes the lead for the jump on the air. */
@@ -270,7 +279,7 @@ export class Show {
     gates: StartGates;
   }): void {
     const tour = this.host.tour();
-    if (!tour || tour.cells[tour.stageIdx]?.[humanIdx(tour)]) {
+    if (!tour || humanIdx(tour) === NOBODY || tour.cells[tour.stageIdx]?.[humanIdx(tour)]) {
       if (this.leadM !== null) this.host.scene.setLeadLine((this.leadM = null));
       return;
     }
@@ -377,11 +386,11 @@ export class Show {
     const tour = this.host.tour();
     if (this.dueMs !== null && tour) this.shownBreak = `${tour.seed}:${tour.stageIdx}:true`;
     this.dueMs = null;
-    this.end();
+    this.end(false, true);
   }
 
   /** Give the scene back to the player's own run; `quietly` when that run begins anew. */
-  end(quietly = false): void {
+  end(quietly = false, skipped = false): void {
     this.unseen.clear();
     if (!this.on) return;
     this.on = null;
@@ -391,7 +400,7 @@ export class Show {
     this.host.dressMe();
     this.host.audio.reset();
     this.host.notify();
-    if (!quietly) this.host.ended();
+    if (!quietly) this.host.ended(skipped);
   }
 
   /** Place among all jumps of this stage that have been on the air. */

@@ -13,7 +13,7 @@ import { requestReachM, scoreParams, TOP_GATE, type StartGates } from './start-g
 import { START_GATE_M, type ProfileId, type SimState } from '@esj/sim';
 import type { AirMode } from '../scene/camera.ts';
 import { scoreJumpResult } from './meet.ts';
-import { humanIdx, rivalRun, type TourState } from './tournament.ts';
+import { humanIdx, NOBODY, rivalRun, type TourState } from './tournament.ts';
 
 /**
  * An event as a broadcast (Phase 14). The rivals' jumps are computed with the
@@ -83,10 +83,11 @@ export function airtime(
 /** Rivals starting before (or after) the player in the current stage. */
 export function rivalsAround(tour: TourState, afterMe: boolean): number[] {
   const bibs = tour.bibs[tour.stageIdx]!;
-  const mine = bibs[humanIdx(tour)]!;
+  const you = humanIdx(tour);
+  const mine = you === NOBODY ? Infinity : bibs[you]!;
   return bibs
     .map((b, i) => ({ b, i }))
-    .filter(({ b, i }) => i !== humanIdx(tour) && b > 0 && (afterMe ? b > mine : b < mine))
+    .filter(({ b, i }) => i !== you && b > 0 && (afterMe ? b > mine : b < mine))
     .map(({ i }) => i);
 }
 

@@ -376,6 +376,53 @@ export class GameAudio {
     else if (color === 'red') this.blip(262, 0.06, 0.3);
   }
 
+  /** For the three best: a short call of brass, a longer one when it is for the player. */
+  fanfare(mine: boolean): void {
+    if (!this.ctx || !this.layers || !this.audible) return;
+    const ctx = this.ctx;
+    // Pitch in semitones from G4, start and length in beats.
+    const notes = mine
+      ? [
+          [0, 0, 0.5],
+          [5, 0.5, 0.5],
+          [9, 1, 0.5],
+          [12, 1.5, 1],
+          [9, 2.5, 0.5],
+          [12, 3, 2],
+        ]
+      : [
+          [0, 0, 0.5],
+          [5, 0.5, 0.5],
+          [9, 1, 1.5],
+        ];
+    const beat = 0.24;
+    for (const [semi, from, len] of notes as [number, number, number][])
+      for (const [part, level] of [
+        [0, 1],
+        [-5, 0.6],
+        [-12, 0.5],
+      ] as const) {
+        const at = ctx.currentTime + 0.1 + from * beat;
+        const end = at + len * beat;
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = 392 * 2 ** ((semi + part) / 12);
+        const tone = ctx.createBiquadFilter();
+        tone.type = 'lowpass';
+        tone.frequency.setValueAtTime(500, at);
+        tone.frequency.linearRampToValueAtTime(2600, at + 0.06);
+        tone.frequency.linearRampToValueAtTime(1500, end);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.07 * level, at + 0.03);
+        g.gain.setValueAtTime(0.06 * level, Math.max(at + 0.04, end - 0.04));
+        g.gain.exponentialRampToValueAtTime(0.0001, end + 0.14);
+        osc.connect(tone).connect(g).connect(this.layers.master);
+        osc.start(at);
+        osc.stop(end + 0.2);
+      }
+  }
+
   /** Two notes of the loudspeakers before the announcer speaks. */
   chime(): void {
     if (!this.ctx || !this.layers || !this.audible) return;

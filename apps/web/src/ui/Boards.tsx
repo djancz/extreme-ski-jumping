@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { GameEngine, HudSnapshot, TourRowView } from '../game/engine.ts';
+import { Flag } from './Flag.tsx';
 import { outcomeWord } from './outcome.ts';
 import { attribRows, lastDist, meterText, playerLabel, rowPts } from './text.ts';
 import { fx, t } from '../i18n.ts';
@@ -11,6 +12,26 @@ function tourCutIdx(tour: NonNullable<HudSnapshot['tour']>): number {
   const i = tour.rows.findIndex((r) => !r.revealed || (r.rank ?? 0) > cut);
   return i === -1 ? tour.rows.length : i;
 }
+/** A nation: its place and points, and under them the last jump of each member. */
+function TeamRowLine({ r }: { r: TourRowView & { team: NonNullable<TourRowView['team']> } }) {
+  return (
+    <p className={`to-nation${r.isPlayer ? ' me-you' : ''}${r.revealed ? '' : ' to-wait'}`}>
+      <span className="me-pos">{r.rank ?? '·'}</span>
+      <span className="me-name">
+        <Flag nation={r.country} /> {r.name}
+      </span>
+      <span className="to-total">{fx(r.total, 1)}</span>
+      <span className="to-team">
+        {r.team.map((m, i) => (
+          <i key={i} className={m.isPlayer ? 'is-me' : undefined} title={m.name}>
+            {m.dist === null ? '·' : fx(m.dist, 1)}
+          </i>
+        ))}
+      </span>
+    </p>
+  );
+}
+
 function TourRowLine({ r, you, showTotal }: { r: TourRowView; you: string; showTotal: boolean }) {
   const name = r.isPlayer ? you : r.name;
   return (
@@ -51,7 +72,13 @@ export function TourBoard({ tour, you }: { tour: NonNullable<HudSnapshot['tour']
       : 0;
   }, [myRank, tour.stageLabel, tour.phase]);
   const line = (rows: TourRowView[]) =>
-    rows.map((r) => <TourRowLine key={r.name} r={r} you={you} showTotal={wide} />);
+    rows.map((r) =>
+      r.team ? (
+        <TeamRowLine key={r.name} r={{ ...r, team: r.team }} />
+      ) : (
+        <TourRowLine key={r.name} r={r} you={you} showTotal={wide} />
+      ),
+    );
   return (
     <div className={`tour ${wide ? 'to-wide' : ''}`} data-testid="hud-tour">
       <h3>
@@ -62,9 +89,13 @@ export function TourBoard({ tour, you }: { tour: NonNullable<HudSnapshot['tour']
       <p className="to-hill">{`${tour.hillName} · ${t('{n} starters', { n: tour.fieldCount })}`}</p>
       {tour.phase === 'playing' && (
         <p className="to-turn" data-testid="hud-tour-turn">
-          {me && me.pts !== null
-            ? t('Your jump is in — P{p} of {all}', { p: me.rank ?? '?', all: tour.fieldCount })
-            : t("You're up — bib {bib} of {all}", { bib: tour.bib, all: tour.fieldCount })}
+          {tour.sitsOut
+            ? t('Your team waits: {name} jumps in this group.', {
+                name: me?.team?.[tour.stageIdx % me.team.length]?.name ?? '',
+              })
+            : me && me.pts !== null
+              ? t('Your jump is in — P{p} of {all}', { p: me.rank ?? '?', all: tour.fieldCount })
+              : t("You're up — bib {bib} of {all}", { bib: tour.bib, all: tour.fieldCount })}
         </p>
       )}
       {tour.message && (
@@ -78,16 +109,18 @@ export function TourBoard({ tour, you }: { tour: NonNullable<HudSnapshot['tour']
           <p className="to-cut">{t('— top {top} advance —', { top: tour.cutTo })}</p>
         )}
         {line(tour.rows.slice(cut))}
-        <div className="to-ghosts" data-testid="hud-tour-ghosts">
-          <p className="to-ghost-note">{tour.ghostNote}</p>
-          {tour.ghosts.map((g, i) => (
-            <p className="to-ghost-line" key={`${g.pilot}-${i}`}>
-              {`${g.pilot} — ${fx(g.distanceM, 1)} m · ${t('{pts} pts', { pts: fx(g.points, 1) })}${
-                g.outcome !== 'landed' ? ` · ${outcomeWord(g.outcome)}` : ''
-              }`}
-            </p>
-          ))}
-        </div>
+        {tour.ghostNote && (
+          <div className="to-ghosts" data-testid="hud-tour-ghosts">
+            <p className="to-ghost-note">{tour.ghostNote}</p>
+            {tour.ghosts.map((g, i) => (
+              <p className="to-ghost-line" key={`${g.pilot}-${i}`}>
+                {`${g.pilot} — ${fx(g.distanceM, 1)} m · ${t('{pts} pts', { pts: fx(g.points, 1) })}${
+                  g.outcome !== 'landed' ? ` · ${outcomeWord(g.outcome)}` : ''
+                }`}
+              </p>
+            ))}
+          </div>
+        )}
         <p className="to-foot">{t('AI field — simulated athletes, deterministic per event')}</p>
       </div>
     </div>

@@ -1408,6 +1408,100 @@ b.minus {
 .start-card li {
   font-size: 14px;
 }
+/* Podium and championships (Phase 19). */
+.podium {
+  position: absolute;
+  z-index: 26;
+  left: 50%;
+  top: 84px;
+  transform: translateX(-50%);
+  width: min(420px, 92vw);
+  box-sizing: border-box;
+  padding: 14px 20px 16px;
+  border-radius: 14px;
+  border-top: 4px solid #ffd257;
+  background: var(--esj-panel);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+.podium h3 {
+  font-size: 18px;
+}
+.podium ol {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.podium li {
+  display: grid;
+  grid-template-columns: 30px 26px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+.podium li:first-child {
+  font-size: 19px;
+}
+.podium .is-me,
+.champ .is-me {
+  color: #ffe98a;
+}
+.podium .btn {
+  margin-top: 10px;
+  width: 100%;
+}
+.champ-events {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.champ-events li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+}
+.champ-events .is-later {
+  opacity: 0.6;
+}
+.champ-events .is-now {
+  font-weight: 700;
+}
+.champ-medals {
+  width: 100%;
+  margin: 6px 0 10px;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+.champ-medals td {
+  padding: 2px 4px;
+  text-align: right;
+}
+.champ-medals td:first-child {
+  text-align: left;
+}
+.tour.to-wide p.to-nation {
+  grid-template-columns: 18px 1fr auto;
+  row-gap: 0;
+}
+.to-team {
+  grid-column: 2 / -1;
+  display: flex;
+  gap: 9px;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+.to-team i {
+  font-style: normal;
+}
+.to-team .is-me {
+  text-decoration: underline;
+}
+
 /* Start gate (Phase 18): light, wind down the slope, gate. */
 .start-gate {
   grid-column: 1 / -1;
