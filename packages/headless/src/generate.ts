@@ -44,8 +44,11 @@ export interface CalibrateResult {
 /** Median σ1.2 keyboard-human landing distance over the fixed protocol. */
 export function medianLandingM(hill: HillDefinition, jumps = CALIB_JUMPS): number {
   const distances: number[] = [];
+  // The runner keeps one built geometry per definition object, and calibration changes
+  // its definition in place: measure a copy, or the pilot aims at the hill before last.
+  const now = structuredClone(hill);
   for (let j = 0; j < jumps; j++) {
-    const r = runJumpOnHill(hill, {
+    const r = runJumpOnHill(now, {
       hillId: hill.id,
       profileId: 'realistic',
       seed: CALIB_BASE_SEED * 1000 + j,
@@ -69,9 +72,9 @@ function devPct(hill: HillDefinition): number {
  * the hill's own secant response), and when the angle hits its breakover or
  * table bounds without reaching ±2 %, the INRUN ANGLE takes over — the M39
  * probe measured +1° of inrun as ≈ +4.5 % of distance; bounded to ±2° so
- * exit speeds stay inside the catalog bands. Honest negative result recorded
- * with M39: inrun LENGTH is NOT a distance knob in this sim (+4 m left exit
- * speed unchanged and shortened the jump).
+ * exit speeds stay inside the catalog bands. Inrun length would work as well
+ * (1.0–3.0 m of distance per metre, start-gates.ts); M39 missed that, because
+ * its probe changed a hill the runner had already built.
  * Coordinates are bounded so the profile can never invert; the best-measured
  * (K-angle, inrun-angle) pair is always the answer, honest metadata either way.
  */
@@ -105,9 +108,7 @@ export function calibrateGeneratedHill(seed: number, maxPasses = 6): CalibrateRe
       lo: g.inrunAngleDeg - 2,
       hi: g.inrunAngleDeg + 2,
       // Measured (M39, failing-hill probes): +1° of inrun ≈ +4.5 % distance
-      // and +0.55 m/s exit speed. Inrun LENGTH was tried first and is NOT a
-      // distance knob in this sim (+4 m left exit speed unchanged at 25.80
-      // and shortened the jump — recorded honestly, see roadmap M39).
+      // and +0.55 m/s exit speed.
       pctPerUnit: 4.5,
       firstStep: 1.5, // bounds exit drift to ≈ ±0.8 m/s — stays inside catalog bands
       tries: 2,

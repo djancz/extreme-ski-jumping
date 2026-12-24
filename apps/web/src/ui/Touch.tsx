@@ -104,7 +104,7 @@ export function TouchBar({
           <Icon name="boards" />
         </button>
       )}
-      {!s.atStart && !s.theater && (
+      {!s.atStart && !s.theater && !s.show && (
         <button
           type="button"
           data-testid="touch-restart"

@@ -2497,6 +2497,19 @@ kbd {
   .distance .outcome {
     font-size: 15px;
   }
+  .tv-board {
+    top: calc(8px + env(safe-area-inset-top));
+    left: calc(8px + env(safe-area-inset-left));
+    width: min(230px, 46vw);
+    font-size: 12px;
+  }
+  .tv-foot {
+    bottom: calc(6px + env(safe-area-inset-bottom));
+    gap: 4px;
+  }
+  .tv-bar {
+    padding: 3px 8px;
+  }
   .podium {
     z-index: 27;
     top: calc(8px + env(safe-area-inset-top));

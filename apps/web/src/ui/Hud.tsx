@@ -146,7 +146,12 @@ function Hud({ engine }: { engine: GameEngine }) {
 
   // While a rival is on the air the screen belongs to the television graphics.
   if (s.show)
-    return <Broadcast engine={engine} s={s} skipKey={kb('crouch')} allKey={kb('restart')} />;
+    return (
+      <>
+        <Broadcast engine={engine} s={s} skipKey={kb('crouch')} allKey={kb('restart')} />
+        {s.touch && <TouchBar s={s} engine={engine} boards={null} onBoards={() => {}} />}
+      </>
+    );
 
   return (
     <>

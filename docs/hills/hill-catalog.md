@@ -166,9 +166,9 @@ findings shaped the design:
    (kulm/planica/vikersund), +2.0…+3.1° at K116–K130 (the M11-validated
    generation). Generated hills follow that catalog **center hump ±0.75°**;
    sampling around the straight line instead scattered medians by ±17 %.
-2. Inrun LENGTH is not a distance knob in this sim (+4 m left exit speed
-   unchanged and shortened the jump — honest negative result). Inrun ANGLE is
-   (≈ +4.5 % distance and +0.55 m/s exit per +1°).
+2. Inrun ANGLE moves the distance by ≈ +4.5 % and the exit speed by +0.55 m/s per +1°. Inrun
+   LENGTH does as well: 1.0–3.0 m of distance per metre (Phase 18, ADR-0021). The sweep of M39 found
+   no effect, because it changed hills the runner had already built.
 
 Generated hills are **sandbox-only**: record boards, tournaments, career and
 multiplayer stay on curated catalog hills, and the mp server structurally

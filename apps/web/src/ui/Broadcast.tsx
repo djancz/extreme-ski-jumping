@@ -127,7 +127,7 @@ export function Broadcast({
             data-testid="tv-skip"
             onClick={() => engine.show.skipOne()}
           >
-            {t('Next jump')} <kbd>{skipKey}</kbd>
+            {t('Next jump')} {!s.touch && <kbd>{skipKey}</kbd>}
           </button>
           <button
             type="button"
@@ -136,7 +136,7 @@ export function Broadcast({
             onClick={() => engine.show.skipAll()}
           >
             {s.score === null ? t('Straight to me') : t('Straight to the result')}{' '}
-            <kbd>{allKey}</kbd>
+            {!s.touch && <kbd>{allKey}</kbd>}
           </button>
         </div>
       </div>
