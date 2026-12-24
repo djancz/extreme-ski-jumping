@@ -9,6 +9,13 @@ export function cueText(f: LiveFrame, s: HudSnapshot, k: (a: BindAction) => stri
   const P = k('crouch');
   const press = s.controls.takeoff === 'press';
   const mpRoundLive = s.mp.match?.phase === 'round';
+  if (s.touch && s.controls.takeoff === 'press') {
+    if (f.cue === 'roll-in') return t('Tap at the blue gate to jump');
+    if (f.cue === 'release') return t('JUMP — tap at the gate');
+    if (f.cue === 'telemark') return t('LAND — press the telemark button');
+    if (f.cue === 'flight' && f.balance?.zone !== 'lost')
+      return t('Keep your balance: drag up to lean back, down to lean forward');
+  }
   if (s.training?.balance && (f.cue === 'roll-in' || f.cue === 'release'))
     return t('Get ready to balance — the takeoff is automatic');
   switch (f.cue) {
@@ -29,7 +36,7 @@ export function cueText(f: LiveFrame, s: HudSnapshot, k: (a: BindAction) => stri
         s.controls.v === 'manual' ? ` · ${t('hold {key} for the V', { key: k('vOpen') })}` : '';
       if (f.balance?.zone === 'lost') return t('Balance lost!');
       if (s.balanceOn)
-        return s.balanceControl === 'keys' || s.pad
+        return s.balanceControl === 'keys' || s.hand
           ? t('Keep your balance: {up} lean back · {down} lean forward', { up, down }) + v
           : t('Keep your balance: mouse up leans back, down leans forward') + v;
       if (s.flightControl === 'hold')
@@ -162,10 +169,10 @@ export function keyLegend(s: HudSnapshot, kb: (a: BindAction) => string): string
   const up = kb('pitchUp');
   const down = kb('pitchDown');
   const steer = s.balanceOn
-    ? s.balanceControl === 'keys' || s.pad
+    ? s.balanceControl === 'keys' || s.hand
       ? t('{up} {down} balance', { up, down })
       : t('mouse up/down = balance')
-    : s.flightControl === 'hold' || s.pad
+    : s.flightControl === 'hold' || s.hand
       ? t('{up} {down} trim', { up, down })
       : s.flightControl === 'keyboard'
         ? t('{up} {down} pitch', { up, down })

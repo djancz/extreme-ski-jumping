@@ -396,18 +396,14 @@ synthesized swells.
 
 ## 12. Accessibility & platforms
 
-Target desktop browsers (evergreen two versions). Remappable keys, colorblind-safe UI,
-subtitles for crowd cues, difficulty spread as a feature. Mobile/tablet deferred; will not
-compromise desktop design. Audited (M43): touch playability is currently FAIL — the jump
-loop is keyboard-only and phone layouts strand controls offscreen — while tablet portrait
-HUD is finger-reachable and the flight-pointer gesture steal is one CSS declaration from
-release (`touch-action`, measured); a touch scheme is a scope decision, not a defect fix.
-Implemented (2026-12-21): honest desktop-only stance — touch-primary devices see a
-keyboard-required notice (dismissable, desktop never sees it), the settings panel is
-capped to the viewport and scrolls instead of stranding controls on phones or short
-windows, and the scene canvas captures touch gestures (`touch-action: none`) so pointer
-flight modes receive real touch streams. Touch PLAY is still not supported and does not
-promise to be.
+Target browsers: evergreen two versions, on computers, tablets and phones. Remappable keys,
+colorblind-safe UI, subtitles for crowd cues, difficulty spread as a feature.
+Implemented (Phase 21, ADR-0023): **touch play**. A finger anywhere on the hill leans the body, a tap or
+the big button takes off, the button lands; it stands on the right or on the left. Restart, camera, sound,
+boards and full screen have buttons, the record book opens from the menu. Phones jump sideways and are asked
+to turn when held upright; the menu, boards and results work either way. On a small screen the menu, the
+boards and the record book are pages of their own. Phones begin with the cheapest tier and let the frame
+rate of the jumps find a better one. The page can be put on the home screen once it is served over https.
 Implemented (M42): **remappable keys** — all bindings live in `game/bindings.ts` as data
 (defaults identical to the historical scheme); the HUD Controls panel rebinds by
 click-then-press, refuses conflicts verbatim instead of stealing keys, keeps Tab/Escape

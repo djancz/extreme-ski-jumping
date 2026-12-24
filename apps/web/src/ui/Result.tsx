@@ -78,13 +78,24 @@ export function Result({
       )}
       {againReady && (
         <div className="result-actions">
-          <span className="retry" data-testid="hud-retry">
-            {s.mp.match?.phase === 'round'
-              ? t('Jump stands — one attempt per round')
-              : s.showDue
-                ? t('{key} — on with the broadcast', { key: kb('crouch') })
-                : `${s.retryHint} · ${t('{key} works too', { key: kb('crouch') })}`}
-          </span>
+          {s.touch && s.mp.match?.phase !== 'round' ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="touch-next"
+              onClick={() => engine.goOn()}
+            >
+              {s.showDue ? t('On with the broadcast') : t('Next')}
+            </button>
+          ) : (
+            <span className="retry" data-testid="hud-retry">
+              {s.mp.match?.phase === 'round'
+                ? t('Jump stands — one attempt per round')
+                : s.showDue
+                  ? t('{key} — on with the broadcast', { key: kb('crouch') })
+                  : `${s.retryHint} · ${t('{key} works too', { key: kb('crouch') })}`}
+            </span>
+          )}
           {!s.theater && s.replayAvailable && s.phase === 'stopped' && (
             <button
               type="button"
@@ -92,7 +103,8 @@ export function Result({
               data-testid="btn-watch-replay"
               onClick={() => engine.toggleTheater()}
             >
-              ▶ {t('Replay')} ({kb('theater')})
+              ▶ {t('Replay')}
+              {!s.touch && ` (${kb('theater')})`}
             </button>
           )}
           {s.ghostAllowed && s.phase === 'stopped' && s.ghostLast?.sameHill && (

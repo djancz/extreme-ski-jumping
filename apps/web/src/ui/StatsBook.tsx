@@ -1,15 +1,31 @@
-import type { HudSnapshot } from '../game/engine.ts';
+import type { GameEngine, HudSnapshot } from '../game/engine.ts';
 import { recordTags } from '../game/stats.ts';
 import type { BindAction } from '../game/bindings.ts';
 import { outcomeWord } from './outcome.ts';
 import { fx, t } from '../i18n.ts';
 
 /** Record book (M21): the local jump archive. */
-export function StatsBook({ s, kb }: { s: HudSnapshot; kb: (a: BindAction) => string }) {
+export function StatsBook({
+  s,
+  engine,
+  kb,
+}: {
+  s: HudSnapshot;
+  engine: GameEngine;
+  kb: (a: BindAction) => string;
+}) {
   if (!s.stats) return null;
   return (
     <div className="panel panel-stats" data-testid="hud-stats">
       <h2>{t('Record book')}</h2>
+      <button
+        type="button"
+        className="btn stats-close"
+        data-testid="hud-stats-close"
+        onClick={() => engine.toggleStats()}
+      >
+        ✕ {t('close')}
+      </button>
       <p className="stats-summary" data-testid="hud-stats-summary">
         {[
           t('{n} jumps', { n: s.stats.summary.jumps }),
@@ -97,7 +113,9 @@ export function StatsBook({ s, kb }: { s: HudSnapshot; kb: (a: BindAction) => st
         </div>
       )}
       <p className="dim">
-        {t('{key} closes · records are local to this browser', { key: kb('stats') })}
+        {s.touch
+          ? t('Records are local to this browser')
+          : t('{key} closes · records are local to this browser', { key: kb('stats') })}
       </p>
     </div>
   );

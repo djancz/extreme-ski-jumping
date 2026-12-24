@@ -27,6 +27,7 @@ import { EventOptions } from './Events.tsx';
 import { JumperEditor } from './JumperEditor.tsx';
 import { PAD, padButtonName } from '../game/gamepad.ts';
 import { SoundMenu } from './SoundMenu.tsx';
+import type { Side } from './Touch.tsx';
 import { t } from '../i18n.ts';
 
 /** Key capture of the Controls panel; the HUD must know while it listens. */
@@ -69,6 +70,8 @@ export function Menu({
   remap,
   hudMode,
   setHudMode,
+  side,
+  setSide,
   mpOpen,
   openMp,
 }: {
@@ -78,6 +81,8 @@ export function Menu({
   remap: ReturnType<typeof useRemap>;
   hudMode: HudMode;
   setHudMode: (m: HudMode) => void;
+  side: Side;
+  setSide: (s: Side) => void;
   mpOpen: boolean;
   openMp: () => void;
 }) {
@@ -263,6 +268,24 @@ export function Menu({
         </p>
       </details>
       <SoundMenu s={s} engine={engine} kb={kb} />
+      {s.touch && (
+        <>
+          <label>
+            {t('Jump button')}
+            <select
+              data-testid="hud-touch-side"
+              value={side}
+              onChange={(e) => setSide(e.target.value === 'left' ? 'left' : 'right')}
+            >
+              <option value="right">{t('on the right')}</option>
+              <option value="left">{t('on the left')}</option>
+            </select>
+          </label>
+          <button type="button" className="btn" onClick={() => engine.toggleStats()}>
+            {t('Record book')}
+          </button>
+        </>
+      )}
       <details className="gfx-adv" data-testid="hud-controls">
         <summary>
           {t('Controls')}

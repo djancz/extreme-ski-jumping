@@ -20,6 +20,7 @@ import type { DrillId, DrillVerdict } from './drills.ts';
 import type { ExtremeVerdict } from './extreme.ts';
 import type { FlightControlMode } from './flight-control.ts';
 import type { PadFamily } from './gamepad.ts';
+import type { Hand } from './touch.ts';
 import type { GhostEntry } from './ghosts.ts';
 import type { GraphicsTweaks } from './graphics.ts';
 import type { HillGroup } from './hillgroups.ts';
@@ -469,6 +470,9 @@ export interface HudSnapshot {
   showDue: boolean;
   /** Controller in use: hints name its buttons. */
   pad: PadFamily | null;
+  /** The same, or the fingers; null = keyboard and mouse. */
+  hand: Hand | null;
+  touch: boolean;
   showLevel: ShowLevel;
   /** Distance that takes the lead with the player's next (or current) jump. */
   leadM: number | null;

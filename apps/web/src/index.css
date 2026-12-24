@@ -74,44 +74,6 @@ body {
   pointer-events: auto;
 }
 
-/* M43-A: the honest small-device notice — rendered always, visible only on
- * touch-primary devices, so desktop never sees it and nothing is ever
- * promised about touch support. */
-.device-note {
-  display: none;
-  position: absolute;
-  top: 6px;
-  left: 50%;
-  transform: translateX(-50%);
-  /* Explicit width: an absolutely positioned box shrink-wraps to the space
-   * from left:50% to the right edge, which measured a 9-line text column
-   * on a 412 px phone. */
-  width: calc(100vw - 24px);
-  max-width: 680px;
-  align-items: center;
-  gap: 12px;
-  background: var(--esj-panel);
-  border-radius: 10px;
-  padding: 8px 12px;
-  font-size: 13px;
-  line-height: 1.4;
-  z-index: 41;
-}
-@media (pointer: coarse) {
-  .device-note {
-    display: flex;
-  }
-}
-.device-note button {
-  background: #0d1822;
-  color: var(--esj-snow);
-  border: 1px solid #3c5568;
-  border-radius: 6px;
-  padding: 4px 10px;
-  font: inherit;
-  white-space: nowrap;
-}
-
 .panel {
   position: absolute;
   background: var(--esj-panel);
@@ -2284,5 +2246,369 @@ kbd {
   .tv-result {
     flex-wrap: wrap;
     gap: 8px 12px;
+  }
+}
+
+/* ── Touch (Phase 21, ADR-0023) ─────────────────────────────────────────────
+ * Fingers get buttons and larger targets on every touch device; the phone
+ * layout further down is about the size of the screen alone. */
+.hud-layer {
+  /* A finger resting on a button must neither select its text nor zoom. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.hud-layer button,
+.hud-layer select,
+.hud-layer summary,
+.hud-layer input {
+  touch-action: manipulation;
+}
+.hud-layer input[type='text'],
+.hud-layer .mp-invite,
+.hud-layer code {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.touch-bar {
+  position: absolute;
+  z-index: 24;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+}
+.touch-bar button {
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--esj-panel);
+  color: var(--esj-snow);
+  font-size: 20px;
+  line-height: 46px;
+  text-align: center;
+}
+.touch-bar svg {
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.touch-bar button[aria-pressed='true'] {
+  outline: 2px solid rgba(143, 211, 255, 0.7);
+}
+.touch-main {
+  position: absolute;
+  z-index: 24;
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  width: 118px;
+  height: 118px;
+  border: 4px solid rgba(255, 255, 255, 0.75);
+  border-radius: 50%;
+  background: rgba(31, 111, 255, 0.78);
+  color: #fff;
+  font:
+    700 18px system-ui,
+    sans-serif;
+  touch-action: none;
+}
+.touch-main.is-right {
+  right: calc(26px + env(safe-area-inset-right));
+}
+.touch-main.is-left {
+  left: calc(26px + env(safe-area-inset-left));
+}
+.touch-main.is-land {
+  background: rgba(24, 140, 74, 0.8);
+}
+.touch-main:active {
+  transform: scale(0.94);
+}
+.turn-hint {
+  max-width: 220px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.stats-close {
+  float: right;
+  margin: -24px 0 4px;
+}
+@media (pointer: coarse) {
+  /* The buttons have the corner; the wind goes under them. */
+  .panel-tr {
+    top: calc(68px + env(safe-area-inset-top));
+  }
+  .panel-r {
+    top: 150px;
+    pointer-events: auto;
+    touch-action: pan-y;
+  }
+  .hud-layer .btn,
+  .hud-layer select,
+  .hud-layer summary,
+  .hud-layer .panel-r button,
+  .hud-layer .theater-btn,
+  .hud-layer .tv-bar button {
+    min-height: 44px;
+  }
+  .hud-layer select,
+  .hud-layer input[type='text'],
+  .hud-layer input[type='number'] {
+    font-size: 16px; /* anything smaller makes an iPhone zoom in */
+  }
+  .hud-layer summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+  }
+  .menu-body label select {
+    min-width: 0;
+    max-width: 68%;
+  }
+  .hud-layer input[type='range'] {
+    height: 44px;
+  }
+  .hud-layer input[type='checkbox'] {
+    width: 26px;
+    height: 26px;
+  }
+  .dy-calendar button {
+    min-width: 0;
+  }
+  .je-inputs button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+/* A phone, either way round: one thing at a time. */
+@media (max-width: 600px), (max-height: 480px) {
+  .panel-tl {
+    top: calc(8px + env(safe-area-inset-top));
+    left: calc(8px + env(safe-area-inset-left));
+    min-width: 0;
+    max-width: min(46vw, 320px);
+    padding: 7px 10px;
+  }
+  .panel-tl h2 {
+    font-size: 14px;
+  }
+  .panel-tl.collapsed .label-deviation,
+  .panel-tl.collapsed [data-testid='hud-hill-record'] {
+    display: none;
+  }
+  .panel-tl:not(.collapsed) {
+    z-index: 40;
+    inset: 0;
+    max-width: none;
+    width: 100%;
+    max-height: none;
+    padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+      calc(20px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    border-radius: 0;
+    background: rgba(18, 33, 46, 0.97);
+  }
+  /* While the jumper is being dressed, half of the screen is theirs. */
+  .panel-tl.has-stage:not(.collapsed) {
+    top: 46%;
+  }
+  .panel-tr {
+    top: calc(64px + env(safe-area-inset-top));
+    right: calc(8px + env(safe-area-inset-right));
+    padding: 5px 10px;
+    font-size: 13px;
+  }
+  .panel-bl {
+    left: calc(8px + env(safe-area-inset-left));
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    padding: 5px 12px;
+  }
+  .panel-bl .big {
+    font-size: 26px;
+  }
+  .panel-r {
+    display: none;
+  }
+  .touch-bar {
+    z-index: 29;
+  }
+  .panel-r.is-open {
+    z-index: 28;
+    display: flex;
+    inset: 0;
+    width: auto;
+    padding: calc(66px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
+      calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+    background: rgba(18, 33, 46, 0.94);
+    align-items: stretch;
+  }
+  .panel-r.is-open > * {
+    width: auto;
+    max-height: none;
+  }
+  .panel-r.is-open .tour,
+  .panel-r.is-open .career {
+    max-height: none;
+  }
+  .start-card {
+    left: 50%;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-width: 640px;
+    max-height: calc(100svh - 74px);
+    overflow-y: auto;
+    padding: 10px 14px;
+  }
+  .start-card h3 {
+    font-size: 16px;
+    margin-bottom: 0;
+  }
+  .start-card .sc-head > .dim {
+    display: none;
+  }
+  .start-card ul {
+    margin-top: 6px;
+    gap: 3px;
+  }
+  .start-card li,
+  .start-gate {
+    font-size: 13px;
+  }
+  .start-card .btn-primary {
+    min-width: 130px;
+    min-height: 50px;
+    font-size: 17px;
+  }
+  .distance {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    min-width: min(330px, 94vw);
+    padding: 6px 12px 8px;
+  }
+  .distance .big {
+    font-size: 34px;
+  }
+  .distance .outcome {
+    font-size: 15px;
+  }
+  .podium {
+    z-index: 27;
+    top: calc(8px + env(safe-area-inset-top));
+    padding: 8px 14px 10px;
+  }
+  .podium li {
+    font-size: 14px;
+  }
+  .panel-stats {
+    z-index: 41;
+    inset: 0;
+    left: 0;
+    width: auto;
+    max-height: none;
+    transform: none;
+    padding: calc(14px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));
+    border-radius: 0;
+    background: rgba(18, 33, 46, 0.97);
+  }
+  .theater {
+    bottom: calc(6px + env(safe-area-inset-bottom));
+    width: calc(100vw - 12px);
+    box-sizing: border-box;
+    padding: 6px 10px 8px;
+  }
+  .theater > .dim {
+    display: none;
+  }
+  .cue {
+    max-width: calc(100vw - 24px);
+    box-sizing: border-box;
+    white-space: normal;
+    text-align: center;
+    font-size: 15px;
+  }
+  .toast {
+    max-width: calc(100vw - 24px);
+    box-sizing: border-box;
+    white-space: normal;
+    text-align: center;
+  }
+}
+/* Sideways there is room next to the hill, none above it. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .panel-tl:not(.collapsed) .menu-body {
+    columns: 2;
+    column-gap: 28px;
+  }
+  .panel-tl:not(.collapsed) .menu-body > * {
+    break-inside: avoid;
+  }
+  .panel-tl.has-stage:not(.collapsed) {
+    inset: 0 48% 0 0;
+    width: auto;
+  }
+  .panel-tl.has-stage:not(.collapsed) .menu-body {
+    columns: 1;
+  }
+  .panel-r.is-open {
+    left: auto;
+    width: min(380px, 60vw);
+  }
+  .cue {
+    bottom: 14px;
+  }
+  .timing-bar {
+    bottom: 58px;
+  }
+  .toast {
+    bottom: 96px;
+  }
+  .podium {
+    left: 8px;
+    transform: none;
+    width: 300px;
+  }
+  /* The jumper waits on the right of the picture. */
+  .start-card {
+    left: calc(8px + env(safe-area-inset-left));
+    transform: none;
+    width: min(440px, 56vw);
+    column-gap: 10px;
+  }
+  .start-card .btn-primary {
+    min-width: 96px;
+  }
+  .projection {
+    font-size: 80%;
+  }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  .touch-bar {
+    top: auto;
+    top: calc(8px + env(safe-area-inset-top));
+    right: calc(8px + env(safe-area-inset-right));
+    gap: 5px;
+  }
+  .touch-bar button {
+    width: 44px;
+    height: 44px;
+  }
+  .panel-tl.collapsed {
+    top: calc(58px + env(safe-area-inset-top));
+  }
+  .panel-tr {
+    top: calc(58px + env(safe-area-inset-top));
+  }
+  .start-gate {
+    grid-template-columns: 1fr;
+  }
+  .sg-wind {
+    grid-row: auto;
+    grid-column: 1;
   }
 }

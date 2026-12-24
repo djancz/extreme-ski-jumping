@@ -4,7 +4,8 @@ import { mileReached } from '../game/extreme.ts';
 import { CAMERA_MODES } from '../scene/scene.ts';
 import { labelList, type BindAction } from '../game/bindings.ts';
 import { Broadcast, SeasonPanel } from './Broadcast.tsx';
-import { PAD, padButtonName, padLabel } from '../game/gamepad.ts';
+import { PAD, padButtonName } from '../game/gamepad.ts';
+import { handLabel } from '../game/touch.ts';
 import { padMenu } from './pad-menu.ts';
 import { BalanceGauge } from './BalanceGauge.tsx';
 import { LiveCue, TimingBar } from './LiveCue.tsx';
@@ -19,49 +20,9 @@ import { Result } from './Result.tsx';
 import { StartCard } from './StartCard.tsx';
 import { StatsBook } from './StatsBook.tsx';
 import { TheaterBar } from './TheaterBar.tsx';
+import { JumpButton, readSide, storeSide, TouchBar, useCompact, useUpright } from './Touch.tsx';
 import { cueText, keyLegend, PHASE_TEXT, playerLabel, takeoffText, windText } from './text.ts';
 import { fx, isLang, LANG_LABELS, LANGS, t } from '../i18n.ts';
-
-/** M43 option A: the honest small-device notice.
- *  Touch-primary devices learn up front that the jump loop is keyboard-only
- *  — no touch promise anywhere. Rendered always but gated to `(pointer:
- *  coarse)` in CSS, so desktop never sees it; the dismissal persists like
- *  every other HUD choice. */
-const DEVICE_NOTE_KEY = 'esj-device-note';
-
-function DeviceNote() {
-  const [dismissed, setDismissed] = useState(() => {
-    try {
-      return localStorage.getItem(DEVICE_NOTE_KEY) === 'ack';
-    } catch {
-      return false;
-    }
-  });
-  if (dismissed) return null;
-  return (
-    <div className="device-note" role="status" data-testid="hud-device-note">
-      <span>
-        {t(
-          '⌨ This game needs a physical keyboard — crouch/takeoff, telemark and restart are key controls. Touch play is not supported.',
-        )}
-      </span>
-      <button
-        type="button"
-        data-testid="hud-device-note-ok"
-        onClick={() => {
-          try {
-            localStorage.setItem(DEVICE_NOTE_KEY, 'ack');
-          } catch {
-            /* private mode: notice just returns on reload */
-          }
-          setDismissed(true);
-        }}
-      >
-        {t('Understood')}
-      </button>
-    </div>
-  );
-}
 
 function Hud({ engine }: { engine: GameEngine }) {
   const s = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
@@ -94,7 +55,8 @@ function Hud({ engine }: { engine: GameEngine }) {
     };
   }, [engine]);
   // M42 live key labels; with a controller in hand, its buttons (Phase 15).
-  const kb = (a: BindAction): string => (s.pad && padLabel(a, s.pad)) ?? labelList(s.bindings, a);
+  const kb = (a: BindAction): string =>
+    (s.hand && handLabel(a, s.hand)) ?? labelList(s.bindings, a);
   // The per-frame cue reads the freshest snapshot/labels without re-subscribing.
   const snapRef = useRef(s);
   snapRef.current = s;
@@ -114,8 +76,13 @@ function Hud({ engine }: { engine: GameEngine }) {
   const clean = hudMode === 'clean';
   const mile = s.flownM === null ? null : mileReached(s.flownM, s.hsM);
   const running = !s.atStart && (s.phase === 'inrun' || s.phase === 'flight');
-  const [menuOpen, setMenuOpen] = useState(true);
-  engine.menuOpen = clean && menuOpen;
+  const compact = useCompact();
+  const upright = useUpright() && s.touch;
+  const [side, setSide] = useState(readSide);
+  const [boardsOpen, setBoardsOpen] = useState(false);
+  // On a phone the menu is a page of its own, opened when it is wanted.
+  const [menuOpen, setMenuOpen] = useState(!compact);
+  engine.busy = (clean && menuOpen) || boardsOpen || upright;
   const runKey = s.atStart ? 'start' : running ? 'run' : 'rest';
   const prevRunKey = useRef('');
   const midEvent = useRef(false);
@@ -128,9 +95,10 @@ function Hud({ engine }: { engine: GameEngine }) {
     prevRunKey.current = runKey;
     // Parked: the menu is where choices live. In the middle of an event there is
     // nothing left to choose, and the light is waiting.
-    if (runKey === 'start') setMenuOpen(!midEvent.current);
+    if (runKey === 'start') setMenuOpen(!compact && !midEvent.current);
+    if (runKey !== 'rest') setBoardsOpen(false);
     if (runKey === 'run') setMenuOpen(false); // the run owns the screen
-  }, [runKey]);
+  }, [runKey, compact]);
   const escRef = useRef({ theater: false, remap: false });
   escRef.current = { theater: s.theater !== null, remap: remap.remapFor !== null };
   useEffect(() => {
@@ -182,9 +150,10 @@ function Hud({ engine }: { engine: GameEngine }) {
 
   return (
     <>
-      <DeviceNote />
       <div
-        className={`panel panel-tl${clean && !menuOpen ? ' collapsed' : ''}`}
+        className={`panel panel-tl${clean && !menuOpen ? ' collapsed' : ''}${
+          s.jumperPreview ? ' has-stage' : ''
+        }`}
         data-testid="hud-info"
       >
         <div className="tl-head">
@@ -198,7 +167,7 @@ function Hud({ engine }: { engine: GameEngine }) {
               onClick={() => setMenuOpen((o) => !o)}
             >
               {menuOpen ? t('Hide') : t('☰ Menu')}{' '}
-              <kbd>{s.pad ? padButtonName(PAD.start, s.pad) : 'Esc'}</kbd>
+              {!s.touch && <kbd>{s.pad ? padButtonName(PAD.start, s.pad) : 'Esc'}</kbd>}
             </button>
           )}
         </div>
@@ -230,6 +199,11 @@ function Hud({ engine }: { engine: GameEngine }) {
           remap={remap}
           hudMode={hudMode}
           setHudMode={setHudMode}
+          side={side}
+          setSide={(v) => {
+            setSide(v);
+            storeSide(v);
+          }}
           mpOpen={mpOpen}
           openMp={() => setMpOpen(true)}
         />
@@ -315,11 +289,15 @@ function Hud({ engine }: { engine: GameEngine }) {
         }
       />
       <TimingBar engine={engine} keyLabel={kb('crouch')} />
-      <BalanceGauge engine={engine} upKey={kb('pitchUp')} downKey={kb('pitchDown')} />
+      <BalanceGauge
+        engine={engine}
+        upKey={s.touch ? '↑' : kb('pitchUp')}
+        downKey={s.touch ? '↓' : kb('pitchDown')}
+      />
 
       {s.podium && !s.theater && !s.jumperPreview && <Podium s={s} engine={engine} />}
       {s.atStart && !s.eventIdle && !s.theater && !s.jumperPreview && (
-        <StartCard s={s} engine={engine} kb={kb} />
+        <StartCard s={s} engine={engine} kb={kb} upright={upright} />
       )}
 
       {s.takeoff && s.timeS - s.takeoff.timeS < 2 && (
@@ -369,7 +347,18 @@ function Hud({ engine }: { engine: GameEngine }) {
 
       {/* Right column: one flex-stack — the old
           fixed-pixel anchors collided once the mp match strip grew. */}
-      <div className="panel-r">
+      {s.touch && (
+        <>
+          <TouchBar
+            s={s}
+            engine={engine}
+            boards={compact ? boardsOpen : null}
+            onBoards={() => setBoardsOpen((o) => !o)}
+          />
+          <JumpButton s={s} engine={engine} side={side} />
+        </>
+      )}
+      <div className={`panel-r${boardsOpen ? ' is-open' : ''}`}>
         {s.training && <TrainingPanel s={s} />}
         {s.challenge && <ChallengePanel s={s} />}
         {s.ghostAllowed && !s.theater && (!s.daily || s.ghost) && (!clean || !running) && (
@@ -392,7 +381,7 @@ function Hud({ engine }: { engine: GameEngine }) {
         {s.phase === 'stopped' && s.attribution && <Attribution s={s} />}
       </div>
 
-      {s.stats && <StatsBook s={s} kb={kb} />}
+      {s.stats && <StatsBook s={s} engine={engine} kb={kb} />}
 
       {s.theater && <TheaterBar s={s} engine={engine} kb={kb} />}
 

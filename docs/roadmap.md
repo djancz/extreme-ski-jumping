@@ -1215,6 +1215,16 @@ Scope: one jump a day against friends, without a server (ADR-0022).
 - [x] **WP49 — friends**: a small file with the inputs of a jump, flown again and scored by whoever opens it;
       their jump as a ghost.
 
+## Phase 21 — Phones and tablets (2026-12-24)
+
+Scope: the whole game without a keyboard (ADR-0023, replaces option A of M43).
+
+- [x] **WP50 — fingers**: lean by dragging, tap and button for takeoff and telemark, buttons for everything
+      that had only a key, hints for hands.
+- [x] **WP51 — small screens**: pages instead of panels, targets of 44 px, safe areas, the turn hint.
+- [x] **WP52 — the device**: quality that finds its level, full screen, wake lock, sound after a tap, a lost
+      graphics context, icon and manifest.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

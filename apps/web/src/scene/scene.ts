@@ -243,6 +243,8 @@ export class GameScene {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
     this.renderer.shadowMap.enabled = true;
     // PCFSoftShadowMap is gone from three r18x (it fell back with a warning on
     // every boot); PCF is what actually rendered.
@@ -561,6 +563,13 @@ export class GameScene {
       this.hillGroup?.getObjectByName(name)?.position.set(d.x, d.y, 0);
     this.setStartLight(this.startLight);
   }
+
+  /** Phones take the graphics away from a page in the background. Saying so keeps the
+   *  browser willing to give them back; then everything is built once more. */
+  private readonly onContextLost = (e: Event): void => e.preventDefault();
+  private readonly onContextRestored = (): void => {
+    if (this.built) this.setHill(this.built);
+  };
 
   /** Slopes, buildings, people, mountains: everything that stands still. */
   private buildVenue(built: BuiltHill): void {

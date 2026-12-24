@@ -50,7 +50,6 @@ import { hashString } from '@esj/shared';
 import {
   PAD,
   PAD_ACTIONS,
-  padLabel,
   PadReader,
   stickShift,
   type PadFamily,
@@ -106,6 +105,14 @@ import {
 import { crowdCheer } from '../scene/people-look.ts';
 import { devHook } from './dev-hook.ts';
 import { Show } from './show.ts';
+import {
+  AUTO_LEVELS,
+  AutoQuality,
+  handLabel,
+  isTouchDevice,
+  TouchStick,
+  type Hand,
+} from './touch.ts';
 import { startTeamEvent, isTeamKind } from './team.ts';
 import {
   bookChampEvent,
@@ -397,6 +404,7 @@ const MENU_COMMANDS: Partial<Record<number, PadCommand>> = {
  * @esj/sim — the engine only drives it and renders the states.
  */
 export class GameEngine {
+  private readonly mount: HTMLElement;
   private readonly scene: GameScene;
   private readonly input: InputController;
   private readonly builtCache = new Map<string, BuiltHill>();
@@ -465,8 +473,8 @@ export class GameEngine {
   /** Headwind over the slope, smoothed as a jury reads it. */
   private barWind = 0;
   private goArmed = false;
-  /** The menu is open: the green waits for the player to finish reading. */
-  menuOpen = false;
+  /** The player is busy with a menu, the boards or turning the phone: the green waits. */
+  busy = false;
   /** When the room started waiting for this parked pilot (performance.now). */
   private mpParkedMs: number | null = null;
   private readonly attitude = new AttitudeHold();
@@ -586,10 +594,17 @@ export class GameEngine {
   private ribbonShown = false;
 
   constructor(mount: HTMLElement, hillId = 'proto-100') {
+    this.mount = mount;
     this.hillId = hillId;
     this.scene = new GameScene(mount);
     this.quality = readQuality();
     this.tweaks = readGraphics();
+    if (isTouchDevice() && readPref('esj-quality') === null) {
+      this.auto = AutoQuality.decode(readPref('esj-auto-quality'));
+      const l = AUTO_LEVELS[this.auto.level]!;
+      this.quality = l.quality;
+      this.tweaks = { ...this.tweaks, renderScale: l.renderScale };
+    }
     this.applyGraphics();
     this.scene.setHill(this.built());
     this.scene.setTakeoffGate(this.profile().takeoff.idealLeadM);
@@ -621,7 +636,10 @@ export class GameEngine {
     this.bindings = readBindings();
     this.controlPrefs = readControlPrefs(safeStorage(), import.meta.env.DEV);
     this.input = new InputController(this.bindings, {
-      onKeyboard: () => this.setPad(null),
+      onKeyboard: () => {
+        this.setPad(null);
+        this.setTouch(false);
+      },
       onRestart: () => (this.show.onAir ? this.show.skipAll() : this.restart()),
       onCycleCamera: () => this.cycleCamera(),
       onSetCamera: (i) => this.setCamera(i),
@@ -639,6 +657,10 @@ export class GameEngine {
     this.input.attach();
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerdown', this.onPointerDown);
+    mount.addEventListener('pointerdown', this.onHillDown);
+    window.addEventListener('pointermove', this.onHillMove);
+    window.addEventListener('pointerup', this.onHillUp);
+    window.addEventListener('pointercancel', this.onHillUp);
     this.flightControl = readFlightControl();
     this.difficulty = readDifficulty();
     this.assist = readAssist();
@@ -773,6 +795,8 @@ export class GameEngine {
     this.raf = requestAnimationFrame(this.frame);
     // Audio needs a user gesture (autoplay policy); M toggles sound.
     for (const g of GESTURES) window.addEventListener(g, this.onGesture);
+    window.addEventListener('pointerup', this.keepAwake);
+    document.addEventListener('visibilitychange', this.keepAwake);
     if (import.meta.env.DEV) {
       window.__esj = devHook(this);
     }
@@ -784,11 +808,24 @@ export class GameEngine {
     this.input.detach();
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointerup', this.keepAwake);
+    document.removeEventListener('visibilitychange', this.keepAwake);
+    void this.wake?.release();
+    this.mount.removeEventListener('pointerdown', this.onHillDown);
+    window.removeEventListener('pointermove', this.onHillMove);
+    window.removeEventListener('pointerup', this.onHillUp);
+    window.removeEventListener('pointercancel', this.onHillUp);
     this.dropGestures();
     this.audio.dispose();
     this.mp.dispose();
     this.scene.dispose();
     delete window.__esj;
+  }
+
+  /** What the primary key does after a landing, for a button. */
+  goOn(): void {
+    if (this.show.onAir) this.show.skipOne();
+    else this.restart();
   }
 
   /** Fairness rule: a room match grants ONE attempt per turn.
@@ -980,7 +1017,7 @@ export class GameEngine {
       this.light,
       Math.abs(this.barWind - middle) <= corridorMs(hill),
       // An open menu holds the green: nobody is sent off while reading.
-      this.menuOpen && this.light.color === 'green' ? 0 : dt,
+      this.busy && this.light.color === 'green' ? 0 : dt,
     );
     if (this.light.color !== was) {
       this.scene.setStartLight(this.light.color);
@@ -1017,7 +1054,7 @@ export class GameEngine {
       corridor: [middle - half, middle + half],
       light: l && {
         color: l.color,
-        leftS: l.color === 'green' && !this.menuOpen ? Math.max(0, LIGHT.greenS - l.ageS) : null,
+        leftS: l.color === 'green' && !this.busy ? Math.max(0, LIGHT.greenS - l.ageS) : null,
       },
       armed: this.goArmed,
     };
@@ -1933,6 +1970,11 @@ export class GameEngine {
   }
 
   setQuality(tier: QualityTier): void {
+    if (this.auto) {
+      // The player has decided: nothing is adjusted behind their back any more.
+      this.auto = null;
+      this.tweaks = { ...this.tweaks, renderScale: 'auto' };
+    }
     this.quality = tier;
     this.applyGraphics();
     this.persistGraphics();
@@ -2717,14 +2759,97 @@ export class GameEngine {
     if (this.pad === pad) return;
     this.pad = pad;
     if (pad === null) this.padLift = 0;
+    else this.touch = false;
     this.notify();
   }
 
-  private readonly onPointerDown = (): void => this.setPad(null);
+  // ── Touch (Phase 21, ADR-0023) ────────────────────────────────────────────
+
+  /** The player uses their fingers: hints, buttons and the lean follow. */
+  private touch = isTouchDevice();
+  private readonly finger = new TouchStick();
+  private fingerY = 0;
+
+  private setTouch(on: boolean): void {
+    if (this.touch === on) return;
+    this.touch = on;
+    if (on) this.pad = null;
+    else this.finger.reset();
+    this.notify();
+  }
+
+  /** What is in the player's hands, when it is not a keyboard. */
+  private hand(): Hand | null {
+    return this.pad ?? (this.touch ? 'touch' : null);
+  }
+
+  /** Lean of a stick or a finger, −1..1; null while keys or the mouse are in use. */
+  private stickLean(): number | null {
+    return this.pad !== null ? this.padLift : this.touch ? this.finger.lift : null;
+  }
+
+  /** The big button, or a tap on the hill: go is not among its jobs. */
+  tapPrimary(down: boolean): void {
+    if (down && !this.atStart) this.input.fire('crouch');
+    else this.input.release('crouch');
+  }
+
+  private readonly onHillDown = (e: PointerEvent): void => {
+    if (e.pointerType !== 'touch') return;
+    this.setTouch(true);
+    if (this.show.onAir || this.theater || this.atStart) return;
+    this.fingerY = e.clientY;
+    const second = this.finger.active;
+    this.finger.begin(e.pointerId, e.clientY, window.innerHeight);
+    // On the inrun a tap is the takeoff; in the air one finger flies, a second one lands.
+    if (this.curr.phase === 'inrun' || second) this.input.fire('crouch');
+  };
+  private readonly onHillMove = (e: PointerEvent): void => {
+    if (e.pointerType !== 'touch') return;
+    this.fingerY = e.clientY;
+    if (this.curr.phase === 'flight') this.finger.move(e.pointerId, e.clientY);
+  };
+  private readonly onHillUp = (e: PointerEvent): void => {
+    if (e.pointerType !== 'touch') return;
+    this.finger.end(e.pointerId);
+    this.input.release('crouch');
+  };
+
+  /** Phones find their own quality until the player chooses one. */
+  private auto: AutoQuality | null = null;
+
+  private applyAuto(): void {
+    if (!this.auto) return;
+    const l = AUTO_LEVELS[this.auto.level]!;
+    this.quality = l.quality;
+    this.tweaks = { ...this.tweaks, renderScale: l.renderScale };
+    this.applyGraphics();
+    storePref('esj-auto-quality', this.auto.encode());
+  }
+
+  /** The screen of a phone stays lit while the page is in front. */
+  private wake: WakeLockSentinel | null = null;
+  private readonly keepAwake = (): void => {
+    if (!this.touch || document.visibilityState !== 'visible' || this.wake) return;
+    // Only over https; elsewhere the phone keeps its own habits.
+    void navigator.wakeLock
+      ?.request('screen')
+      .then((lock) => {
+        this.wake = lock;
+        lock.addEventListener('release', () => (this.wake = null));
+      })
+      .catch(() => undefined);
+  };
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    this.setPad(null);
+    this.setTouch(e.pointerType === 'touch');
+  };
 
   /** Label of an action on whatever the player is holding. */
   private keyName(action: BindAction): string {
-    return (this.pad && padLabel(action, this.pad)) ?? labelList(this.bindings, action);
+    const hand = this.hand();
+    return (hand && handLabel(action, hand)) ?? labelList(this.bindings, action);
   }
 
   private readPad(dt: number): void {
@@ -2941,15 +3066,16 @@ export class GameEngine {
         cmd.takeoff = true;
         this.takeoffPressed = true;
       }
+      const lean = this.stickLean();
       if (this.curr.balanceDeg !== undefined) {
         // Phase 8: the player shifts their weight; nothing holds the attitude.
         if (this.curr.takeoffPending || this.curr.tumble !== 0) {
           this.weightShift = 0;
         } else {
           this.weightShift =
-            this.pad !== null && !held.pitchUp && !held.pitchDown
-              ? stickShift(this.weightShift, this.padLift, SIM_DT)
-              : this.pad !== null || this.balanceControl === 'keys'
+            lean !== null && !held.pitchUp && !held.pitchDown
+              ? stickShift(this.weightShift, lean, SIM_DT)
+              : lean !== null || this.balanceControl === 'keys'
                 ? keyShift(this.weightShift, held.pitchUp, held.pitchDown, SIM_DT)
                 : mouseShift(this.pointerNy, this.curr.balanceRateDegS ?? 0);
         }
@@ -2960,14 +3086,14 @@ export class GameEngine {
         this.followLoop.setPitchRate(this.profile().stability.pitchRateDegS);
         cmd.pitch = this.followLoop.update(
           alphaAimFromPointer(
-            this.pad ? 0.5 - this.padLift * 0.25 : this.pointerNy,
+            lean !== null ? 0.5 - lean * 0.25 : this.pointerNy,
             this.curr.styleBandDeg,
           ),
           (this.curr.alphaRad * 180) / Math.PI,
           SIM_DT,
         );
       } else if (this.flightControl === 'drag') {
-        cmd.pitch = this.pad ? this.padLift : dragPitchCmd(this.pointerVel.velocityUpPxS);
+        cmd.pitch = lean ?? dragPitchCmd(this.pointerVel.velocityUpPxS);
       } else if (this.flightControl === 'hold') {
         // Phase 7 attitude hold: keys trim a held attitude target and the
         // delay-safe follow loop flies the skis there (review P8).
@@ -2980,8 +3106,8 @@ export class GameEngine {
           }
           const stab = this.profile().stability;
           const target = this.attitude.update(
-            held.pitchUp || this.padLift > 0.3,
-            held.pitchDown || this.padLift < -0.3,
+            held.pitchUp || (lean ?? 0) > 0.3,
+            held.pitchDown || (lean ?? 0) < -0.3,
             SIM_DT,
             stab.stallAlphaDeg,
           )!;
@@ -2989,7 +3115,7 @@ export class GameEngine {
           cmd.pitch = this.followLoop.update(target, (this.curr.alphaRad * 180) / Math.PI, SIM_DT);
         }
       } else {
-        cmd.pitch = this.padLift || (held.pitchUp ? 1 : 0) + (held.pitchDown ? -1 : 0);
+        cmd.pitch = lean || (held.pitchUp ? 1 : 0) + (held.pitchDown ? -1 : 0);
       }
       // Phase 7: the V opens on its own right after takeoff unless the
       // player chose manual V (the runner's timing: bots fly the same V).
@@ -3030,6 +3156,7 @@ export class GameEngine {
     for (const e of events) {
       if (e.kind === 'takeoff') {
         this.takeoffT = e.timeS;
+        this.finger.recentre(this.fingerY);
         this.followLoop.reset();
         const errMs = Math.round(e.timingErrorS * 1000);
         this.takeoff = {
@@ -3131,6 +3258,7 @@ export class GameEngine {
           this.rec = null;
           this.fileDaily(this.lastReplay);
         }
+        if (this.auto?.settle()) this.applyAuto();
         this.mpAutoSubmit();
         this.show.schedule(2500);
         this.notify();
@@ -3587,6 +3715,8 @@ export class GameEngine {
       show: this.show.view(),
       showDue: this.show.due,
       pad: this.pad,
+      hand: this.hand(),
+      touch: this.touch,
       showLevel: this.show.level,
       leadM: this.show.leadM,
       season: this.seasonView(),
@@ -3732,6 +3862,7 @@ export class GameEngine {
     const dt = Math.min((now - this.lastFrameMs) / 1000, 0.25);
     this.lastFrameMs = now;
     if (dt > 0) this.fps = this.fps * 0.92 + (1 / dt) * 0.08;
+    if (this.auto && !this.atStart && this.curr.phase !== 'stopped') this.auto.frame(dt);
     this.pointerVel.tick(dt);
     this.readPad(dt);
     this.processPrimary();

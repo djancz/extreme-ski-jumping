@@ -1,6 +1,7 @@
 import type { GameEngine, HudSnapshot } from '../game/engine.ts';
 import type { BindAction } from '../game/bindings.ts';
 import { StartGate } from './StartGate.tsx';
+import { TurnHint } from './Touch.tsx';
 import { t } from '../i18n.ts';
 
 /** The card on the start bar: the hill, what to press, and the go button. */
@@ -8,10 +9,13 @@ export function StartCard({
   s,
   engine,
   kb,
+  upright = false,
 }: {
   s: HudSnapshot;
   engine: GameEngine;
   kb: (a: BindAction) => string;
+  /** A phone held upright: first it has to be turned. */
+  upright?: boolean;
 }) {
   const later = (s.tour?.stageIdx ?? 0) > 0 || s.meetRound > 1;
   return (
@@ -59,9 +63,11 @@ export function StartCard({
       {/* From the second round on nobody needs to be told the keys. */}
       {!later && (
         <ul>
-          <li>
-            <kbd>{kb('crouch')}</kbd> {t('push off the bar')}
-          </li>
+          {!s.touch && (
+            <li>
+              <kbd>{kb('crouch')}</kbd> {t('push off the bar')}
+            </li>
+          )}
           {s.training?.balance ? (
             <li>{t('the takeoff is automatic — only balance counts')}</li>
           ) : (
@@ -74,7 +80,7 @@ export function StartCard({
           )}
           <li>
             {s.balanceOn ? (
-              s.balanceControl === 'keys' || s.pad ? (
+              s.balanceControl === 'keys' || s.hand ? (
                 <>
                   <kbd>{kb('pitchUp')}</kbd> <kbd>{kb('pitchDown')}</kbd>{' '}
                   {t('keep your balance in the air')}
@@ -84,7 +90,7 @@ export function StartCard({
                   <kbd>{t('Mouse')}</kbd> {t('up and down to keep your balance in the air')}
                 </>
               )
-            ) : !s.pad && (s.flightControl === 'follow' || s.flightControl === 'drag') ? (
+            ) : !s.hand && (s.flightControl === 'follow' || s.flightControl === 'drag') ? (
               <>
                 <kbd>{t('Mouse')}</kbd>{' '}
                 {s.flightControl === 'follow'
@@ -99,11 +105,14 @@ export function StartCard({
             )}
           </li>
           <li>
-            <kbd>{kb('crouch')}</kbd> {t('just before touchdown — telemark')}
+            <kbd>{s.touch ? t('Telemark') : kb('crouch')}</kbd>{' '}
+            {t('just before touchdown — telemark')}
           </li>
         </ul>
       )}
-      {s.daily?.left === 0 ? (
+      {upright && s.daily?.left !== 0 ? (
+        <TurnHint />
+      ) : s.daily?.left === 0 ? (
         <p className="sc-done" data-testid="hud-daily-done">
           {s.daily.isToday
             ? t('Three attempts are all there is. The next hill waits tomorrow.')
@@ -114,8 +123,12 @@ export function StartCard({
           {s.startGate?.light && s.startGate.light.color !== 'green'
             ? s.startGate.armed
               ? t('Wait after all')
-              : t('{key} — go on green', { key: kb('crouch') })
-            : t('Press {key} to go', { key: kb('crouch') })}
+              : s.touch
+                ? t('Go on green')
+                : t('{key} — go on green', { key: kb('crouch') })
+            : s.touch
+              ? t('Go!')
+              : t('Press {key} to go', { key: kb('crouch') })}
         </button>
       )}
     </div>
