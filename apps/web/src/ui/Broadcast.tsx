@@ -94,7 +94,7 @@ export function Broadcast({
                   className={`theater-btn ${show.speed === v ? 'active' : ''}`}
                   data-testid={`tv-speed-${v}`}
                   aria-pressed={show.speed === v}
-                  onClick={() => engine.setShowSpeed(v)}
+                  onClick={() => engine.show.setSpeed(v)}
                 >
                   {v}×
                 </button>
@@ -106,7 +106,7 @@ export function Broadcast({
               aria-label={t("Rivals' jumps")}
               data-testid="tv-level"
               value={s.showLevel}
-              onChange={(e) => engine.setShowLevel(e.target.value)}
+              onChange={(e) => engine.show.setLevel(e.target.value)}
             >
               <option value="all">{t('show all of them')}</option>
               <option value="key">{t('only the important ones')}</option>
@@ -117,7 +117,7 @@ export function Broadcast({
             type="button"
             className="theater-btn"
             data-testid="tv-skip"
-            onClick={() => engine.skipShown()}
+            onClick={() => engine.show.skipOne()}
           >
             {t('Next jump')} <kbd>{skipKey}</kbd>
           </button>
@@ -125,7 +125,7 @@ export function Broadcast({
             type="button"
             className="theater-btn"
             data-testid="tv-skip-all"
-            onClick={() => engine.skipShow()}
+            onClick={() => engine.show.skipAll()}
           >
             {s.score === null ? t('Straight to me') : t('Straight to the result')}{' '}
             <kbd>{allKey}</kbd>
