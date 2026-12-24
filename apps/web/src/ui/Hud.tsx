@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AssistLevel, ProfileId } from '@esj/sim';
 import { drillsFor, type DrillId } from '../game/drills.ts';
 import { BALANCE_LEVELS, BALANCE_PASS_SHARE, PASSES_TO_ADVANCE } from '../game/balance-drill.ts';
@@ -400,8 +400,19 @@ function TourBoard({ tour, you }: { tour: NonNullable<HudSnapshot['tour']>; you:
   const wide = tour.showOverall || tour.cutTo === null;
   const me = tour.rows.find((r) => r.isPlayer) ?? null;
   const cut = tourCutIdx(tour);
-  const line = (list: TourRowView[]) =>
-    list.map((r) => <TourRowLine key={r.name} r={r} you={you} showTotal={wide} />);
+  const list = useRef<HTMLDivElement>(null);
+  const myRank = me?.revealed ? me.rank : null;
+  // Forty rows do not fit: once the jump is in, the list shows the player's row.
+  useLayoutEffect(() => {
+    const box = list.current;
+    if (!box) return;
+    const row = myRank === null ? null : box.querySelector<HTMLElement>('.me-you');
+    box.scrollTop = row
+      ? row.offsetTop - box.offsetTop - (box.clientHeight - row.offsetHeight) / 2
+      : 0;
+  }, [myRank, tour.stageLabel, tour.phase]);
+  const line = (rows: TourRowView[]) =>
+    rows.map((r) => <TourRowLine key={r.name} r={r} you={you} showTotal={wide} />);
   return (
     <div className={`tour ${wide ? 'to-wide' : ''}`} data-testid="hud-tour">
       <h3>
@@ -422,22 +433,24 @@ function TourBoard({ tour, you }: { tour: NonNullable<HudSnapshot['tour']>; you:
           {tour.message}
         </p>
       )}
-      {line(tour.rows.slice(0, cut))}
-      {tour.cutTo !== null && (
-        <p className="to-cut">{t('— top {top} advance —', { top: tour.cutTo })}</p>
-      )}
-      {line(tour.rows.slice(cut))}
-      <div className="to-ghosts" data-testid="hud-tour-ghosts">
-        <p className="to-ghost-note">{tour.ghostNote}</p>
-        {tour.ghosts.map((g, i) => (
-          <p className="to-ghost-line" key={`${g.pilot}-${i}`}>
-            {`${g.pilot} — ${fx(g.distanceM, 1)} m · ${t('{pts} pts', { pts: fx(g.points, 1) })}${
-              g.outcome !== 'landed' ? ` · ${outcomeWord(g.outcome)}` : ''
-            }`}
-          </p>
-        ))}
+      <div className="to-list" ref={list} data-testid="hud-tour-list">
+        {line(tour.rows.slice(0, cut))}
+        {tour.cutTo !== null && (
+          <p className="to-cut">{t('— top {top} advance —', { top: tour.cutTo })}</p>
+        )}
+        {line(tour.rows.slice(cut))}
+        <div className="to-ghosts" data-testid="hud-tour-ghosts">
+          <p className="to-ghost-note">{tour.ghostNote}</p>
+          {tour.ghosts.map((g, i) => (
+            <p className="to-ghost-line" key={`${g.pilot}-${i}`}>
+              {`${g.pilot} — ${fx(g.distanceM, 1)} m · ${t('{pts} pts', { pts: fx(g.points, 1) })}${
+                g.outcome !== 'landed' ? ` · ${outcomeWord(g.outcome)}` : ''
+              }`}
+            </p>
+          ))}
+        </div>
+        <p className="to-foot">{t('AI field — simulated athletes, deterministic per event')}</p>
       </div>
-      <p className="to-foot">{t('AI field — simulated athletes, deterministic per event')}</p>
     </div>
   );
 }

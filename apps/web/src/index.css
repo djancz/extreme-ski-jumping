@@ -855,7 +855,8 @@ body {
   text-align: right;
   font-weight: 600;
 }
-.meet .me-you {
+.meet .me-you,
+.tour .me-you {
   color: var(--esj-warn);
   font-weight: 700;
 }
@@ -874,9 +875,10 @@ body {
 
 /* M36 tournament board — same family as .meet, tall field scrolls. */
 .tour {
+  display: flex;
+  flex-direction: column;
   width: 264px;
   max-height: 46vh;
-  overflow-y: auto;
   background: var(--esj-panel);
   border-radius: 12px;
   padding: 10px 14px;
@@ -973,6 +975,12 @@ body {
 }
 /* M38 ghost guests on the tournament board — verified MP jumps, dashed framing
    to read as "against the board", never as competing rows. */
+/* The result line above stays in place, only the field scrolls. */
+.tour .to-list {
+  min-height: 0;
+  margin-top: 4px;
+  overflow-y: auto;
+}
 .tour .to-ghosts {
   border-top: 1px dashed rgba(255, 255, 255, 0.25);
   margin-top: 4px;

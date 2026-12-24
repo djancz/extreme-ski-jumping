@@ -198,7 +198,7 @@ stronger takeoff, milder gusts), `extreme` (fictional-hill physics with optional
    Phase 14 shows an event as television does. The rivals before the player jump one after the other in
    start order, then the player, then the player's takeoff and landing in slow motion, then the rest.
    A rival's jump on screen is the very jump on the board, flown again from the same seeds. The board
-   lists only what has been on the air. Space goes on to the next jump, `R` straight to the player's
+   lists only what has been on the air and, once the player has jumped, opens at their row. Space goes on to the next jump, `R` straight to the player's
    turn; the menu can cut the show down to the important jumps or switch it off. A bright line on the
    slope marks the distance that takes the lead: the leader's points, a clean landing with marks of 18
    and the wind of the moment.
