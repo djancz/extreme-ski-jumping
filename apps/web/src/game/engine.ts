@@ -817,6 +817,7 @@ export class GameEngine {
       this.ghost = null;
       this.ghostDeltaM = null;
     }
+    if (id !== this.hillId) this.comp = null; // the rivals jumped on the other hill
     this.hillId = id;
     this.scene.setHill(this.built());
     // 'auto' weather is per-hill identity — restage after the swap.
@@ -938,6 +939,7 @@ export class GameEngine {
   }
 
   setProfile(id: ProfileId): void {
+    if (id !== this.profileId) this.comp = null; // the rivals flew by the other physics
     this.profileId = id;
     storePref('esj-physics', id);
     if (this.drill === 'balance' && this.profile().balance === undefined) this.drill = 'takeoff-k';
@@ -1654,7 +1656,11 @@ export class GameEngine {
       this.notify();
       return;
     }
-    if (file.header.hillId !== this.hillId) this.setHill(file.header.hillId);
+    if (file.header.hillId !== this.hillId) {
+      // An event keeps its hill: only the scene travels to the recording.
+      if (this.tour || this.comp) this.setSceneHill(file.header.hillId);
+      else this.setHill(file.header.hillId);
+    }
     this.ghost?.reset(); // the ghost waits for a live takeoff, not a playback
     this.theater = new ReplayTheater(file);
     this.dressAs(file.header);
@@ -1671,6 +1677,8 @@ export class GameEngine {
     window.removeEventListener('keydown', this.onTheaterKey);
     if (!was) return;
     this.scene.setReplayTrail(null);
+    const live = this.liveKey !== null && this.liveHillId !== this.hillId;
+    this.setSceneHill(live ? this.liveHillId : null);
     this.dressJumper();
     this.curr = this.sim.getState(); // hand the scene back to the live sim
     this.prev = this.curr;
