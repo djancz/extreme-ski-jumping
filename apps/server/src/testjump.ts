@@ -14,7 +14,14 @@ import {
   ReplayRecorder,
   type ReplayFile,
 } from '@esj/replay';
-import { createSimulation, type PlayerCommand, type ProfileId } from '@esj/sim';
+import {
+  ABILITY_KEYS,
+  abilityTag,
+  createSimulation,
+  type Abilities,
+  type PlayerCommand,
+  type ProfileId,
+} from '@esj/sim';
 import type { ScoreClaim } from '@esj/net';
 
 const RAD_TO_DEG = 180 / Math.PI;
@@ -33,6 +40,7 @@ export function genuineJump(
     profileId?: ProfileId;
     assist?: 'off' | 'standard' | 'beginner';
     seed?: number;
+    abilities?: Abilities;
     /** 'sine' flies actively (safe margins); 'hold' lands borderline;
      *  'saw' is a determined human keyboard: full pitch reversals ~4×/s
      *  with pulsing V — the flight the Phase-4 gate refusal was about;
@@ -47,7 +55,8 @@ export function genuineJump(
   const seed = opts.seed ?? 1;
   const hill = getHill(hillId);
   const windSeed = 1000 + seed;
-  const sim = createSimulation({ hill, profileId, windSeed, tickRateHz: 240, assist });
+  const { abilities } = opts;
+  const sim = createSimulation({ hill, profileId, windSeed, tickRateHz: 240, assist, abilities });
   const rec = new ReplayRecorder(
     {
       hillId,
@@ -56,8 +65,16 @@ export function genuineJump(
       snapshotEveryTicks: 60,
       windSeed,
       configHash: hashString(
-        configHashString({ hillId, profileId, tickRateHz: 240, windSeed, assist }),
+        configHashString({
+          hillId,
+          profileId,
+          tickRateHz: 240,
+          windSeed,
+          assist,
+          abilities: abilityTag(abilities),
+        }),
       ),
+      ...(abilities ? { abilities: ABILITY_KEYS.map((k) => abilities[k]) } : {}),
     },
     60,
   );

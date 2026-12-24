@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { CLASSIC_FULL } from './storage.ts';
+
+test.use({ storageState: CLASSIC_FULL });
 
 /**
  * M41 advanced graphics: granular overrides live on top of the tier preset,
@@ -39,7 +42,7 @@ const probe = (page: Page): Promise<Probe | undefined> =>
 async function openGame(page: Page): Promise<void> {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj, null, {
-    timeout: 30_000,
+    timeout: 90_000,
   });
 }
 
@@ -48,6 +51,8 @@ async function openAdvanced(page: Page): Promise<void> {
 }
 
 test.describe('advanced graphics options (M41)', () => {
+  // The full medium picture, drawn in software: every click waits for frames.
+  test.describe.configure({ timeout: 300_000 });
   test('tweaks reach the renderer and the honest chip follows them', async ({ page }) => {
     await openGame(page);
     const base = await probe(page);

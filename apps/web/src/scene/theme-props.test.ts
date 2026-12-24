@@ -27,6 +27,8 @@ describe('themes of the fictional places (Phase 8)', () => {
       const edge = built.tableEdge.x;
       const hsX = built.poly.atS(built.poly.marks.hsPointS).x;
       const v = new THREE.Vector3();
+      // Collected and judged once per hill: a million expect() calls took seconds.
+      const wrong: string[] = [];
       g.updateMatrixWorld(true);
       g.traverse((o) => {
         const geo = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
@@ -34,15 +36,16 @@ describe('themes of the fictional places (Phase 8)', () => {
         const p = geo.getAttribute('position');
         for (let i = 0; i < p.count; i++) {
           v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
-          expect(Number.isFinite(v.x + v.y + v.z), `${def.id} ${o.name}`).toBe(true);
+          if (!Number.isFinite(v.x + v.y + v.z)) wrong.push(`${o.name} is not finite`);
           // Heat over the vents crosses the track on purpose; lava stays on the ground.
           if (o.name === 'embers' || o.name === 'lava-channel' || o.name === 'vents') continue;
           if (v.x < edge || v.x > hsX) continue;
           const above = v.y - built.poly.atX(v.x).y;
           if (above > 60 || above < -4) continue; // sky, or underground
-          expect(v.z < -9 || v.z > 60, `${def.id} ${o.name} at z=${v.z.toFixed(1)}`).toBe(true);
+          if (!(v.z < -9 || v.z > 60)) wrong.push(`${o.name} at z=${v.z.toFixed(1)}`);
         }
       });
+      expect(wrong, def.id).toEqual([]);
     }
   });
 

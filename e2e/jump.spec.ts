@@ -292,27 +292,28 @@ test.describe('playable prototype — full jump loop', () => {
         `fps=${last?.fps.toFixed(0)} headless-swiftshader`,
     );
 
-    // Restart must be instant. The wall-clock budget is 1.5 s with 50 ms
-    // polling because the measurement includes CDP roundtrips and scheduler
-    // delay: a load-24 CPU spike on this box measured 1066 ms for a sim-side
-    // restart that is logically immediate (2026-12-09).
-    const t0 = Date.now();
-    let inrunAt = 0;
+    // Restart must be instant: when the key press has been handled, the jumper is
+    // back on the inrun. Measured inside the page, because the way there and back
+    // depends on how busy the machine is, not on the game.
+    await page.evaluate(() => {
+      const w = window as unknown as EsjWindow & { __restart?: { phase: string; ms: number } };
+      let from = 0;
+      window.addEventListener('keydown', () => (from = performance.now()), {
+        capture: true,
+        once: true,
+      });
+      window.addEventListener(
+        'keydown',
+        () => (w.__restart = { phase: w.__esj!.probe().phase, ms: performance.now() - from }),
+        { once: true },
+      );
+    });
     await page.keyboard.press('r');
-    await expect
-      .poll(
-        () =>
-          probe(page).then((p) => {
-            if (p?.phase === 'inrun') {
-              inrunAt = Date.now();
-              return true;
-            }
-            return false;
-          }),
-        { timeout: 2_000, intervals: [50] },
-      )
-      .toBe(true);
-    expect(inrunAt - t0).toBeLessThan(1_500);
+    const restarted = await page.evaluate(
+      () => (window as unknown as { __restart: { phase: string; ms: number } }).__restart,
+    );
+    expect(restarted.phase).toBe('inrun');
+    expect(restarted.ms).toBeLessThan(1_000);
     const fresh = await probe(page);
     expect(fresh?.takeoffAgeS).toBeNull();
     expect(fresh?.distanceM).toBe(0);
@@ -330,7 +331,7 @@ test.describe('playable prototype — full jump loop', () => {
     await expect(meet).toBeVisible();
     await expect(meet.locator('p')).toHaveCount(6); // 5 bots + player placeholder
     const meetText = await meet.innerText();
-    expect(meetText).toContain('Solheim');
+    expect(meetText).toContain('Embracher'); // the leader of the men's field
     expect(meetText).toContain('YOU');
 
     const { last } = await flyJump(page, { shots: false });

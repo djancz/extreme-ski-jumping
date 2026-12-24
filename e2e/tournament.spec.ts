@@ -270,6 +270,9 @@ test.describe('four hills tournament (M36)', { tag: '@heavy' }, () => {
       .poll(async () => (await tour(page))?.phase, { timeout: 15_000 })
       .toBe('eliminated');
     await expect(page.getByTestId('hud-tour-msg')).toContainText('Did not qualify');
+    // Near the end of 41 rows: the list has moved to the player's own, under the verdict.
+    await expect(page.getByTestId('hud-tour-list').locator('.me-you')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('hud-tour-msg')).toBeInViewport();
     // The hill stays put — an eliminated event does not advance.
     expect(await page.getByTestId('hud-hill-select').inputValue()).toBe('oberstdorf-137');
 

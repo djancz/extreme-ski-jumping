@@ -4,3 +4,4 @@ export * from './aero.ts';
 export * from './band.ts';
 export * from './landing.ts';
 export * from './sim.ts';
+export * from './abilities.ts';

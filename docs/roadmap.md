@@ -1119,6 +1119,57 @@ Scope: a Czech option, heavy tests that do not depend on the host, and a drill p
 - [x] **WP20 — Czech interface** (ADR-0018).
 - [x] **WP21 — Balance only drill** with five wind levels.
 
+## Phase 11 — People, the jumper and the look of winter (2026-12-23)
+
+Scope: spectators that look like people, a jumper the player can dress, and a believable winter.
+
+- [x] **WP22 — people**: figures with clothes, flags and moods, animated in the vertex shader; coaches,
+      judges, camera crews, hill crew and fans along the run-out.
+- [x] **WP23 — winter**: ragged spruces, per-pixel snow, a sky with clouds and stars, neutral tone
+      mapping with all lights retuned.
+- [x] **WP24 — the jumper**: a modelled body dressed from `JumperLook`, cast shadow, ski tracks and
+      spray, the "My jumper" editor with a turntable.
+
+## Phase 12 — Real surroundings (2026-12-23)
+
+Scope: every real hill in its real land, recognisable at a glance (ADR-0019).
+
+- [x] **WP25 — terrain** from the Copernicus elevation model, baked per hill, drawn in a pass of its
+      own; towns, lakes, woods.
+- [x] **WP26 — venues as data**: position, bearing, landmarks, inrun types, neighbouring jumps, lifts.
+- [x] **WP27 — opening flight** over the venue.
+
+## Phase 13 — Athletes and abilities (2026-12-23)
+
+Scope: choose who to jump as, and rivals who differ (ADR-0020).
+
+- [x] **WP28 — the field**: fifty men and forty women with altered names, looks and traits of their own;
+      renaming, names as a file.
+- [x] **WP29 — abilities**: four zero-sum traits in the simulation, balanced by a gate, carried through
+      replays, config hash and the server's re-simulation.
+- [x] **WP30 — boards per jumper**, rooms on equal terms by default, new careers on the new field.
+
+## Phase 14 — The event as a broadcast, World Cup season (2026-12-23)
+
+Scope: see the rivals jump, know what it takes to lead, and jump a whole winter.
+
+- [x] **WP31 — broadcast**: rivals' jumps flown again in start order with camera cuts, at 1×, 2× or 4×,
+      one by one or straight to the player; all, only the important ones, or none.
+- [x] **WP32 — graphics on screen**: name plate, result with judges' marks, leaders so far; the board
+      never shows a jump that has not been on the air. The line to beat on the slope.
+- [x] **WP33 — slow motion** of the player's takeoff and landing after their jump.
+- [x] **WP34 — World Cup season**: twenty events on the real hills, fifty men or forty women, thirty in the
+      second round, points for thirty places, the Four Hills counted on their own.
+
+## Phase 15 — Evening competitions, controllers (2026-12-23)
+
+Scope: jump under floodlights, and with a gamepad in hand.
+
+- [x] **WP35 — evening**: the hill in the light of its masts, dark around it, stars, lit windows and
+      towns, floodlit landmarks; eight events of the season are held in the evening.
+- [x] **WP36 — controllers**: the browser's standard layout; one button goes, jumps and lands, the stick
+      balances smoothly, the cross walks the menus; hints name the buttons in hand. No vibration.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

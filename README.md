@@ -6,14 +6,15 @@ A modern, browser-based 3D ski jumping game combining research-grounded flight p
 competitive multiplayer and deliberately absurd extreme hills — from a 20-meter rookie
 training slope to a 5-kilometer leap into the abyss.
 
-> **Status: M44 feature-complete (2026-12-21), Phase 7 quality pass on top** — playable
-> single-player jumping with calibrated physics, career/tournament modes, replays and
-> ghosts, and an authoritative multiplayer server; Phase 7 reworked controls, the jumper,
-> the venue, cameras and the HUD after a critical review. See
+> **Status: playable, Phases 7–15 done (2026-12-23)** — calibrated single-player jumping,
+> a World Cup season and other events shown as a broadcast, evening competitions, replays
+> and ghosts, and an authoritative multiplayer server. The real hills stand in their real
+> land. Keyboard, mouse or game controller; English and Czech. See
 > [docs/roadmap.md](docs/roadmap.md) for milestone history.
 >
 > Hill names and FIS-style scoring are factual references only; this project is not
-> affiliated with or endorsed by FIS or any venue.
+> affiliated with or endorsed by FIS, any venue or any athlete. The names in the field are
+> altered (ADR-0020).
 
 ## Quick start
 
@@ -28,7 +29,8 @@ pnpm dev                   # game client → http://localhost:5173
 **Controls (one button):** `SPACE` = go from the start bar · jump at the blue gate (follow
 the timing bar) · telemark on the LAND cue · jump again · `↑ ↓` trim the skis in flight ·
 `R` restart · `C`/`1`–`6` camera · `Esc` menu · `O` debug overlay. The inrun crouch and
-the V open automatically; the classic hold-and-release takeoff, manual V and direct
+the V open automatically. A game controller works too (`A` = `SPACE`, stick = `↑ ↓`, menu
+button = `Esc`). The classic hold-and-release takeoff, manual V and direct
 pitch keys are options under Controls. Hill, mode and physics profile live in the menu.
 
 ## Everyday commands
@@ -53,6 +55,7 @@ apps/
 packages/
   sim/                Core physics simulation — deterministic, headless, zero rendering deps
   hills/              Parametric hill definitions, geometry queries, hill catalog
+  athletes/           Jumpers as data: looks and team kits
   scoring/            Versioned competition rulesets (FIS-style + simplified)
   replay/             Hybrid replay codec: input stream + periodic state snapshots
   shared/             Deterministic PRNG/noise, math, physical constants
@@ -74,7 +77,8 @@ docs/
 - Hills are data, not code. New hills never require new simulation logic.
 - Replays record recorded state — playback never re-derives a jump by hoping floats match
   across browsers.
-- No copyrighted assets. Everything is procedural or CC0/attributed (see ATTRIBUTIONS.md).
+- No copyrighted assets. Everything is procedural, CC0 or open data with its
+  source named (see ATTRIBUTIONS.md; the terrain files have a licence of their own).
 
 ## License
 

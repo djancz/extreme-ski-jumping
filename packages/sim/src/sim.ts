@@ -1,3 +1,4 @@
+import { applyAbilities } from './abilities.ts';
 import {
   airDensity,
   assertFinite,
@@ -192,7 +193,10 @@ export class Simulation {
 
   constructor(cfg: SimConfig) {
     this.hill = buildHill(cfg.hill);
-    this.profile = cloneProfile(cfg.profile ?? PROFILES[cfg.profileId ?? 'realistic']);
+    this.profile = applyAbilities(
+      cloneProfile(cfg.profile ?? PROFILES[cfg.profileId ?? 'realistic']),
+      cfg.abilities,
+    );
     if (cfg.hill.physics) {
       this.profile.gravityScale *= cfg.hill.physics.gravityScale ?? 1;
       this.profile.airDensityScale *= cfg.hill.physics.airDensityScale ?? 1;

@@ -47,6 +47,8 @@ export interface InputQueued {
 }
 
 export interface InputBindings {
+  /** A key was used: the on-screen hints name keys again. */
+  onKeyboard(): void;
   onRestart(): void;
   onCycleCamera(): void;
   onSetCamera(index: number): void;
@@ -59,7 +61,8 @@ export interface InputBindings {
 
 /** Keys a focused control must keep for its own operation (M42 rule 2–3). */
 function controlOwnedKey(target: HTMLElement, code: string): boolean {
-  if (target.matches('button, summary, a[href]')) return code === 'Space' || code === 'Enter';
+  if (target.matches('button, summary, a[href], input[type="color"]'))
+    return code === 'Space' || code === 'Enter';
   if (target.matches('select'))
     return code === 'Enter' || code === 'ArrowUp' || code === 'ArrowDown'; // Space stays GAME
   if (target.matches('input[type="range"]'))
@@ -81,7 +84,7 @@ function isTextEntry(t: EventTarget | null): boolean {
 
 function controlTarget(t: EventTarget | null): HTMLElement | null {
   return t instanceof HTMLElement &&
-    t.matches('button, select, summary, a[href], input[type="range"]')
+    t.matches('button, select, summary, a[href], input[type="range"], input[type="color"]')
     ? t
     : null;
 }
@@ -171,6 +174,7 @@ export class InputController {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
+    this.callbacks.onKeyboard();
     if (isTextEntry(e.target)) return; // the pilot is writing, not jumping
     if (this.capturing) return; // the remap panel owns the keyboard
     const ctrl = controlTarget(e.target);
@@ -188,7 +192,9 @@ export class InputController {
     this.fire(action);
   }
 
-  private fire(action: BindAction): void {
+  /** An action goes down: from a key, or from a controller button. */
+  fire(action: BindAction): void {
+    if (this.capturing) return;
     switch (action) {
       case 'crouch':
         this.held.crouchHeld = true;
@@ -257,6 +263,11 @@ export class InputController {
     // needs (that would eat the button's Space-activation).
     const ctrl = controlTarget(e.target);
     if (!(ctrl && controlOwnedKey(ctrl, e.code))) e.preventDefault();
+    this.release(action);
+  }
+
+  /** An action that can be held is let go. */
+  release(action: BindAction): void {
     switch (action) {
       case 'crouch':
         // Only a release of a REAL hold is the extension cue: a Space lifted

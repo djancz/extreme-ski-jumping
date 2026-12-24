@@ -20,7 +20,16 @@ export interface JumpRecordEntry {
    * tagged history, never ranked — the same honesty rule as assists.
    */
   mode?: string;
+  /** Athlete the jump was made with (Phase 13); absent = the player's own
+   *  jumper, which covers every entry from before there was a choice. */
+  jumper?: string;
+  /** Traits it was flown with, when not the plain ones (`abilityTag`). */
+  traits?: string;
 }
+
+/** Key of the player's own jumper on the boards. */
+export const OWN_JUMPER = 'own';
+export const jumperOf = (e: Pick<JumpRecordEntry, 'jumper'>): string => e.jumper ?? OWN_JUMPER;
 
 const KEY = 'esj.records.v1';
 const CAP = 500;
@@ -95,10 +104,13 @@ export function bestFor(
   entries: JumpRecordEntry[],
   hillId: string,
   profileId: string,
+  /** One jumper's personal best; null = the hill record over all of them. */
+  jumper: string | null = null,
 ): JumpRecordEntry | null {
   let best: JumpRecordEntry | null = null;
   for (const e of entries) {
     if (e.hillId !== hillId || e.profileId !== profileId) continue;
+    if (jumper !== null && jumperOf(e) !== jumper) continue;
     if (!isRankableRecord(e)) continue;
     if (
       !best ||
@@ -111,9 +123,10 @@ export function bestFor(
   return best;
 }
 
+/** A personal best of the jumper who made it. */
 export function isRecord(entries: JumpRecordEntry[], candidate: JumpRecordEntry): boolean {
   if (!isRankableRecord(candidate)) return false; // assisted/quarantined/fallen: never ranked
-  const best = bestFor(entries, candidate.hillId, candidate.profileId);
+  const best = bestFor(entries, candidate.hillId, candidate.profileId, jumperOf(candidate));
   return (
     best === null ||
     candidate.points > best.points ||

@@ -3,11 +3,11 @@ import type { DifficultyTier } from './difficulty.ts';
 import {
   humanIdx,
   overallBoard,
-  RECURRING_RIVALS,
   stageRank,
   type TourState,
   type TournamentProfile,
 } from './tournament.ts';
+import { careerRivals, isFieldKind, type FieldKind } from './rivals.ts';
 import { fx, msg, t } from '../i18n.ts';
 
 /**
@@ -141,7 +141,11 @@ export interface CareerState {
   seasons: CareerSeason[];
   /** Booking/season summary line shown in the panel (survives reload). */
   note: string | null;
+  /** Who races in it; absent = the older circuit, for careers begun with it. */
+  field?: Exclude<FieldKind, 'classic'>;
 }
+
+export const fieldOf = (c: CareerState): FieldKind => c.field ?? 'classic';
 
 /** The weekend an event belongs to — the engine books with exactly this. */
 export interface CareerEventRef {
@@ -179,10 +183,11 @@ export function eventSeed(
   );
 }
 
-export function startCareer(seed: number): CareerState {
+export function startCareer(seed: number, field: FieldKind = 'classic'): CareerState {
   return {
     v: 2,
     seed,
+    ...(field === 'classic' ? {} : { field }),
     seasons: [{ seasonNum: 1, divisionIdx: 0, weekends: [], promoted: null }],
     note: null,
   };
@@ -475,6 +480,7 @@ export function encodeCareer(c: CareerState): string {
   return JSON.stringify({
     v: 2,
     seed: c.seed,
+    ...(c.field ? { field: c.field } : {}),
     note: c.note,
     seasons: c.seasons.map((s) => ({
       seasonNum: s.seasonNum,
@@ -510,6 +516,8 @@ export function isCareerState(c: unknown): c is CareerState {
   const s = c as CareerState;
   if (s.v !== 2 || !Number.isInteger(s.seed) || s.seed < 0) return false;
   if (s.note !== null && typeof s.note !== 'string') return false;
+  if (s.field !== undefined && !(isFieldKind(s.field) && s.field !== ('classic' as FieldKind)))
+    return false;
   if (!Array.isArray(s.seasons) || s.seasons.length === 0) return false;
   let seasonNum = 1;
   let divisionIdx = 0;
@@ -578,8 +586,6 @@ export function decodeCareer(raw: string | null): CareerState | null {
 /** Your row's name inside stored weekend boards (tournament.ts roster). */
 export const PLAYER_BOARD_NAME = 'YOU';
 
-const RIVAL_NAMES = new Set(RECURRING_RIVALS.map((r) => r.name));
-
 export interface StandingRow {
   rank: number;
   name: string;
@@ -631,10 +637,10 @@ export interface RivalryRecord {
   margin: number;
 }
 
-/** Head-to-head over the named recurring circuit (M36 roster's five pros —
- *  fictional athletes, labelled AI). Read from stored boards only. */
+/** Head-to-head with five recurring rivals of the career's field (invented
+ *  athletes, labelled AI). Read from stored boards only. */
 export function rivalryRecords(c: CareerState): RivalryRecord[] {
-  const out = RECURRING_RIVALS.map((r) => ({
+  const out = careerRivals(fieldOf(c)).map((r) => ({
     name: r.name,
     country: r.country,
     met: 0,
@@ -700,6 +706,7 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
 
 export function earnedAchievements(c: CareerState): Set<string> {
   const ids = new Set<string>();
+  const rivals = new Set(careerRivals(fieldOf(c)).map((r) => r.name));
   for (const w of c.seasons.flatMap((s) => s.weekends)) {
     if (w.cupFinish !== null) ids.add('first-finish');
     if (w.cupFinish !== null && w.cupFinish <= 3) ids.add('podium');
@@ -708,7 +715,7 @@ export function earnedAchievements(c: CareerState): Set<string> {
     if (w.beatGhost === true) ids.add('ghost-breaker');
     if (w.ranked && w.board !== null && w.cupFinish !== null) {
       const mine = w.board.find((r) => r.name === PLAYER_BOARD_NAME);
-      if (mine && w.board.some((r) => RIVAL_NAMES.has(r.name) && r.cupPoints < mine.cupPoints))
+      if (mine && w.board.some((r) => rivals.has(r.name) && r.cupPoints < mine.cupPoints))
         ids.add('rival-scalp');
     }
   }

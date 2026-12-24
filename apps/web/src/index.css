@@ -227,6 +227,114 @@ body {
   font-style: italic;
 }
 
+/* My jumper: rows of colour wells, swatches and pattern lists. */
+.je-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+.je-inputs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.je-inputs select {
+  max-width: 128px;
+}
+.je input[type='color'] {
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+.je input[type='text'] {
+  width: 150px;
+}
+.je-swatches {
+  display: flex;
+  gap: 4px;
+}
+.je-swatches button {
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  padding: 0;
+  cursor: pointer;
+}
+.je-swatches button.je-on {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--esj-accent, #79aaff);
+}
+.je-buttons .btn {
+  font-size: 12px;
+  padding: 4px 9px;
+}
+.je-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0;
+}
+
+.je-traits {
+  margin: 6px 0;
+}
+.trait-bar {
+  display: inline-flex;
+  gap: 3px;
+}
+.trait-bar i {
+  width: 14px;
+  height: 9px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.trait-bar .tb-mid {
+  width: 4px;
+  background: rgba(255, 255, 255, 0.55);
+}
+.trait-bar .tb-high {
+  background: var(--esj-good);
+}
+.trait-bar .tb-low {
+  background: var(--esj-warn);
+}
+.trait-num {
+  min-width: 22px;
+  text-align: right;
+}
+.trait-step {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(121, 170, 255, 0.4);
+  border-radius: 5px;
+  background: rgba(121, 170, 255, 0.14);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.trait-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.je-file {
+  position: relative;
+  overflow: hidden;
+}
+.je-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 /* M42: Controls remapping panel — one row per action, keys shown as data. */
 .bind-list {
   display: flex;
@@ -747,9 +855,16 @@ body {
   text-align: right;
   font-weight: 600;
 }
-.meet .me-you {
+.meet .me-you,
+.tour .me-you {
   color: var(--esj-warn);
   font-weight: 700;
+}
+/* The player's own name is shown in full, however long it is. */
+.meet .me-you .me-name,
+.tour .me-you .me-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .meet.me-2r {
   width: 290px;
@@ -760,9 +875,10 @@ body {
 
 /* M36 tournament board — same family as .meet, tall field scrolls. */
 .tour {
+  display: flex;
+  flex-direction: column;
   width: 264px;
   max-height: 46vh;
-  overflow-y: auto;
   background: var(--esj-panel);
   border-radius: 12px;
   padding: 10px 14px;
@@ -859,6 +975,12 @@ body {
 }
 /* M38 ghost guests on the tournament board — verified MP jumps, dashed framing
    to read as "against the board", never as competing rows. */
+/* The result line above stays in place, only the field scrolls. */
+.tour .to-list {
+  min-height: 0;
+  margin-top: 4px;
+  overflow-y: auto;
+}
 .tour .to-ghosts {
   border-top: 1px dashed rgba(255, 255, 255, 0.25);
   margin-top: 4px;
@@ -1230,6 +1352,11 @@ b.minus {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
   pointer-events: auto;
   text-align: left;
+}
+/* The opening flight: only the name of the hill and the start button. */
+.start-card.is-intro ul,
+.start-card.is-intro .dim {
+  display: none;
 }
 .start-card h3 {
   font-size: 20px;
@@ -1663,4 +1790,243 @@ kbd {
 }
 .tour .to-ai {
   white-space: nowrap;
+}
+
+/* ── Television graphics (Phase 14) ─────────────────────────────────────── */
+.flag {
+  width: 24px;
+  height: 16px;
+  flex: none;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+.tv-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.tv-lower {
+  min-width: 420px;
+  max-width: min(760px, calc(100vw - 32px));
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(13, 24, 36, 0.93);
+  color: #f3f7fc;
+  box-shadow: 0 8px 26px rgba(4, 10, 18, 0.4);
+}
+.tv-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px 9px 0;
+  font-size: 20px;
+}
+.tv-bib {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  min-width: 48px;
+  margin: -9px 0;
+  background: #f4f7fb;
+  color: #10202f;
+  font-weight: 800;
+}
+.tv-nation {
+  opacity: 0.7;
+  font-size: 14px;
+}
+.tv-slow {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: #ffcf5a;
+  color: #10202f;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tv-result {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.08);
+  font-variant-numeric: tabular-nums;
+}
+.tv-dist {
+  font-size: 24px;
+  font-weight: 800;
+}
+.tv-fall {
+  color: #ff9d8a;
+  font-weight: 700;
+}
+.tv-marks {
+  display: flex;
+  gap: 7px;
+  font-size: 14px;
+}
+.tv-marks i {
+  font-style: normal;
+}
+.tv-marks .tv-dropped {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.tv-wind {
+  font-size: 14px;
+  opacity: 0.85;
+}
+.tv-total {
+  margin-left: auto;
+  font-size: 22px;
+  font-weight: 700;
+}
+.tv-rank {
+  min-width: 40px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 800;
+}
+.tv-rank.tv-first {
+  border-radius: 6px;
+  background: #ffcf5a;
+  color: #10202f;
+}
+.tv-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  font-size: 15px;
+}
+.panel .tv-lead {
+  padding: 2px 0;
+  font-size: 14px;
+}
+.tv-line {
+  width: 22px;
+  height: 5px;
+  border-radius: 2px;
+  background: #c6ff3d;
+}
+.tv-board {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: 268px;
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  border-radius: 8px;
+  background: rgba(13, 24, 36, 0.88);
+  color: #f3f7fc;
+}
+.tv-board li,
+.se-table li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.tv-place {
+  width: 20px;
+  text-align: right;
+  font-weight: 700;
+}
+.tv-who {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-me {
+  background: rgba(121, 170, 255, 0.24);
+}
+.tv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(13, 24, 36, 0.88);
+  color: #f3f7fc;
+  pointer-events: auto;
+}
+.season {
+  margin-top: 8px;
+  padding: 10px 0;
+  border-radius: 8px;
+  background: rgba(20, 32, 46, 0.9);
+  color: #f3f7fc;
+  pointer-events: auto;
+}
+.season h3,
+.season h4,
+.season p,
+.season details,
+.season .btn {
+  margin: 4px 12px;
+}
+.season h3 {
+  font-size: 15px;
+}
+.season h4 {
+  font-size: 13px;
+}
+.season summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.season .btn {
+  font-size: 12px;
+  padding: 4px 9px;
+}
+.se-table,
+.se-calendar {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+.se-table li {
+  padding: 1px 12px;
+  font-size: 13px;
+}
+.se-calendar {
+  max-height: 210px;
+  overflow-y: auto;
+}
+.se-calendar li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 0;
+  font-size: 12px;
+}
+.se-calendar .se-next {
+  color: #ffcf5a;
+}
+.se-champion {
+  color: #ffcf5a;
+  font-weight: 700;
+}
+@media (max-width: 720px) {
+  .tv-lower {
+    min-width: 0;
+    width: calc(100vw - 24px);
+  }
+  .tv-result {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
 }

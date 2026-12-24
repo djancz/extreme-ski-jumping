@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { FIRST_VISIT } from './storage.ts';
 
 /**
  * Sport, the default game since Phase 8 (ADR-0017): the balance gauge, tipping
@@ -51,7 +52,7 @@ async function takeOff(page: Page): Promise<void> {
   });
 }
 
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: FIRST_VISIT });
 
 test.describe('Sport balance (Phase 8)', () => {
   test('is the default game: gauge in flight, Beginner holds the balance', async ({ page }) => {

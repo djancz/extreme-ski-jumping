@@ -216,7 +216,7 @@ test.describe('career season (M37)', () => {
     );
     await expect(page.getByTestId('hud-career-achievements')).toContainText('Achievements — 0/10');
     await expect(page.getByTestId('hud-career-rivalries')).toContainText(
-      'E. Solheim (NOR) — 0W 0L',
+      'S. Embracher (AUT) — 0W 0L',
     );
     await expect(page.getByTestId('hud-career-rivalries')).toContainText('fictional AI pros');
     await expect(page.getByTestId('hud-tour-ghosts')).toContainText(
@@ -347,7 +347,7 @@ test.describe('career season (M37)', () => {
         `P${booked.cupFinish} YOU`,
       );
       await expect(page.getByTestId('hud-career-ach-first-finish')).toContainText('✓');
-      await expect(page.getByTestId('hud-career-rivalries')).toContainText('E. Solheim');
+      await expect(page.getByTestId('hud-career-rivalries')).toContainText('S. Embracher');
     }
 
     // M38 beatGhost must equal exactly the comparison the ledger allows:

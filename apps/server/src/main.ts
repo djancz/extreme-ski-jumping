@@ -127,6 +127,7 @@ function broadcast(code: string): void {
       code: room.code,
       youId: c.youId,
       ...(c.session ? { session: c.session } : {}),
+      ...(room.traits ? { traits: true } : {}),
       players: room.players,
       spectators: room.spectators,
     });
@@ -158,8 +159,9 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
     }
     switch (msg.t) {
       case 'create': {
-        const r = book.create(id, msg.name, newCode(book), randomUUID());
+        const r = book.create(id, msg.name, newCode(book), randomUUID(), msg.traits);
         if (!r.ok) return fail(ws, r.error, 'cannot create room');
+        if (msg.jumper) book.setJumper(id, msg.jumper);
         console.log(`[esj-server] room ${r.code} created by ${msg.name}`);
         // Match state exists only after a sync; rounds are the host's wish.
         const room = book.snapshot(r.code);
@@ -201,6 +203,7 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
             sockets.delete(evicted);
             old.close();
           }
+          if (msg.jumper) book.setJumper(id, msg.jumper);
           console.log(`[esj-server] ${msg.name} reclaimed their seat in ${r.code}`);
           broadcast(r.code);
           break;
@@ -214,10 +217,16 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
             r.error,
             r.error === 'unknown-room' ? `no room ${msg.code} on this server` : r.error,
           );
+        if (msg.jumper) book.setJumper(id, msg.jumper);
         console.log(
           `[esj-server] ${msg.name} joined ${r.code} as ${spectate ? 'spectator' : 'player'}`,
         );
         broadcast(r.code);
+        break;
+      }
+      case 'jumper': {
+        const code = book.setJumper(id, msg.jumper);
+        if (code) broadcast(code);
         break;
       }
       case 'ready': {
@@ -239,7 +248,8 @@ wss.on('connection', (ws: WebSocket, spectate: boolean) => {
         const code = book.roomOf(id);
         const seat = book.seatOf(id);
         if (!code || !seat) return fail(ws, 'not-in-room', 'join a room first');
-        const scored = verifySubmission(msg.replay, msg.score, msg.physics);
+        const traits = book.snapshot(code)?.traits ?? false;
+        const scored = verifySubmission(msg.replay, msg.score, msg.physics, traits);
         if (!scored.ok)
           return fail(
             ws,

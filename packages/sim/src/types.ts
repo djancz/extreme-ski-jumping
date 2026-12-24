@@ -1,4 +1,5 @@
 import type { HillDefinition, WindRegime } from '@esj/hills';
+import type { Abilities } from './abilities.ts';
 import type { ProfileId, TuningProfile } from './tuning.ts';
 
 export type PhaseId = 'inrun' | 'flight' | 'outrun' | 'stopped';
@@ -38,6 +39,8 @@ export interface SimConfig {
   windOverride?: Partial<WindRegime>;
   massKg?: number; // default 73
   assist?: AssistLevel;
+  /** Traits of the jumper; absent or all zero = the plain profile. */
+  abilities?: Abilities;
   tickRateHz?: number; // default 240
 }
 

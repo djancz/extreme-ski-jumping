@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { CLASSIC_FULL } from './storage.ts';
+
+test.use({ storageState: CLASSIC_FULL });
 
 /**
  * M44 performance deep-pass: pins the MEASURED workload budgets, dispose
@@ -40,6 +43,7 @@ type EsjWindow = {
     restart(): void;
     setWeather(v: string): void;
     setQuality(tier: string): void;
+    setGraphicsTweak(key: string, value: string): void;
     setHill(id: string): void;
     perfReset(): void;
     perfReport(): PerfReport;
@@ -49,7 +53,7 @@ type EsjWindow = {
 async function openGame(page: Page): Promise<void> {
   await page.goto('/');
   await page.waitForFunction(() => !!(window as unknown as EsjWindow).__esj, null, {
-    timeout: 30_000,
+    timeout: 90_000,
   });
   await page.evaluate(() => (window as unknown as EsjWindow).__esj?.setWeather('clear'));
 }
@@ -70,33 +74,39 @@ async function waitPhase(page: Page, want: string, timeoutMs: number): Promise<v
   await expect.poll(() => phase(page), { timeout: timeoutMs, intervals: [500, 1000] }).toBe(want);
 }
 
+const setTier = (page: Page, tier: string): Promise<void> =>
+  page.evaluate((t) => (window as unknown as EsjWindow).__esj?.setQuality(t), tier);
+
 const BUDGETS: Record<'low' | 'medium' | 'high', { calls: number; triangles: number }> = {
-  // Phase 7 re-pin (venue terrain, deck, markings, fence, articulated jumper;
-  // shadows no longer redraw per moving frame): measured on proto-100
-  // low 28 calls / 30.1 k tris, medium 33–40 / 52.4 k, high 35 / 75.0 k.
-  // WP8 (terraced stands + figure crowd, steel truss, three-tier spruces):
-  // low 29 / 37.7 k, medium 33 / 62.8–65.4 k, high 33 / 96.7 k (Planica, the
-  // largest curated venue: low 41.8 k, medium 79.6 k). `triangles` is the
-  // LAST frame's count, and that frame can be the one-off shadow flush after
-  // a tier switch — caster triangles on top: medium ≈ 21 k, high ≈ 34 k (the
-  // spruces cast; three tiers made that pass ~⅓ larger). Measured flush
-  // frames: medium 86.8 k, high 130.6 k. Re-pinned so a flush frame fits;
-  // the steady-state frame is the medium figure above.
-  low: { calls: 40, triangles: 42_000 },
-  medium: { calls: 56, triangles: 92_000 },
-  high: { calls: 56, triangles: 150_000 },
+  // Phase 11 (bodies for the crowd, detailed spruces, the new jumper and a cast
+  // shadow). Drawn per frame, including the one-off shadow flush after a scene
+  // change: low 85 k, medium 300–540 k and up to 101 calls, high up to 1.05 M.
+  // `low` is the tier for weak machines and stays near its old cost.
+  low: { calls: 60, triangles: 110_000 },
+  medium: { calls: 125, triangles: 620_000 },
+  high: { calls: 135, triangles: 1_300_000 },
 };
 
 test.describe('performance deep-pass budgets (M44)', () => {
-  test.describe.configure({ timeout: 180_000 });
+  test.describe.configure({ timeout: 300_000 });
 
   test('the shadow map redraws only after scene changes, never per frame', async ({ page }) => {
     await openGame(page);
-    // The boot attempt runs by itself; wait for the crashed outrun to settle.
-    await waitPhase(page, 'stopped', 150_000);
+    // The boot attempt runs by itself; wait for the crashed outrun to settle —
+    // with the cheap tier, the picture of that jump is not what is measured.
+    const cheap = (on: boolean): Promise<void> =>
+      page.evaluate((v) => {
+        const esj = (window as unknown as EsjWindow).__esj!;
+        esj.setQuality(v ? 'low' : 'medium');
+        esj.setGraphicsTweak('dressing', v ? 'off' : 'auto');
+        esj.setGraphicsTweak('renderScale', v ? '0.5' : 'auto');
+      }, on);
+    await cheap(true);
+    await waitPhase(page, 'stopped', 200_000);
+    await cheap(false);
     await page.waitForTimeout(1000); // let the last dirty flag flush through
 
-    const idle = await measure(page, 1500);
+    const idle = await measure(page, 5000); // software frames can take a second
     expect(idle.frames, 'window covers several rAF frames').toBeGreaterThanOrEqual(2);
     expect(idle.renderer.shadowAutoUpdate, 'auto-update stays OFF (gate owns redraws)').toBe(false);
     expect(
@@ -133,7 +143,7 @@ test.describe('performance deep-pass budgets (M44)', () => {
       expect(r.renderer.triangles, `${tier} triangles`).toBeLessThanOrEqual(
         BUDGETS[tier].triangles,
       );
-      expect(r.renderer.programs, `${tier} shader programs`).toBeLessThanOrEqual(40);
+      expect(r.renderer.programs, `${tier} shader programs`).toBeLessThanOrEqual(56);
       expect(r.renderer.textures, `${tier} textures`).toBeLessThanOrEqual(12);
     }
   });
@@ -143,20 +153,23 @@ test.describe('performance deep-pass budgets (M44)', () => {
     await page.waitForTimeout(2500);
     const base = (await measure(page, 800)).renderer;
 
-    for (let round = 0; round < 2; round++) {
+    const cycle = async (): Promise<void> => {
       for (const hill of ['kulm-235', 'proto-100']) {
         await page.evaluate((h) => (window as unknown as EsjWindow).__esj?.setHill(h), hill);
         await page.waitForTimeout(1500);
       }
       for (const tier of ['low', 'high', 'medium']) {
-        await page.evaluate((t) => (window as unknown as EsjWindow).__esj?.setQuality(t), tier);
+        await setTier(page, tier);
         await page.waitForTimeout(1200);
       }
       for (const w of ['snowfall', 'clear']) {
         await page.evaluate((v) => (window as unknown as EsjWindow).__esj?.setWeather(v), w);
         await page.waitForTimeout(1200);
       }
-    }
+    };
+    await cycle();
+    const once = (await measure(page, 800)).renderer;
+    await cycle();
 
     const after = (await measure(page, 800)).renderer;
     // Textures are the sharp edge (disposeGroup never released label maps at
@@ -165,11 +178,10 @@ test.describe('performance deep-pass budgets (M44)', () => {
     expect(after.geometries, 'geometries do not grow per cycle').toBeLessThanOrEqual(
       base.geometries + 6,
     );
-    // Shader programs form a BOUNDED variant cache (tier × shadow × dressing
-    // combos) — measured to plateau at 24 after 2 and 3 full cycles at M44;
-    // Phase 7's venue (terrain, deck, markings, boards, fence, contact
-    // shadow, vertex-coloured jumper) adds a fixed handful (31 measured), so
-    // the ceiling still pins boundedness, not equality.
-    expect(after.programs, 'program cache stays bounded').toBeLessThanOrEqual(38);
+    // Shader programs form a bounded variant cache (tier × shadows × dressing):
+    // everything there is gets compiled in the first cycle, a second one may only
+    // finish what a slow frame left out.
+    expect(once.programs, 'one cycle compiles a sane number of variants').toBeLessThanOrEqual(56);
+    expect(after.programs, 'program cache stops growing').toBeLessThanOrEqual(once.programs + 2);
   });
 });

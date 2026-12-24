@@ -3,6 +3,8 @@ import { clamp, createRng, type Rng } from '@esj/shared';
 import {
   createSimulation,
   PROFILES,
+  type Abilities,
+  type PlayerCommand,
   type ProfileId,
   type SimEvent,
   type SimState,
@@ -82,7 +84,16 @@ export const HUMAN_BALANCE: BalancePilot = { reactionMs: 210, leadS: 0.32, deadb
 /** A casual player: later, less foresight, and only acts on obvious trouble. */
 export const CASUAL_BALANCE: BalancePilot = { reactionMs: 260, leadS: 0.25, deadbandDeg: 5 };
 
+/** Receives the whole jump tick by tick; `ReplayRecorder` fits as it is. */
+export interface RunObserver {
+  command(applyTick: number, cmd: PlayerCommand): void;
+  tick(state: SimState): void;
+  event(e: SimEvent): void;
+}
+
 export interface RunOptions {
+  /** Watch the run, e.g. to record it for playback. Never changes the jump. */
+  observer?: RunObserver;
   /** Balance profiles: override the pilot model derived from skill/keyboard. */
   balancePilot?: Partial<BalancePilot>;
   /** Balance profiles: no flight input at all after the takeoff press. */
@@ -96,6 +107,8 @@ export interface RunOptions {
   windOverride?: Partial<WindRegime>;
   gravityScale?: number;
   assist?: 'off' | 'standard' | 'beginner';
+  /** Traits of the jumper (zero-sum, `@esj/sim`). */
+  abilities?: Abilities;
   skill?: Partial<PolicySkill>;
   /** Emulate a binary-keyboard human (reaction delay, deadband) for tuning gates. */
   humanKeyboard?: Partial<HumanKeyboard>;
@@ -188,6 +201,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
     windOverride: opts.windOverride,
     physicsOverrides: opts.gravityScale ? { gravityScale: opts.gravityScale } : undefined,
     assist: opts.assist,
+    abilities: opts.abilities,
   });
 
   const events: SimEvent[] = [];
@@ -227,13 +241,20 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
   let maxSpeed = 0;
   let finish: Extract<SimEvent, { kind: 'finish' }> | null = null;
 
+  // A tick can carry several inputs; the observer gets them as the one command
+  // that a recording stores.
+  let issued: PlayerCommand | null = null;
+  const push = (cmd: PlayerCommand): void => {
+    sim.pushCommand(sim.tick, cmd);
+    issued = { ...issued, ...cmd };
+  };
   for (let i = 0; i < maxTicks; i++) {
     const s = sim.getState();
     maxSpeed = Math.max(maxSpeed, s.speed);
     if (s.phase === 'inrun') {
-      sim.pushCommand(sim.tick, { crouch: true });
+      push({ crouch: true });
       if (!pressSent && s.trackS >= pressTargetS) {
-        sim.pushCommand(sim.tick, { takeoff: true });
+        push({ takeoff: true });
         pressSent = true;
       }
     } else if (s.phase === 'flight') {
@@ -241,7 +262,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
       // and is graded as a late takeoff — sensitivity gates must measure the
       // graded curve, not the old post-edge passive collapse.
       if (!pressSent && s.takeoffPending && s.trackS >= pressTargetS) {
-        sim.pushCommand(sim.tick, { takeoff: true });
+        push({ takeoff: true });
         pressSent = true;
       }
       const alphaDeg = (s.alphaRad * 180) / Math.PI;
@@ -283,7 +304,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
           // arming off true state lets stale takeoff-phase gaps fire the press.
           if (seenGap > hk.telemarkCueGapM * 2) teleArmed = true;
           if (!skipTele && !teleSent && teleArmed && seenGap < hk.telemarkCueGapM && seenVy < 0) {
-            sim.pushCommand(sim.tick, { telemark: true });
+            push({ telemark: true });
             teleSent = true;
           }
         }
@@ -296,7 +317,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
           s.heightAboveSurfaceM < skill.telemarkGapM &&
           s.vy < 0
         ) {
-          sim.pushCommand(sim.tick, { telemark: true });
+          push({ telemark: true });
           teleSent = true;
         }
         pitch = clamp((alphaDes - alphaDeg) / 8, -1, 1);
@@ -319,18 +340,22 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
                   : 0;
         }
       }
-      sim.pushCommand(sim.tick, {
+      push({
         pitch,
         vOpen: s.timeS > (takeoffT ?? 0) + 0.3 ? 1 : 0,
       });
     }
+    if (issued) opts.observer?.command(sim.tick, issued);
+    issued = null;
     sim.step(1);
+    opts.observer?.tick(sim.getState());
     if (sim.getState().phase === 'flight') {
       windSum += sim.sampleWind().alongMs;
       windTicks++;
     }
     for (const e of sim.drainEvents()) {
       events.push(e);
+      opts.observer?.event(e);
       if (e.kind === 'takeoff') {
         takeoffT = e.timeS;
         exitSpeed = sim.getState().speed;

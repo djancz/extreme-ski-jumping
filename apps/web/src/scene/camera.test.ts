@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHill, HILL_CATALOG, proto100 } from '@esj/hills';
+import { buildHill, HILL_CATALOG, proto100, VENUES } from '@esj/hills';
 import { createSimulation, type SimState } from '@esj/sim';
 import {
   CAMERA_GROUND_CLEARANCE_M,
@@ -8,6 +8,7 @@ import {
   cameraRig,
   followStep,
   impactDip,
+  introRig,
   projectToScreen,
   ridesWithJumper,
   rigScale,
@@ -155,7 +156,7 @@ describe('Phase 7 camera framing', () => {
       const built = buildHill(def);
       const t = terrainFor(built);
       for (const s of jumpStates(def.id)) {
-        for (const mode of CAMERA_MODES) {
+        for (const mode of [...CAMERA_MODES, 'table', 'finish'] as const) {
           const rig = cameraRig(mode, s, built);
           if (rig.firstPerson) continue;
           expect(
@@ -342,5 +343,32 @@ describe('impact without shaking (Phase 9)', () => {
     const peak = v.indexOf(Math.max(...v));
     for (let i = 1; i <= peak; i++) expect(v[i]!).toBeGreaterThanOrEqual(v[i - 1]!);
     for (let i = peak + 1; i <= 100; i++) expect(v[i]!).toBeLessThanOrEqual(v[i - 1]!);
+  });
+});
+
+describe('opening flight over a real venue', () => {
+  it('stays above the ground, moves smoothly and ends behind the start bar', () => {
+    for (const id of Object.keys(VENUES)) {
+      const def = HILL_CATALOG[id]!;
+      const built = buildHill(def);
+      const t = terrainFor(built);
+      const view = createSimulation({ hill: def, profileId: 'sport', windSeed: 1 }).getState();
+      expect(onStartBar(view), id).toBe(true);
+      const end = cameraRig('side', view, built);
+      let last = introRig(0, view, built, null);
+      const reach = Math.hypot(built.bounds.maxX - built.bounds.minX, 200);
+      for (let k = 0; k <= 60; k++) {
+        const p = introRig(k / 60, view, built, null);
+        expect(Number.isFinite(p.pos.x + p.pos.y + p.pos.z + p.target.x + p.target.y), id).toBe(
+          true,
+        );
+        expect(p.pos.y - t.height(p.pos.x, p.pos.z), id).toBeGreaterThan(2);
+        const step = Math.hypot(p.pos.x - last.pos.x, p.pos.y - last.pos.y, p.pos.z - last.pos.z);
+        expect(step, id).toBeLessThan(reach * 0.06);
+        last = p;
+      }
+      expect(last.target.x, id).toBeCloseTo(end.target.x, 6);
+      expect(last.pos.z, id).toBeCloseTo(end.pos.z, 6);
+    }
   });
 });

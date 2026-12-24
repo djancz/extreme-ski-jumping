@@ -25,6 +25,9 @@ import type { PlayerCommand, SimEvent, SimState } from '@esj/sim';
 export const REPLAY_PACKAGE_VERSION = '0.1.0';
 export const REPLAY_FORMAT_V1 = 'esj-replay-v1' as const;
 
+/** A jumper's look as flat data; the client knows the fields (`@esj/athletes`). */
+export type ReplayLook = Record<string, string | number>;
+
 export interface ReplayHeader {
   format: typeof REPLAY_FORMAT_V1;
   hillId: string;
@@ -41,6 +44,13 @@ export interface ReplayHeader {
   outcome?: string;
   /** Derived from the landing event at encode time; never stored raw. */
   telemarkQuality?: number;
+  /** Traits the jump was flown with (push, glide, balance, landing); absent =
+   *  the plain jumper. Part of the physics, so the config hash covers them. */
+  abilities?: number[];
+  /** Who is seen jumping: presentation only, never checked against anything. */
+  nation?: string;
+  bib?: number;
+  look?: ReplayLook;
 }
 
 export interface CommandRun {
@@ -75,10 +85,12 @@ export function configHashString(h: {
   assist?: string;
   massKg?: number;
   physicsTag?: string;
+  /** `abilityTag` of the jumper; empty or absent for the plain one. */
+  abilities?: string;
 }): string {
   return `${h.hillId}|${h.profileId}|${h.tickRateHz}|${h.windSeed}|${h.assist ?? 'off'}|${
     h.massKg ?? 73
-  }${h.physicsTag ? `|${h.physicsTag}` : ''}`;
+  }${h.physicsTag ? `|${h.physicsTag}` : ''}${h.abilities ? `|ab:${h.abilities}` : ''}`;
 }
 
 // ── canonical projections (byte-stable round-trip) ────────────────────────
@@ -239,6 +251,35 @@ export class ReplayRecorder {
   }
 }
 
+const LOOK_KEYS_MAX = 24;
+
+/** The optional fields about the jumper, checked and in a fixed order. Damaged
+ *  ones are left out: a replay stays playable without them. */
+function jumperFields(h: Partial<ReplayHeader>): Partial<ReplayHeader> {
+  const out: Partial<ReplayHeader> = {};
+  if (
+    Array.isArray(h.abilities) &&
+    h.abilities.length === 4 &&
+    h.abilities.every((v) => Number.isInteger(v) && Math.abs(v) <= 9)
+  )
+    out.abilities = h.abilities.map((v) => v + 0);
+  if (typeof h.nation === 'string' && /^[A-Z]{3}$/.test(h.nation)) out.nation = h.nation;
+  if (Number.isInteger(h.bib) && h.bib! > 0 && h.bib! < 1000) out.bib = h.bib!;
+  if (typeof h.look === 'object' && h.look !== null && !Array.isArray(h.look)) {
+    const entries = Object.entries(h.look)
+      .filter(
+        ([k, v]) =>
+          /^[a-zA-Z0-9]{1,24}$/.test(k) &&
+          ((typeof v === 'number' && Number.isFinite(v)) ||
+            (typeof v === 'string' && v.length <= 24)),
+      )
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .slice(0, LOOK_KEYS_MAX);
+    if (entries.length > 0) out.look = Object.fromEntries(entries);
+  }
+  return out;
+}
+
 // ── encoding ──────────────────────────────────────────────────────────────
 
 /** Canonical JSON — fixed key order everywhere, so re-encode is byte-identical. */
@@ -258,6 +299,7 @@ export function encodeReplay(file: ReplayFile): string {
   if (h.player !== undefined) header.player = h.player;
   header.distanceM = h.distanceM ?? 0;
   header.outcome = h.outcome ?? 'unknown';
+  Object.assign(header, jumperFields(h));
   return JSON.stringify({
     header,
     commands: file.commands.map((r) => ({
@@ -310,6 +352,7 @@ export function decodeReplay(json: string): ReplayFile {
       ...(h!.player !== undefined ? { player: h!.player } : {}),
       distanceM: h!.distanceM,
       outcome: h!.outcome,
+      ...jumperFields(h!),
       telemarkQuality: (() => {
         const landing = (raw.events as SimEvent[]).find((e) => e.kind === 'landing');
         return landing && landing.kind === 'landing' ? landing.telemarkQuality : undefined;

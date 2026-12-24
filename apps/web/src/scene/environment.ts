@@ -1,5 +1,6 @@
 import { createRng, hashString } from '@esj/shared';
 import type { BuiltHill } from '@esj/hills';
+import { planFloods } from './floodlights.ts';
 import {
   corridorHalf,
   halfWidth,
@@ -8,9 +9,20 @@ import {
   GIANT_HS_M,
   venueScale,
 } from './terrain.ts';
+import {
+  ACCENT_COLORS,
+  CROWD_COLORS,
+  drawPerson,
+  facing,
+  MOODS,
+  type PersonLook,
+  type PlacedPerson,
+} from './people-look.ts';
 import type { QualityTier } from './scene.ts';
+import { laneOverlap, neighbourLanes } from './venue-plan.ts';
+import { woodsOf } from './woods.ts';
 
-export { halfWidthAtX };
+export { CROWD_COLORS, halfWidthAtX };
 
 /**
  * Visual identity (roadmap M19): pure placement math for the world around the
@@ -46,13 +58,20 @@ export interface StandPlacement {
   roof: boolean;
 }
 
-export interface CrowdPlacement {
-  x: number;
-  y: number;
-  z: number;
-  color: number;
-  /** Figure scale (seeded 0.92–1.06): a crowd, not a regiment. */
-  s: number;
+export interface CrowdPlacement extends PlacedPerson {
+  /** Row from the front of the stand; the renderer details the front ones. */
+  row: number;
+  /** Index of the stand they are on. */
+  stand: number;
+}
+
+/** A working corner of the venue: people plus the thing they work with. */
+export interface StaffPlacement {
+  people: PlacedPerson[];
+  /** TV cameras on tripods. */
+  cameras: { x: number; y: number; z: number; yaw: number }[];
+  /** Coaches' platform beside the knoll: deck centre, size and legs. */
+  platform: { x: number; y: number; z: number; w: number; d: number; ground: number } | null;
 }
 
 export interface TowerPlacement {
@@ -76,6 +95,9 @@ export interface EnvironmentPlan {
   trees: TreePlacement[];
   stands: StandPlacement[];
   crowd: CrowdPlacement[];
+  /** Fans standing behind the fence of the run-out, far side only. */
+  fence: PlacedPerson[];
+  staff: StaffPlacement;
   towers: TowerPlacement[];
   flags: FlagPlacement[];
 }
@@ -92,22 +114,13 @@ const ground = (built: BuiltHill, x: number, z: number): number => terrainFor(bu
  * crowdSpacing packs the same decks fuller on stronger machines. */
 const DENSITY: Record<
   QualityTier,
-  { trees: number; crowd: number; flags: number; crowdSpacing: number }
+  { trees: number; crowd: number; fence: number; flags: number; crowdSpacing: number }
 > = {
   // flags = fence ad boards per 100 m per side (43 ≈ a continuous 2.3 m fence).
-  low: { trees: 320, crowd: 600, flags: 36, crowdSpacing: 1.4 },
-  medium: { trees: 900, crowd: 1800, flags: 42, crowdSpacing: 1.15 },
-  high: { trees: 1600, crowd: 3600, flags: 44, crowdSpacing: 0.92 },
+  low: { trees: 700, crowd: 480, fence: 60, flags: 36, crowdSpacing: 1.4 },
+  medium: { trees: 1700, crowd: 1800, fence: 260, flags: 42, crowdSpacing: 1.15 },
+  high: { trees: 3200, crowd: 3600, fence: 420, flags: 44, crowdSpacing: 0.92 },
 };
-
-/**
- * Winter-jacket palette, weighted toward dark and navy like a real crowd, with
- * red/white/yellow accents (WP8: the old even rainbow read as confetti).
- */
-export const CROWD_COLORS = [
-  0x2b3038, 0x2b3038, 0x323b4d, 0x34476b, 0x34476b, 0x9e3a34, 0xb8443b, 0xe4e7eb, 0xd8dde3,
-  0x5f6f84, 0xd2a73f, 0x6d2f35,
-];
 
 /**
  * Stand terraces (WP8): fixed step depth/rise from the front platform to the
@@ -206,7 +219,8 @@ function planCrowd(
   const rng = createRng(hashString(built.def.id) ^ 0x51ed);
   const per = Math.ceil(budget / stands.length);
   const crowd: CrowdPlacement[] = [];
-  for (const st of stands) {
+  const endX = built.poly.xs[built.poly.pointCount - 1]!;
+  for (const [si, st] of stands.entries()) {
     const { steps } = standTerraces(st);
     const cols = Math.floor((st.w - 1) / spacing);
     const rows = Math.floor((st.d - 0.6) / spacing);
@@ -219,12 +233,17 @@ function planCrowd(
       for (let c = 0; c < cols && placed < per; c++) {
         const along = (c / Math.max(1, cols - 1) - 0.5) * (st.w - 1 - spacing * 0.5);
         const jx = (rng.next() - 0.5) * 0.35;
+        const x = st.x + along + jx;
+        const z = st.z - st.side * (st.d / 2) + st.side * depth;
         crowd.push({
-          x: st.x + along + jx,
+          ...drawPerson(rng, built.def.country),
+          x,
           y: st.y + st.height + (step + 1) * TERRACE_STEP_RISE,
-          z: st.z - st.side * (st.d / 2) + st.side * depth,
-          color: CROWD_COLORS[Math.floor(rng.next() * CROWD_COLORS.length)]!,
-          s: 0.92 + rng.next() * 0.14,
+          z,
+          // Everybody watches the landing area, each a little their own way.
+          yaw: facing(x, z, Math.min(x - 12, endX - 45), 0) + (rng.next() - 0.5) * 0.5,
+          row: r,
+          stand: si,
         });
         placed++;
       }
@@ -233,7 +252,152 @@ function planCrowd(
   return crowd;
 }
 
-/** Floodlight masts ringing the stadium end, taller on flying hills. */
+/** Three loose rows of fans behind the run-out fence, on the far (−z) side: the
+ *  near side belongs to the cameras. */
+function planFence(built: BuiltHill, budget: number): PlacedPerson[] {
+  const rng = createRng(hashString(built.def.id) ^ 0x2f3c);
+  const poly = built.poly;
+  const from = poly.marks.outrunStartS + 25;
+  const to = poly.marks.endS - 4;
+  const out: PlacedPerson[] = [];
+  if (to <= from || budget <= 0) return out;
+  const perRow = Math.min(Math.ceil(budget / 3), Math.floor((to - from) / 0.7));
+  for (let i = 0; i < perRow * 3 && out.length < budget; i++) {
+    const s = from + ((to - from) * (i % perRow) + rng.next()) / perRow;
+    const row = Math.floor(i / perRow);
+    const person = drawPerson(rng, built.def.country);
+    // Room for the board in front of them, and gaps in the crowd.
+    if (rng.next() < 0.04 + row * 0.16) continue;
+    const x = poly.atS(s).x;
+    const z = -(halfWidth(built, s) + 1.5 + row * 0.85 + rng.next() * 0.35);
+    out.push({
+      ...person,
+      x,
+      y: ground(built, x, z),
+      z,
+      yaw: facing(x, z, x - 14, 0) + (rng.next() - 0.5) * 0.6,
+    });
+  }
+  return out;
+}
+
+/** Where the judges' tower stands: beside the K point, far side, facing the hill. */
+export function judgesTower(built: BuiltHill): {
+  x: number;
+  z: number;
+  /** Ground level and height of the cabin's roof above it. */
+  ground: number;
+  height: number;
+  /** Drop from one judge's window to the next. */
+  step: number;
+} {
+  const poly = built.poly;
+  const k = poly.atS(poly.marks.kPointS - Math.min(40, built.def.kM * 0.15));
+  const z = -(halfWidth(built, poly.marks.kPointS) + 16 * Math.sqrt(venueScale(built)));
+  const g = ground(built, k.x, z);
+  return {
+    x: k.x,
+    z,
+    ground: g,
+    height: Math.max(9, k.y - g + 8),
+    step: Math.min(
+      0.6,
+      Math.max(0.2, Math.tan(Math.abs(k.angleRad)) * (JUDGES_BOOTH_W / JUDGES_COUNT)),
+    ),
+  };
+}
+export const JUDGES_BOOTH_W = 10;
+export const JUDGES_COUNT = 5;
+export const JUDGES_CABIN_H = 3.4;
+
+/** Vest colours of the hill crew, and team jackets of the coaches. */
+const CREW = 0xe8742a;
+const TEAM_JACKETS = [0xc8102e, 0x1f4fa8, 0x0a7a4b, 0x20262e, 0xd9e0e8, 0x00205b, 0xe0b02c];
+
+/** Coaches, judges, camera crews and the hill crew at work. */
+function planStaff(built: BuiltHill): StaffPlacement {
+  const rng = createRng(hashString(built.def.id) ^ 0x57aff);
+  const poly = built.poly;
+  const m = poly.marks;
+  const people: PlacedPerson[] = [];
+  const cameras: StaffPlacement['cameras'] = [];
+  const add = (
+    x: number,
+    y: number,
+    z: number,
+    look: [number, number],
+    over: Partial<PersonLook>,
+  ): void => {
+    people.push({
+      ...drawPerson(rng, built.def.country),
+      flag: -1,
+      mood: MOODS.idle,
+      s: 0.95 + rng.next() * 0.1,
+      yoke: false,
+      ...over,
+      x,
+      y,
+      z,
+      yaw: facing(x, z, look[0], look[1]),
+    });
+  };
+  const edge = built.tableEdge;
+
+  // Coaches: a platform beside the knoll, everyone looking up at the table.
+  const px = edge.x + 13;
+  const pz = -(halfWidthAtX(built, px) + 9);
+  const deck = Math.max(ground(built, px, pz) + 1.2, edge.y - 5.5);
+  const platform = { x: px, y: deck, z: pz, w: 9, d: 4.2, ground: ground(built, px, pz) - 2 };
+  for (let i = 0; i < 14; i++) {
+    const row = i % 2;
+    add(px - 3.9 + Math.floor(i / 2) * 1.3, deck, pz + 1.2 - row * 1.5, [edge.x - 25, 0], {
+      color: TEAM_JACKETS[i % TEAM_JACKETS.length]!,
+      mood: i % 5 === 2 ? MOODS.wave : MOODS.idle,
+    });
+  }
+
+  // Judges behind their windows.
+  const tower = judgesTower(built);
+  const pitch = JUDGES_BOOTH_W / JUDGES_COUNT;
+  for (let i = 0; i < JUDGES_COUNT; i++) {
+    const x = tower.x - JUDGES_BOOTH_W / 2 + pitch * (i + 0.5);
+    const floor = tower.ground + tower.height - JUDGES_CABIN_H - i * tower.step;
+    add(x, floor + 0.12, tower.z + 2.35, [x, 0], {
+      color: 0x22324a,
+      hat: ACCENT_COLORS.length - 4,
+    });
+  }
+
+  // Camera crews: at the table, at K, where the jumpers stop.
+  const spots: [number, number][] = [
+    [m.tableEdgeS - 6, 7],
+    [m.kPointS, 4.5],
+    [m.outrunFlatS + 18, 4],
+  ];
+  for (const [s, off] of spots) {
+    const p = poly.atS(Math.min(m.endS - 2, s));
+    const z = -(halfWidth(built, s) + off);
+    const y = ground(built, p.x, z);
+    const look: [number, number] = [p.x - 8, 0];
+    cameras.push({ x: p.x, y, z, yaw: facing(p.x, z, ...look) });
+    const back = facing(p.x, z, ...look);
+    add(p.x - Math.sin(back) * 0.75, y, z - Math.cos(back) * 0.75, look, { color: 0x20262e });
+  }
+
+  // Hill crew in vests along the landing slope, clear of the flight.
+  for (let i = 0; i < 6; i++) {
+    const s = m.tableEdgeS + built.def.kM * (0.35 + i * 0.16);
+    if (s > m.endS - 6) break;
+    const x = poly.atS(s).x;
+    const z = -(halfWidth(built, s) + 3.4 + (i % 2) * 0.8);
+    add(x, ground(built, x, z), z, [x - 12, 0], { color: CREW, hat: 6 });
+  }
+  return { people, cameras, platform };
+}
+
+const NO_STAFF: StaffPlacement = { people: [], cameras: [], platform: null };
+
+/** Floodlight masts: around the stadium end, and along the hill (floodlights.ts). */
 function planTowers(built: BuiltHill, stands: StandPlacement[]): TowerPlacement[] {
   const fy = floorY(built);
   const endX = built.poly.xs[built.poly.pointCount - 1]!;
@@ -246,6 +410,14 @@ function planTowers(built: BuiltHill, stands: StandPlacement[]): TowerPlacement[
       const z = st.z + st.side * (st.d / 2 + 4);
       towers.push({ x, y: Math.min(ground(built, x, z), fy + 40), z, height: h });
     }
+  }
+  for (const f of planFloods(built, 4)) {
+    // Never through a grandstand: the mast moves behind it.
+    const st = stands.find(
+      (q) => Math.abs(q.x - f.x) < q.w / 2 + 3 && Math.abs(q.z - f.z) < q.d / 2 + 3,
+    );
+    const z = st ? st.z + Math.sign(f.z) * (st.d / 2 + 4) : f.z;
+    towers.push({ x: f.x, y: ground(built, f.x, z), z, height: f.height });
   }
   return towers;
 }
@@ -304,15 +476,37 @@ function planTrees(built: BuiltHill, budget: number, stands: StandPlacement[]): 
   const lane = CAMERA_LANE_M * venueScale(built);
   const giant = built.def.hsM > GIANT_HS_M;
   const trees: TreePlacement[] = [];
+  const booth = judgesTower(built);
+  const lanes = neighbourLanes(built);
   // Spread wider than the profile itself: the visible hillside reaches well
   // past the hill, and trees only in a central strip read as sprinkles.
   const spanX = built.bounds.maxX - built.bounds.minX + 900;
+  // Forest grows in stands with clearings between them, not evenly.
+  const phase = rng.next() * 100;
+  const real = woodsOf(built);
+  const stand = (x: number, z: number): number =>
+    real && Math.abs(z) > 90 * Math.min(1.6, venueScale(built))
+      ? 0.06 + 0.94 * real(x, z)
+      : 0.5 +
+        0.28 * Math.sin(x / 47 + phase + 1.7 * Math.sin(z / 61)) +
+        0.28 * Math.sin(z / 39 - phase + 1.3 * Math.sin(x / 83));
   for (let i = 0; i < budget; i++) {
-    const x = built.bounds.minX - 450 + rng.next() * spanX;
-    const side = rng.next() < 0.5 ? -1 : 1;
-    // Giant hills: kilometres of slope for the same budget — keep the forest
-    // where the flight passes it.
-    const near = TREE_CLEARANCE + rng.next() * rng.next() * (giant ? 130 : 260);
+    let x = 0;
+    let side = 1;
+    let near = 0;
+    for (let tries = 0; tries < 6; tries++) {
+      x = built.bounds.minX - 450 + rng.next() * spanX;
+      side = rng.next() < 0.5 ? -1 : 1;
+      // Two thirds close to the hill, the rest covers the hillside behind.
+      const wide = rng.next() < 0.34;
+      // Giant hills: kilometres of slope for the same budget — keep the forest
+      // where the flight passes it.
+      const u = rng.next();
+      near =
+        TREE_CLEARANCE +
+        (giant ? u * rng.next() * 130 : wide ? 60 + u * 380 : u * rng.next() * 260);
+      if (rng.next() < stand(x, side * near)) break;
+    }
     let z = side * (corridorHalf(built, x) + near);
     // Camera side within the hill's span: push the forest beyond the lane.
     if (side > 0 && x > built.bounds.minX - 60 && x < endX + 60) z = Math.max(z, lane + near * 0.5);
@@ -320,6 +514,15 @@ function planTrees(built: BuiltHill, budget: number, stands: StandPlacement[]): 
       const clear = outrunW + STADIUM_Z_PAD + 20 + 20;
       z = side * Math.max(Math.abs(z), clear);
     }
+    // Nothing between the judges and the jumpers, nor in front of the coaches.
+    if (side < 0) {
+      const inView =
+        Math.abs(x - booth.x) < JUDGES_BOOTH_W / 2 + 9 ||
+        (x > built.tableEdge.x - 6 && x < built.tableEdge.x + 24);
+      if (inView) z = Math.min(z, booth.z - 9);
+    }
+    // Nor on the slope of the jump next door: outward, never back into the view.
+    for (const l of lanes) if (laneOverlap(l, x, z) > 0) z += side * 2.2 * l.half;
     // No tree growing through a stand: push it behind the back wall.
     for (const st of stands) {
       if (Math.sign(z) !== st.side || Math.abs(x - st.x) > st.w / 2 + 5) continue;
@@ -358,6 +561,8 @@ export function planEnvironment(
     trees: planTrees(built, treeBudget, stands),
     stands,
     crowd: planCrowd(built, stands, Math.round(d.crowd * scale), d.crowdSpacing),
+    fence: planFence(built, Math.round(d.fence * scale)),
+    staff: scale > 0 ? planStaff(built) : NO_STAFF,
     towers: planTowers(built, stands),
     flags: planFlags(built, Math.round(d.flags * scale)),
   };

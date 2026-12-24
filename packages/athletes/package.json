@@ -1,0 +1,16 @@
+{
+  "name": "@esj/athletes",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Jumpers as data: looks, abilities and the invented World Cup field. Pure, no rendering.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@esj/shared": "workspace:*"
+  }
+}

@@ -133,9 +133,9 @@ describe('visual identity environment plan (M19)', () => {
   it('rings the stadium with floodlight towers behind the main decks', () => {
     const plan = planEnvironment(built, 'medium');
     const { endX } = stadium(built);
-    expect(plan.towers.length).toBe(4);
-    for (const t of plan.towers) {
-      expect(t.x).toBeGreaterThan(endX);
+    const ring = plan.towers.filter((t) => t.x > endX);
+    expect(ring.length).toBe(4);
+    for (const t of ring) {
       expect(t.height).toBeGreaterThanOrEqual(26);
       const deck = plan.stands.find((s) => s.x > endX && Math.sign(s.z) === Math.sign(t.z));
       expect(Math.abs(t.z)).toBeGreaterThan(Math.abs(deck!.z) + deck!.d / 2);
@@ -233,8 +233,8 @@ describe('WP8 terraced stands', () => {
           depth > 0 &&
           depth < st.d &&
           Math.abs(c.y - y) < 1e-6 &&
-          c.s >= 0.92 &&
-          c.s <= 1.06
+          c.s >= 0.64 && // children
+          c.s <= 1.07
         );
       });
       expect(wrong, def.id).toEqual([]);

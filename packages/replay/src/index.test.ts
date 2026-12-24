@@ -120,6 +120,49 @@ describe('@esj/replay esj-replay-v1 (ADR-0006)', () => {
     expect(REPLAY_FORMAT_V1).toBe('esj-replay-v1');
   });
 
+  it('carries who jumped, byte-stable, and drops what it cannot trust', () => {
+    const { file } = recordPilotJump();
+    const plain = encodeReplay(file);
+    expect(plain).not.toContain('abilities'); // older files keep their exact bytes
+    const dressed: ReplayFile = {
+      ...file,
+      header: {
+        ...file.header,
+        abilities: [1, 0, 0, -1],
+        nation: 'NOR',
+        bib: 31,
+        look: { suit: 255, pattern: 'yoke' },
+      },
+    };
+    const json = encodeReplay(dressed);
+    const back = decodeReplay(json);
+    expect(back.header).toMatchObject({
+      abilities: [1, 0, 0, -1],
+      nation: 'NOR',
+      bib: 31,
+      look: { suit: 255, pattern: 'yoke' },
+    });
+    expect(encodeReplay(back)).toBe(json);
+    const odd = JSON.parse(json) as { header: Record<string, unknown> };
+    Object.assign(odd.header, {
+      abilities: [1, 2],
+      nation: '<b>',
+      bib: -4,
+      look: { suit: { r: 1 }, ok: 2 },
+    });
+    const kept = decodeReplay(JSON.stringify(odd)).header;
+    expect(kept.abilities).toBeUndefined();
+    expect(kept.nation).toBeUndefined();
+    expect(kept.bib).toBeUndefined();
+    expect(kept.look).toEqual({ ok: 2 });
+  });
+
+  it('puts abilities into the config hash, and nothing for a plain jumper', () => {
+    const base = { hillId: 'h', profileId: 'sport', tickRateHz: 240, windSeed: 1 };
+    expect(configHashString({ ...base, abilities: '' })).toBe(configHashString(base));
+    expect(configHashString({ ...base, abilities: '1,0,0,-1' })).not.toBe(configHashString(base));
+  });
+
   it('records a real jump: header, cadence, events, tail snapshot', () => {
     const { file, takeoffTick } = recordPilotJump();
     expect(file.header.hillId).toBe('proto-100');

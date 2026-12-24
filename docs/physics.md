@@ -180,6 +180,22 @@ Gates (`sport-gates.ts`, run by `cli.ts check`, 40 jumps per pilot and hill; all
 `realistic`, `arcade` and `extreme` have no such block and are pinned bit for bit by
 `profile-freeze.test.ts`.
 
+## 6b. Abilities — Phase 13, ADR-0020
+
+Four traits from −2 to +2 that add up to zero change a copy of the tuning profile, per point
+**[~→cal Phase 13]**:
+
+| Trait     | Effect of +1                                                                                  |
+| --------- | --------------------------------------------------------------------------------------------- |
+| Takeoff   | impulse +3 %                                                                                  |
+| Flight    | drag −0.7 %                                                                                   |
+| Stability | gust torque and takeoff spin −6 %, settled zone +0.2°, drag −0.5 %                            |
+| Landing   | telemark window +0.02 s, steadiness limits +0.5°, impact limits +0.12 m/s, ground effect +6 % |
+
+Measured with paired winds and pilots (50 jumps each): a full trade of two points moves the mean score
+by at most about 2 % for a practised keyboard pilot on hills from HS106 to HS240, and by up to 4 % for a
+casual one who gives up stability on a flying hill.
+
 ## 7. Calibration anchors & status (Milestone 3 deliverables)
 
 Headless sweeps fit [seed] parameters against **[verified]** anchors. Ground truth is the

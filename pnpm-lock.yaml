@@ -243,6 +243,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@esj/athletes':
+        specifier: workspace:*
+        version: link:../../packages/athletes
       '@esj/headless':
         specifier: workspace:*
         version: link:../../packages/headless
@@ -289,6 +292,12 @@ importers:
       vite:
         specifier: ^7.2.0
         version: 7.3.8(@types/node@26.6.11)
+
+  packages/athletes:
+    dependencies:
+      '@esj/shared':
+        specifier: workspace:*
+        version: link:../shared
 
   packages/headless:
     dependencies:

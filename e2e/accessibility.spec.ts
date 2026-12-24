@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { CLASSIC_LIGHT } from './storage.ts';
 
 /**
  * M42 accessibility: the game keyboard is remappable data, and the HUD is
@@ -9,6 +10,9 @@ import type { Page } from '@playwright/test';
  * rebinding crouch to J, holding J charges the takeoff (probe-measured),
  * proving the whole input pipeline follows the stored map.
  */
+
+// Menus, names and keys: nothing here looks at the picture.
+test.use({ storageState: CLASSIC_LIGHT });
 
 interface Probe {
   phase: string;

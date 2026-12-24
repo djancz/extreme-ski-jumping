@@ -6,7 +6,11 @@ import { START_BAR } from './jumper-pose.ts';
 import { buildThemeProps, windZoneSigns } from './theme-props.ts';
 import { ALPINE, themeOf, type ThemeSpec } from './themes.ts';
 import { box, boxSpan, partsMesh, prism, type Part } from './mesh-kit.ts';
-import type { QualityTier } from './scene.ts';
+import { judgesTower, JUDGES_BOOTH_W, JUDGES_CABIN_H, JUDGES_COUNT } from './environment.ts';
+import { snowMaterial } from './snow-material.ts';
+import { realGround, venueOf } from './surroundings-store.ts';
+import { glassMesh, inrunStructure, venueExtras } from './venue-structures.ts';
+import { woodsOf } from './woods.ts';
 
 /**
  * Venue geometry (Phase 7 WP5, critical review L1/L2). Everything derives from
@@ -38,130 +42,6 @@ function setColor(cols: number[], i: number, c: THREE.Color): void {
   cols[i * 3] = c.r;
   cols[i * 3 + 1] = c.g;
   cols[i * 3 + 2] = c.b;
-}
-
-/**
- * Seeded snow grain (WP8): broad soft drifts plus fine speckle, tiling. Used
- * as colour map AND bump map on the terrain, so the snow catches the side
- * light instead of reading as flat white paper.
- */
-function snowGrainTexture(rng: () => number): THREE.CanvasTexture {
-  const n = 128;
-  const G = 8;
-  const grid = Array.from({ length: G * G }, () => rng());
-  const at = (i: number, j: number): number => grid[((j + G) % G) * G + ((i + G) % G)]!;
-  const cv = document.createElement('canvas');
-  cv.width = n;
-  cv.height = n;
-  const ctx = cv.getContext('2d');
-  if (ctx) {
-    const img = ctx.createImageData(n, n);
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const gx = (x / n) * G;
-        const gy = (y / n) * G;
-        const i = Math.floor(gx);
-        const j = Math.floor(gy);
-        const fx = gx - i;
-        const fy = gy - j;
-        const sx = fx * fx * (3 - 2 * fx);
-        const sy = fy * fy * (3 - 2 * fy);
-        const v =
-          at(i, j) * (1 - sx) * (1 - sy) +
-          at(i + 1, j) * sx * (1 - sy) +
-          at(i, j + 1) * (1 - sx) * sy +
-          at(i + 1, j + 1) * sx * sy;
-        const sp = rng();
-        const val = Math.min(255, 234 + v * 16 + sp * 6 - (sp > 0.94 ? 14 : 0));
-        const k = (y * n + x) * 4;
-        img.data[k] = val;
-        img.data[k + 1] = val;
-        img.data[k + 2] = Math.min(255, val + 2);
-        img.data[k + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-/**
- * Per-pixel surface detail parked on a mesh (WP8) and switched by quality tier
- * (`applySurfaceDetail`): from `from` upward the texture is the colour map;
- * on 'high' it is also the bump map with anisotropic filtering. Measured
- * under software rendering, the anisotropic texture lookups over the
- * full-screen snow cost ~1.5× frame time, so 'low' stays texture-free,
- * 'medium' only grooms the narrow landing-hill strip, 'high' gets it all.
- */
-interface SurfaceDetail {
-  map: THREE.Texture;
-  from: QualityTier;
-}
-
-const TIER_RANK: Record<QualityTier, number> = { low: 0, medium: 1, high: 2 };
-
-/** What a surface with detail from `from` shows at `tier` (pure; tested). */
-export function surfaceDetailFor(
-  from: QualityTier,
-  tier: QualityTier,
-): { map: boolean; bump: boolean; anisotropy: number } {
-  const on = TIER_RANK[tier] >= TIER_RANK[from];
-  const full = on && tier === 'high';
-  return { map: on, bump: full, anisotropy: full ? 4 : 1 };
-}
-
-/** Switch the terrain/track detail maps of a hill group to a quality tier. */
-export function applySurfaceDetail(group: THREE.Object3D, tier: QualityTier): void {
-  group.traverse((o) => {
-    const d = o.userData['detail'] as SurfaceDetail | undefined;
-    if (!d || !(o instanceof THREE.Mesh)) return;
-    const m = o.material as THREE.MeshStandardMaterial;
-    const want = surfaceDetailFor(d.from, tier);
-    const map = want.map ? d.map : null;
-    const bump = want.bump ? d.map : null;
-    if (d.map.anisotropy !== want.anisotropy) {
-      d.map.anisotropy = want.anisotropy;
-      d.map.needsUpdate = true;
-    }
-    if (m.map !== map || m.bumpMap !== bump) {
-      m.map = map;
-      m.bumpMap = bump;
-      m.needsUpdate = true;
-    }
-  });
-}
-
-/**
- * Groomed landing-hill snow (WP8): faint lines along the fall line from the
- * piste machines, as on any prepared hill. v runs across the track.
- */
-function groomedTexture(): THREE.CanvasTexture {
-  const n = 64;
-  const cv = document.createElement('canvas');
-  cv.width = n;
-  cv.height = n;
-  const ctx = cv.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#fbfcfd';
-    ctx.fillRect(0, 0, n, n);
-    for (let r = 0; r < n; r += 8) {
-      ctx.fillStyle = '#e9eef3';
-      ctx.fillRect(0, r, n, 2);
-      ctx.fillStyle = '#f2f5f8';
-      ctx.fillRect(0, r + 2, n, 1);
-    }
-  }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
 }
 
 function pickStride(built: BuiltHill): number {
@@ -239,10 +119,13 @@ function buildMasts(built: BuiltHill): THREE.Mesh | null {
   return mesh;
 }
 
+/** The far land's woods seen from afar: dark green under a dusting of snow. */
+const UNDER_TREES = new THREE.Color(0x5b6c69);
+
 /** Row offsets beyond the corridor edge (m), mirrored on both sides. */
 const ROW_OFFSETS = [0, 2, 5, 10, 17, 26, 38, 55, 80, 115, 160, 220, 300];
 
-function buildTerrain(built: BuiltHill, rng: () => number, grain: THREE.Texture): THREE.Mesh {
+function buildTerrain(built: BuiltHill, rng: () => number): THREE.Mesh {
   const t = terrainFor(built);
   const scale = venueScale(built);
   const cols = terrainColumns(built);
@@ -256,6 +139,7 @@ function buildTerrain(built: BuiltHill, rng: () => number, grain: THREE.Texture)
   const shade = new THREE.Color(hollow);
   const warm = new THREE.Color(patch);
   const c = new THREE.Color();
+  const woods = woodsOf(built);
   let rowsPer = 0;
   for (const x of cols) {
     const cw = corridorHalf(built, x);
@@ -275,6 +159,15 @@ function buildTerrain(built: BuiltHill, rng: () => number, grain: THREE.Texture)
       const steep = Math.min(1, Math.hypot(ny, nz) / 3);
       c.copy(snow).lerp(shade, steep * 0.55 + (rng() - 0.5) * 0.12);
       if (Math.abs(z) > cw + 30 && rng() < 0.08) c.lerp(warm, 0.4);
+      // Toward the edge of the near slopes the ground darkens under the woods, as
+      // the land behind it does.
+      if (woods) {
+        const beside = (Math.max(built.bounds.minX - x, Math.abs(z) - cw) - 90 * scale) / 170;
+        // Past the run-out the valley may rise at once: woods begin behind the stands.
+        const beyond = (x - built.bounds.maxX - 110) / 110;
+        const k = Math.min(1, Math.max(0, beside, beyond));
+        if (k > 0) c.lerp(UNDER_TREES, k * 0.9 * woods(x, z));
+      }
       col.push(c.r, c.g, c.b);
     }
   }
@@ -292,12 +185,8 @@ function buildTerrain(built: BuiltHill, rng: () => number, grain: THREE.Texture)
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, bumpScale: 1.6 }),
-  );
+  const mesh = new THREE.Mesh(geo, snowMaterial({ roughness: 0.95, wooded: woods !== null }));
   mesh.name = 'terrain';
-  mesh.userData['detail'] = { map: grain, from: 'high' } satisfies SurfaceDetail;
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -333,15 +222,9 @@ function buildTrack(built: BuiltHill): THREE.Mesh {
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geo,
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.82,
-      side: THREE.DoubleSide,
-      bumpScale: 0.8,
-    }),
+    snowMaterial({ groomed: true, roughness: 0.85, side: THREE.DoubleSide }),
   );
   mesh.name = 'track';
-  mesh.userData['detail'] = { map: groomedTexture(), from: 'medium' } satisfies SurfaceDetail;
   mesh.receiveShadow = true;
   // The track must not self-shadow (its 0.6 m grid quilts the shadow map).
   mesh.castShadow = false;
@@ -491,6 +374,15 @@ function buildInrun(built: BuiltHill): THREE.Group {
     stations.push({ x: p.x, top, ground });
   }
   const legZ = w + 0.05;
+  const carried = inrunStructure(built, venueOf(built)?.inrun ?? 'truss', w, deckT);
+  if (carried) {
+    stations.length = 0;
+    const solid = partsMesh(carried.solid, 'inrun-structure', 0.75);
+    solid.castShadow = true;
+    solid.receiveShadow = true;
+    g.add(solid);
+    if (carried.glass.length > 0) g.add(glassMesh(carried.glass));
+  }
   stations.forEach((st, i) => {
     for (const z of [-legZ, legZ]) beam(st.x, st.ground - 0.3, st.x, st.top, z, 0.3);
     // Cross beam under the deck (unit box along x, rotated to run along z).
@@ -759,46 +651,45 @@ function buildMarkings(built: BuiltHill): THREE.Group {
   g.add(boards);
 
   // Judges' tower beside the K point, on the far (−z) side, facing the hill.
-  const k = poly.atS(m.kPointS - Math.min(40, def.kM * 0.15));
-  const zT = -(halfWidth(built, m.kPointS) + 16 * Math.sqrt(venueScale(built)));
-  const gT = t.height(k.x, zT);
-  const hT = Math.max(9, k.y - gT + 8);
-  const tower = partsMesh(judgesTowerParts(k.x, gT, hT, zT, k.angleRad), 'judges-tower', 0.65);
+  const tower = partsMesh(judgesTowerParts(judgesTower(built)), 'judges-tower', 0.65);
   tower.castShadow = true;
   g.add(tower);
   return g;
 }
 
 /**
- * Judges' tower (WP8; was a plain dark slab): a slim concrete shaft with a
- * stair core, a wider booth on top whose stepped glazing follows the slope
- * (five judges' windows, one step each), mullions, and a snow-covered roof
- * with an overhang. Built at (x, ground gY), cabin top at gY + hT, track on +z.
+ * Judges' tower: a slim concrete shaft with a stair core and a wider booth on
+ * top, one step per judge down the slope. Every judge has an open window with a
+ * sill, a lintel and a dark room behind; the judges themselves are planned with
+ * the other people (environment.ts).
  */
-function judgesTowerParts(x: number, gY: number, hT: number, z: number, slopeRad: number): Part[] {
+function judgesTowerParts(t: ReturnType<typeof judgesTower>): Part[] {
   const parts: Part[] = [];
-  const cabinH = 3.4;
-  const shaftTop = gY + hT - cabinH;
+  const { x, z, ground: gY } = t;
+  const cabinH = JUDGES_CABIN_H;
+  const shaftTop = gY + t.height - cabinH;
   const CONCRETE = 0xc5cdd5;
   const CABIN = 0xe9edf1;
-  const GLASS = 0x3d5d7c;
   parts.push(boxSpan(5, gY - 4, shaftTop, 4.2, x, z, CONCRETE));
   parts.push(boxSpan(2.2, gY - 4, shaftTop + cabinH * 0.6, 2.2, x - 3.8, z - 0.8, 0x9aa7b4));
-  // Booth: five windows stepping down the hill (−x … +x) like the real ones.
-  const bw = 10;
-  const step = Math.min(0.6, Math.max(0.2, Math.tan(Math.abs(slopeRad)) * (bw / 5)));
-  const bwi = bw / 5;
-  for (let i = 0; i < 5; i++) {
-    const cx = x - bw / 2 + bwi * (i + 0.5);
-    const y0 = shaftTop - i * step;
+  const n = JUDGES_COUNT;
+  const bw = JUDGES_BOOTH_W / n;
+  for (let i = 0; i < n; i++) {
+    const cx = x - JUDGES_BOOTH_W / 2 + bw * (i + 0.5);
+    const y0 = shaftTop - i * t.step;
     const y1 = y0 + cabinH;
-    parts.push(boxSpan(bwi, y0, y1, 6, cx, z, CABIN));
-    parts.push(boxSpan(bwi - 0.24, y0 + 1.0, y0 + 2.7, 0.12, cx, z + 3.04, GLASS));
+    parts.push(boxSpan(bw, y0, y1, 4.6, cx, z - 0.7, CABIN));
+    parts.push(boxSpan(bw - 0.1, y0 + 0.1, y1 - 0.1, 0.04, cx, z + 1.62, 0x33475c));
+    parts.push(boxSpan(bw, y0, y0 + 1.05, 0.14, cx, z + 2.95, CABIN));
+    parts.push(boxSpan(bw, y0 + 2.6, y1, 0.14, cx, z + 2.95, CABIN));
+    parts.push(boxSpan(bw, y0, y0 + 0.1, 1.4, cx, z + 2.25, 0x7f8b98));
+    for (const e of i === n - 1 ? [-1, 1] : [-1])
+      parts.push(boxSpan(0.12, y0, y1, 1.4, cx + (e * bw) / 2, z + 2.3, CABIN));
     // Each booth carries its own roof step (snow on top) and fascia band.
-    const ext = i === 0 || i === 4 ? 0.6 : 0;
-    const rx = cx + (i === 0 ? -ext / 2 : i === 4 ? ext / 2 : 0);
-    parts.push(boxSpan(bwi + 0.02 + ext, y1, y1 + 0.35, 7.2, rx, z + 0.3, 0xf3f5f8));
-    parts.push(box(bwi + 0.02 + ext, 0.4, 0.12, rx, y1 - 0.15, z + 3.9, 0x2a5caa));
+    const ext = i === 0 || i === n - 1 ? 0.6 : 0;
+    const rx = cx + (i === 0 ? -ext / 2 : i === n - 1 ? ext / 2 : 0);
+    parts.push(boxSpan(bw + 0.02 + ext, y1, y1 + 0.35, 7.2, rx, z + 0.3, 0xf3f5f8));
+    parts.push(box(bw + 0.02 + ext, 0.4, 0.12, rx, y1 - 0.15, z + 3.9, 0x2a5caa));
   }
   return parts;
 }
@@ -818,12 +709,17 @@ export function buildHillGroup(built: BuiltHill): THREE.Group {
   // Texture noise has its own seeded stream, so it never shifts the layout.
   const texRng = createRng(hashString(built.def.id) ^ 0x5e0);
   const texNext = (): number => texRng.next();
-  group.add(buildTerrain(built, next, snowGrainTexture(texNext)));
+  group.add(buildTerrain(built, next));
   group.add(buildTrack(built));
   group.add(buildInrun(built));
   group.add(buildMarkings(built));
+  for (const extra of venueExtras(built)) group.add(extra);
   for (const extra of [buildMasts(built), windZoneSigns(built), buildThemeProps(built)])
     if (extra) group.add(extra);
+
+  // A real hill has real land behind it (backdrop.ts); the others get a plain
+  // valley floor and a ring of made-up peaks.
+  if (realGround(built)) return group;
 
   // Far valley floor below the terrain skirt, so the horizon never shows a hole.
   const yEnd = built.poly.ys[built.poly.pointCount - 1]!;
@@ -918,8 +814,6 @@ function disposeMaterial(m: THREE.Material): void {
 
 export function disposeGroup(group: THREE.Object3D): void {
   group.traverse((o) => {
-    // Parked surface detail (WP8) is disposed even while a tier has it off.
-    (o.userData['detail'] as SurfaceDetail | undefined)?.map.dispose();
     const renderable = o as Partial<THREE.Mesh>;
     if (!renderable.geometry) return; // Mesh, Line, LineSegments, Points…
     renderable.geometry.dispose();

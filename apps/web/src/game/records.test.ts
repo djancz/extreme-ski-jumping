@@ -25,6 +25,18 @@ describe('hill records', () => {
     expect(bestFor(tied, 'h', 'r')!.distanceM).toBe(101);
   });
 
+  it('every jumper has a personal best; the hill record is the best of them', () => {
+    const own = e('h', 'sport', 200);
+    const star = { ...e('h', 'sport', 260), jumper: 'm01' };
+    const all = [own, star];
+    expect(bestFor(all, 'h', 'sport', 'own')).toBe(own); // older entries belong here
+    expect(bestFor(all, 'h', 'sport', 'm01')).toBe(star);
+    expect(bestFor(all, 'h', 'sport', 'm02')).toBeNull();
+    expect(bestFor(all, 'h', 'sport')).toBe(star);
+    expect(isRecord(all, e('h', 'sport', 210))).toBe(true);
+    expect(isRecord(all, { ...e('h', 'sport', 210), jumper: 'm01' })).toBe(false);
+  });
+
   it('a new jump is a record only if strictly better', () => {
     const entries = [e('h', 'r', 250)];
     expect(isRecord(entries, e('h', 'r', 251))).toBe(true);

@@ -26,10 +26,12 @@ import {
   type MatchRecord,
   type MatchView,
   type MpErrorCode,
+  type MpJumper,
   type MpPlayer,
   type PhaseWireId,
   type RecordCell,
   type ScoreClaim,
+  type SubmitPhysics,
 } from '@esj/net';
 
 /** Server-backed hill history (M34): the answer to our `records` query. */
@@ -46,6 +48,8 @@ export interface MpSnapshot {
   youId: string | null;
   players: MpPlayer[];
   spectators: MpPlayer[];
+  /** Abilities count in this room. */
+  traits: boolean;
   /** M30 match state for the room (rounds, turn, standings). */
   match: MatchView | null;
   /** M34: persistent hill records + recent finished matches (server store),
@@ -71,6 +75,7 @@ const SOLO: MpSnapshot = {
   youId: null,
   players: [],
   spectators: [],
+  traits: false,
   match: null,
   records: null,
   hillTops: {},
@@ -80,7 +85,8 @@ const SOLO: MpSnapshot = {
 
 /** What we last asked the server for, so a reconnect can ask again. */
 type Intent =
-  { t: 'create'; name: string; rounds?: number } | { t: 'join'; code: string; name: string };
+  | { t: 'create'; name: string; rounds?: number; traits?: boolean }
+  | { t: 'join'; code: string; name: string };
 
 const SEATS_KEY = 'esj-mp-seats';
 const MAX_STORED_SEATS = 8;
@@ -245,6 +251,7 @@ export class MpClient {
           youId: msg.youId,
           players: msg.players,
           spectators: msg.spectators,
+          traits: msg.traits === true,
           error: null,
           errorNote: null, // a served room answers every past refusal
         };
@@ -262,6 +269,7 @@ export class MpClient {
           code: null,
           players: [],
           spectators: [],
+          traits: false,
           match: null,
           error: null,
         };
@@ -362,6 +370,7 @@ export class MpClient {
             name: this.intent.name,
             // memory-only seats (boot stamp, dead token) cannot reclaim
             ...(seat?.session ? { session: seat.session } : {}),
+            ...(this.jumper ? { jumper: this.jumper } : {}),
           } satisfies ClientMsg),
         );
       } else {
@@ -376,9 +385,16 @@ export class MpClient {
               code,
               name: seat.name,
               session: seat.session,
+              ...(this.jumper ? { jumper: this.jumper } : {}),
             } satisfies ClientMsg),
           );
-        else ws.send(JSON.stringify(this.intent satisfies ClientMsg));
+        else
+          ws.send(
+            JSON.stringify({
+              ...this.intent,
+              ...(this.jumper ? { jumper: this.jumper } : {}),
+            } satisfies ClientMsg),
+          );
       }
     }
     for (const msg of this.pending) ws.send(JSON.stringify(msg));
@@ -411,9 +427,26 @@ export class MpClient {
     this.sendIntent();
   }
 
-  createRoom(name: string, rounds?: number): void {
+  /** `traits`: jumpers keep their abilities in this room. */
+  createRoom(name: string, rounds?: number, traits = false): void {
     this.myName = name;
-    this.dispatch({ t: 'create', name, ...(rounds ? { rounds } : {}) }, false);
+    this.dispatch(
+      { t: 'create', name, ...(rounds ? { rounds } : {}), ...(traits ? { traits } : {}) },
+      false,
+    );
+  }
+
+  /** How the others see my jumper; told to the room at once when in one. */
+  private jumper: MpJumper | null = null;
+  private jumperTimer: number | null = null;
+  setJumper(jumper: MpJumper): void {
+    this.jumper = jumper;
+    // Dragging through colours changes the look many times a second.
+    if (this.jumperTimer !== null || !this.snap.code) return;
+    this.jumperTimer = window.setTimeout(() => {
+      this.jumperTimer = null;
+      if (this.jumper) this.sendInRoom({ t: 'jumper', jumper: this.jumper });
+    }, 500);
   }
 
   joinRoom(code: string, name: string, spectate = false): void {
@@ -442,7 +475,7 @@ export class MpClient {
    * silently thrown away. If the server already passed the turn it refuses
    * honestly, and the flight stands only on the local score card.
    */
-  submitJump(replayJson: string, score: ScoreClaim, physics: { assist: string }): void {
+  submitJump(replayJson: string, score: ScoreClaim, physics: SubmitPhysics): void {
     if (!this.snap.code) return;
     const msg = { t: 'submit', replay: replayJson, score, physics } satisfies ClientMsg;
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
@@ -498,6 +531,7 @@ export class MpClient {
 
   dispose(): void {
     if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
+    if (this.jumperTimer !== null) window.clearTimeout(this.jumperTimer);
     this.retryTimer = null;
     this.intent = null;
     if (this.ws) {

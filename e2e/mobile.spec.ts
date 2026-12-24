@@ -484,9 +484,11 @@ test.describe('iPad Pro 11 (tablet, touch)', () => {
     await openAllDetails(page);
     const open = await tapReachability(page);
     dump('ipad.reachability.details-open', open);
-    expect(open.reachable, 'tablet portrait: every HUD control stays finger-reachable').toBe(
-      open.total,
-    );
+    // With every section open at once the menu is longer than the tablet: the
+    // panel scrolls, and nothing may be cut off or covered.
+    expect(open.stranded, 'no control beyond the reach of a swipe').toEqual([]);
+    expect(open.blocked, 'no control under another panel').toEqual([]);
+    expect(open.reachable + open.scrolledOff.length).toBe(open.total);
     await page.screenshot({ path: '/tmp/esj/m5-shots/55-mobile-ipad-portrait.png' });
   });
 });

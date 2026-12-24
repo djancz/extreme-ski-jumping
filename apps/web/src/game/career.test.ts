@@ -10,6 +10,7 @@ import {
   currentEvent,
   currentSeason,
   decodeCareer,
+  fieldOf,
   divisionOf,
   earnedAchievements,
   encodeCareer,
@@ -28,13 +29,14 @@ import {
 } from './career.ts';
 import {
   advanceStage,
-  RECURRING_RIVALS,
+  FOUR_HILLS,
   recordHumanJump,
   startTournament,
   type TourAthlete,
   type TourCell,
   type TourState,
 } from './tournament.ts';
+import { careerRivals } from './rivals.ts';
 
 const cell = (points: number): TourCell => ({ distanceM: 120, points, outcome: 'telemark' });
 
@@ -80,6 +82,8 @@ function fixture(o: {
     .map((_, i) => i)
     .sort((a, b) => (cells[0]![b]!.points ?? -1e9) - (cells[0]![a]!.points ?? -1e9));
   return {
+    format: FOUR_HILLS,
+    playerSeedPlace: 1,
     seed: 5,
     difficulty: 'club',
     profileId: 'realistic',
@@ -492,6 +496,19 @@ describe('M38 boards, standings, rivalries, achievements', () => {
     expect(seasonStanding(c, 0)!.find((r) => r.isPlayer)!.pts).toBe(200); // 2 clean × 100
   });
 
+  it('remembers its field; careers from before keep the older circuit', () => {
+    const c = startCareer(9, 'women');
+    const back = decodeCareer(encodeCareer(c))!;
+    expect(fieldOf(back)).toBe('women');
+    expect(rivalryRecords(back).map((r) => r.name)).toEqual(
+      careerRivals('women').map((r) => r.name),
+    );
+    const old = startCareer(9);
+    expect(encodeCareer(old)).not.toContain('field');
+    expect(fieldOf(decodeCareer(encodeCareer(old))!)).toBe('classic');
+    expect(decodeCareer(encodeCareer(c).replace('"women"', '"everyone"'))).toBeNull();
+  });
+
   it('rivalry records come from the stored real-engine boards', () => {
     const c = startCareer(9);
     const e = ev(c);
@@ -503,7 +520,7 @@ describe('M38 boards, standings, rivalries, achievements', () => {
     }
     expect(bookWeekend(c, weekendResult(e, t, cond()))).toBe(true);
     const recs = rivalryRecords(c);
-    expect(recs.map((r) => r.name)).toEqual(RECURRING_RIVALS.map((r) => r.name));
+    expect(recs.map((r) => r.name)).toEqual(careerRivals('classic').map((r) => r.name));
     const board = c.seasons[0]!.weekends[0]!.board!;
     const mine = board.find((r) => r.name === 'YOU')!.cupPoints;
     for (const rec of recs) {

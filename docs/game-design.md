@@ -195,6 +195,22 @@ stronger takeoff, milder gusts), `extreme` (fictional-hill physics with optional
    season progression driven by genuine skill + training minigame-free progression
    (unlock hills/competitions via results, not XP inflation).
 
+   Phase 14 shows an event as television does. The rivals before the player jump one after the other in
+   start order, then the player, then the player's takeoff and landing in slow motion, then the rest.
+   A rival's jump on screen is the very jump on the board, flown again from the same seeds. The board
+   lists only what has been on the air and, once the player has jumped, opens at their row. Space goes on to the next jump, `R` straight to the player's
+   turn; the menu can cut the show down to the important jumps or switch it off. A bright line on the
+   slope marks the distance that takes the lead: the leader's points, a clean landing with marks of 18
+   and the wind of the moment.
+   Evening events are jumped under floodlights (Phase 15): real spotlights from the cameras' side, so
+   the jumper is never a silhouette, with masts on both sides of the hill. Night can also be picked
+   as weather anywhere. It changes the picture only, never the physics.
+   The **World Cup season** visits all twenty real hills once, in the order of a usual winter rather than
+   of one particular year. Fifty men or forty women start, thirty jump a second round, the start order
+   is the standing in reverse, places 1–30 earn 100, 80, 60 … 1 points. The Four Hills are ranked on
+   their own by the points of the jumps. The season is stored after every event and belongs to the
+   athlete it was begun with.
+
 ## 7. Scoring (Phase 2+, configurable rulesets)
 
 - `ruleset-fis-v1`: distance points around K-point, 5-judge style scoring (sim-derived:
@@ -269,6 +285,16 @@ condition-independent. The HUD Weather select pins a condition (persisted);
 **Language (Phase 10, ADR-0018):** English or Czech, switched beside the hill size in the menu and
 remembered. A Czech or Slovak browser starts in Czech.
 
+Phase 11: **My jumper.** A menu section dresses the player's jumper: name, nation, suit cut and two
+colours, helmet, goggles, gloves, boots, skis, skin, hair and height. The jumper stands on a turntable
+in the run-out meanwhile, and nothing covers them. Stored in the browser. Every result table calls the
+player by the name of the jumper, or YOU while there is none. Spectators are people with clothes, flags
+and moods; how many jump up, and how high, follows how good the landing was.
+
+Phase 13: the same section chooses **who to jump as**: the own jumper or one of ninety athletes of an
+invented World Cup field. Four traits (takeoff, flight, stability, landing) run from −2 to +2 and
+always add up to zero (ADR-0020); the own jumper starts at zero and may shift points.
+
 ## 10. Cameras
 
 Side, rear-chase, cockpit/first-person, front-tracking, TV broadcast (auto-pans, distance
@@ -299,6 +325,11 @@ stays in frame); chase keeps the athlete around the middle of the frame and sett
 after touchdown; chase/cockpit use the track tangent on the surface. Unit tests pin the
 athlete's head/feet screen position per rig and phase (above the result band, clear of the
 projection chip) on proto, Oberstdorf and Planica.
+
+Phase 12: choosing a real hill starts a 6 s opening flight, from the run-out looking up at the hill
+and the landmark above it, past the side of the hill and in behind the start bar. The start card
+shrinks to the name and the start button meanwhile. Pushing off ends it at once; systems that ask for
+reduced motion skip it.
 
 ## 11. Audio direction (Phase 3)
 
@@ -346,8 +377,13 @@ the landing outcome announces through a `role=status` region. Implemented (M42):
 **colorblind-safe palette, measured** — contrast ratios are computed against the real
 CSS in unit tests (WCAG AA for all text tokens, worst case = panel over the brightest
 scene pixel), and the semantic good/warn pair stays luminance-distinguishable under
-protanopia/deuteranopia/tritanopia simulation. Open: crowd-cue subtitles, gamepad
-support, and theater transport keys (still fixed).
+protanopia/deuteranopia/tritanopia simulation. Implemented (Phase 15): **game controllers** in
+the browser's standard layout. The bottom button goes, jumps, lands and activates; the stick
+leans the body smoothly, up being the same as `↑`; the right button restarts, the left one
+changes the camera, the top one opens the replay; the menu button opens the menu and the cross
+moves through whatever controls are on screen. Every hint names the buttons of the controller in
+hand and returns to keys with the first key press. Open: crowd-cue subtitles and theater
+transport keys (still fixed).
 
 ## 13. Hill content strategy
 
@@ -363,14 +399,18 @@ deviation. Their records stand on their own boards; neither they nor the giants 
 record book's headline or the career. The giants are not offered in multiplayer rooms because
 minutes of unstable flight cannot be re-simulated reliably (ADR-0017).
 
+Phase 12 puts the real hills into their real land (ADR-0019): mountains, woods, lakes and towns out to
+22 km, the landmark of the place where it really stands, an inrun carried the way the real one is,
+the neighbouring jumps and the chairlift.
+
 ## 14. Open decisions
 
 | Decision                        | Status                                      |
 | ------------------------------- | ------------------------------------------- |
 | Project license / open-sourcing | **decided** — MIT, public repo (2026-12-21) |
-| i18n languages beyond English   | deferred (English-first)                    |
+| i18n languages beyond English   | Czech (ADR-0018)                            |
 | Monetization                    | none                                        |
 | User accounts                   | none (local profiles)                       |
 | Hosting/deployment              | self-hosting prepared, nothing deployed     |
 | Naming of fictional hills       | proposals in hill catalog                   |
-| Character customization depth   | deferred to Phase 5 design pass             |
+| Character customization depth   | decided in Phases 11 and 13                 |

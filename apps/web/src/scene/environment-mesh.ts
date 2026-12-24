@@ -1,6 +1,5 @@
 import { ALPINE, type CrowdKind, type PlantKind } from './themes.ts';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   STAND_ROOF_GAP,
   STAND_ROOF_T,
@@ -8,19 +7,29 @@ import {
   TERRACE_STEP_RISE,
   standTerraces,
   type EnvironmentPlan,
+  type StaffPlacement,
   type StandPlacement,
 } from './environment.ts';
+import { flagsMesh, newPulse, peopleMesh, type CrowdPulse, type PersonDetail } from './people.ts';
+import type { PlacedPerson } from './people-look.ts';
+import {
+  FAR_SPRUCE,
+  MID_SPRUCE,
+  NEAR_SPRUCES,
+  treesMesh,
+  type SpruceShape,
+  type Tree,
+} from './trees.ts';
+import type { QualityTier } from './scene.ts';
 import { box, boxSpan, mergeParts, openBox, partsMesh, prism, type Part } from './mesh-kit.ts';
 
 /**
  * Renders an EnvironmentPlan (M19) as instanced meshes so the whole world
  * dressing costs a handful of draw calls: forest (cone + trunk instances),
- * terraced grandstands (one merged mesh), crowd (one standing figure instance
- * per spectator), floodlight
+ * terraced grandstands (one merged mesh), the people (people.ts), floodlight
  * masts with emissive panels, and the fence ad boards along the landing hill.
  */
 
-const TRUNK = 0x5b4636;
 const MAST = 0x54636f;
 /** Stand palette (WP8): pale concrete terraces, painted steel walls, snow roof. */
 const PLINTH = 0x8e98a2;
@@ -35,55 +44,6 @@ const _q = new THREE.Quaternion();
 const _pos = new THREE.Vector3();
 const _scale = new THREE.Vector3();
 const _color = new THREE.Color();
-
-/**
- * Per-tree instance tint (WP8): near-white, so the crown's vertex colours
- * (green foliage, snowy tips) carry the look; the tint only varies each
- * tree's depth and warmth a little — dark spruce next to sun-lit fir.
- */
-function treeTint(tint: number): THREE.Color {
-  return new THREE.Color().setHSL(0.26 + tint * 0.08, 0.25, 0.84 + tint * 0.16);
-}
-
-const FOLIAGE_DEEP = new THREE.Color(0x1f4a2b);
-const FOLIAGE = new THREE.Color(0x3a7a45);
-const SNOW_TIP = new THREE.Color(0xe8eff2);
-
-/**
- * Crown tier colour by height within the tier (0 base … 1 tip): deep green
- * under the branches, foliage green, frosted toward the tip where snow
- * settles (pure; WP8 — the old flat-green cones read as party hats).
- */
-export function snowTierColor(t: number, out = new THREE.Color()): THREE.Color {
-  const u = Math.min(1, Math.max(0, t));
-  out.copy(FOLIAGE_DEEP).lerp(FOLIAGE, Math.min(1, u / 0.45));
-  const frost = u <= 0.55 ? 0 : ((u - 0.55) / 0.45) ** 1.4 * 0.8;
-  return out.lerp(SNOW_TIP, frost);
-}
-
-/** One open-ended crown tier with snow-gradient vertex colours. */
-function crownTier(
-  r: number,
-  h: number,
-  base: number,
-  yaw: number,
-  segments: number,
-): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(r, h, segments, 1, true);
-  g.rotateY(yaw);
-  g.translate(0, base + h / 2, 0);
-  const p = g.getAttribute('position');
-  const cols = new Float32Array(p.count * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) {
-    snowTierColor((p.getY(i) - base) / h, c);
-    cols[i * 3] = c.r;
-    cols[i * 3 + 1] = c.g;
-    cols[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
 
 /**
  * Generic, brand-free ad board: white face with a colour block and two dark
@@ -181,6 +141,33 @@ function standParts(st: StandPlacement): Part[] {
   return parts;
 }
 
+/** Trees up to this far beside the axis (m) get the detailed crown. */
+const NEAR_TREE_M: Record<QualityTier, number> = { low: 45, medium: 50, high: 85 };
+
+function buildForest(plan: EnvironmentPlan, tier: QualityTier): THREE.InstancedMesh[] {
+  const trees = plan.trees.map((t) => ({ ...t, h: 2 + 5.6 * t.scale }));
+  const isNear = (t: { z: number }): boolean => Math.abs(t.z) < NEAR_TREE_M[tier];
+  const groups: [Tree[], SpruceShape][] = [];
+  if (tier === 'low') {
+    groups.push([trees.filter(isNear), MID_SPRUCE], [trees.filter((t) => !isNear(t)), FAR_SPRUCE]);
+  } else {
+    const near = trees.filter(isNear);
+    NEAR_SPRUCES.forEach((shape, k) =>
+      groups.push([near.filter((_, i) => i % NEAR_SPRUCES.length === k), shape]),
+    );
+    const rest = trees.filter((t) => !isNear(t));
+    const mid = (t: { z: number }): boolean => Math.abs(t.z) < (tier === 'high' ? 240 : 110);
+    groups.push([rest.filter(mid), MID_SPRUCE], [rest.filter((t) => !mid(t)), FAR_SPRUCE]);
+  }
+  return groups
+    .filter(([list]) => list.length > 0)
+    .map(([list, shape]) => {
+      const mesh = treesMesh(list, shape);
+      mesh.castShadow = true;
+      return mesh;
+    });
+}
+
 /** The plant of a place: geometry and instance tint; every
  *  kind stays one instanced draw call. */
 function plantFor(kind: PlantKind): {
@@ -222,8 +209,8 @@ function plantFor(kind: PlantKind): {
   };
 }
 
-/** One spectator (feet at 0): parka and head, a space suit, or a penguin. */
-function spectator(kind: CrowdKind): THREE.BufferGeometry {
+/** A figure of the places without people: a space suit or a penguin. */
+function creature(kind: Exclude<CrowdKind, 'people'>): THREE.BufferGeometry {
   if (kind === 'penguins')
     return mergeParts([
       openBox(0.5, 0.95, 0.4, 0.06, 0x20262e),
@@ -231,19 +218,128 @@ function spectator(kind: CrowdKind): THREE.BufferGeometry {
       openBox(0.34, 0.3, 0.32, 1.0, 0x20262e),
       box(0.12, 0.09, 0.2, 0, 1.12, 0.24, 0xffa62b), // beak
     ]);
-  if (kind === 'astronauts')
-    return mergeParts([
-      openBox(0.56, 1.2, 0.42, 0.15, 0xffffff),
-      openBox(0.46, 0.44, 0.44, 1.35, 0xffffff),
-      box(0.34, 0.24, 0.06, 0, 1.58, 0.23, 0xe0a93a), // gold visor
-    ]);
   return mergeParts([
-    openBox(0.44, 1.18, 0.3, 0.2, 0xffffff),
-    openBox(0.22, 0.24, 0.22, 1.38, 0xf1d6c0),
+    openBox(0.56, 1.2, 0.42, 0.15, 0xffffff),
+    openBox(0.46, 0.44, 0.44, 1.35, 0xffffff),
+    box(0.34, 0.24, 0.06, 0, 1.58, 0.23, 0xe0a93a), // gold visor
   ]);
 }
 
-export function buildEnvironmentGroup(plan: EnvironmentPlan, theme = ALPINE): THREE.Group {
+/** How many rows from the front get the close-up and the middle figure. */
+const ROW_DETAIL: Record<QualityTier, { near: number; mid: number }> = {
+  low: { near: 0, mid: 0 },
+  medium: { near: 0, mid: 3 },
+  high: { near: 2, mid: 7 },
+};
+
+/**
+ * Everyone at the venue. Each stand is its own set of meshes, so the renderer
+ * drops the stands the camera does not see.
+ */
+function buildPeople(
+  plan: EnvironmentPlan,
+  tier: QualityTier,
+  pulse: CrowdPulse,
+  jackets: readonly number[] | undefined,
+): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  const cut = ROW_DETAIL[tier];
+  const dress = <T extends { color: number }>(list: T[]): T[] =>
+    jackets ? list.map((c, i) => ({ ...c, color: jackets[i % jackets.length]! })) : list;
+  const put = (list: PlacedPerson[], detail: PersonDetail, name: string): void => {
+    if (list.length > 0) out.push(peopleMesh(list, detail, pulse, name));
+  };
+  const crowd = dress(plan.crowd);
+  const fence = dress(plan.fence);
+  if (tier === 'low') {
+    // The cheapest tier: everybody in one figure and one draw call.
+    const all = [...crowd, ...fence, ...plan.staff.people];
+    put(all, 'far', 'crowd');
+    if (all.some((c) => c.flag >= 0)) out.push(flagsMesh(all, pulse));
+    return out;
+  }
+  plan.stands.forEach((_, si) => {
+    const here = crowd.filter((c) => c.stand === si);
+    put(
+      here.filter((c) => c.row < cut.near),
+      'near',
+      'crowd',
+    );
+    put(
+      here.filter((c) => c.row >= cut.near && c.row < cut.mid),
+      'mid',
+      'crowd',
+    );
+    put(
+      here.filter((c) => c.row >= cut.mid),
+      'far',
+      'crowd',
+    );
+    if (here.some((c) => c.flag >= 0)) out.push(flagsMesh(here, pulse));
+  });
+  const close: PersonDetail = tier === 'medium' ? 'mid' : 'near';
+  put(fence, close, 'crowd');
+  if (fence.some((c) => c.flag >= 0)) out.push(flagsMesh(fence, pulse));
+  put(plan.staff.people, close, 'staff');
+  return out;
+}
+
+/** Coaches' platform and the TV cameras on their tripods. */
+function staffProps(staff: StaffPlacement): THREE.Mesh | null {
+  const parts: Part[] = [];
+  const p = staff.platform;
+  if (p) {
+    parts.push(boxSpan(p.w, p.y - 0.18, p.y, p.d, p.x, p.z, 0xa9b4bf));
+    for (const sx of [-1, 0, 1])
+      for (const sz of [-1, 1])
+        parts.push(
+          boxSpan(
+            0.18,
+            p.ground,
+            p.y,
+            0.18,
+            p.x + sx * (p.w / 2 - 0.2),
+            p.z + sz * (p.d / 2 - 0.2),
+            MAST,
+          ),
+        );
+    for (const h of [0.55, 1.05])
+      for (const sz of [-1, 1])
+        parts.push(
+          boxSpan(p.w, p.y + h - 0.03, p.y + h + 0.03, 0.05, p.x, p.z + (sz * p.d) / 2, MAST),
+        );
+    parts.push(boxSpan(p.w, p.y + 0.1, p.y + 0.95, 0.04, p.x, p.z + p.d / 2 + 0.05, STAND_ACCENT));
+  }
+  for (const c of staff.cameras) {
+    const at = (f: number, r: number): [number, number] => [
+      c.x + Math.sin(c.yaw) * f + Math.cos(c.yaw) * r,
+      c.z + Math.cos(c.yaw) * f - Math.sin(c.yaw) * r,
+    ];
+    for (const [f, r] of [
+      [0.35, 0],
+      [-0.2, 0.32],
+      [-0.2, -0.32],
+    ] as const) {
+      const [x, z] = at(f * 0.6, r * 0.6);
+      parts.push(boxSpan(0.05, c.y - 0.1, c.y + 1.35, 0.05, x, z, 0x23282f));
+    }
+    const [bx, bz] = at(0.05, 0);
+    parts.push(box(0.26, 0.3, 0.6, bx, c.y + 1.52, bz, 0x2b3038, c.yaw));
+    const [lx, lz] = at(0.5, 0);
+    parts.push(box(0.2, 0.2, 0.34, lx, c.y + 1.52, lz, 0x111418, c.yaw));
+  }
+  if (parts.length === 0) return null;
+  const mesh = partsMesh(parts, 'staff-props', 0.7);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+export function buildEnvironmentGroup(
+  plan: EnvironmentPlan,
+  theme = ALPINE,
+  tier: QualityTier = 'medium',
+  pulse: CrowdPulse = newPulse(),
+): THREE.Group {
   const group = new THREE.Group();
   group.name = 'environment';
 
@@ -271,46 +367,8 @@ export function buildEnvironmentGroup(plan: EnvironmentPlan, theme = ALPINE): TH
     group.add(plants);
   }
 
-  // --- Forest: one InstancedMesh for crowns, one for trunks.
-  if (plan.trees.length > 0 && theme.plants === 'spruce') {
-    // Phase 7/WP8: three stacked, slightly twisted tiers with snowy tips read
-    // as a winter spruce — still one geometry, one instanced draw call.
-    // Open-ended (the bases face the ground, never a camera): 6 + 5 + 5 = 16
-    // triangles, the upper tiers twisted so their facets never line up.
-    const tiers = [
-      crownTier(1.85, 2.7, 0.8, 0, 6),
-      crownTier(1.42, 2.5, 2.45, 0.5, 5),
-      crownTier(0.98, 2.35, 3.95, 0.2, 5),
-    ];
-    const crown = mergeGeometries(tiers, false) ?? tiers[0]!;
-    // M44: openEnded trunk — the caps were eight of the cylinder's sixteen
-    // triangles per tree, never visible (the bottom sits flush on the valley
-    // floor, the top inside the crown). Halves the trunk triangle budget.
-    const trunk = new THREE.CylinderGeometry(0.22, 0.3, 1.1, 4, 1, true);
-    trunk.translate(0, 0.55, 0);
-    const crownMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.95,
-      flatShading: true,
-    });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: TRUNK, roughness: 1 });
-    const crowns = new THREE.InstancedMesh(crown, crownMat, plan.trees.length);
-    const trunks = new THREE.InstancedMesh(trunk, trunkMat, plan.trees.length);
-    const up = new THREE.Vector3(0, 1, 0);
-    plan.trees.forEach((t, i) => {
-      _pos.set(t.x, t.y, t.z);
-      _scale.setScalar(t.scale);
-      // Seeded yaw from the tint: no two neighbours show the same facets.
-      _q.setFromAxisAngle(up, (t.tint * 37.7) % (Math.PI * 2));
-      _m.compose(_pos, _q, _scale);
-      crowns.setMatrixAt(i, _m);
-      trunks.setMatrixAt(i, _m);
-      crowns.setColorAt(i, treeTint(t.tint));
-    });
-    _q.identity();
-    crowns.castShadow = true;
-    group.add(crowns, trunks);
-  }
+  // --- Forest: detailed spruces where the cameras pass, plain ones behind.
+  if (plan.trees.length > 0 && theme.plants === 'spruce') group.add(...buildForest(plan, tier));
 
   // --- Grandstands (WP8): terraced concrete stands with steel side and back
   // walls, a sponsor barrier and — on the main stands — a cantilever roof
@@ -324,22 +382,26 @@ export function buildEnvironmentGroup(plan: EnvironmentPlan, theme = ALPINE): TH
     group.add(stands);
   }
 
-  // --- Crowd: one standing figure per spectator (parka + head, 20 open-box
-  // triangles), the jacket colour per instance, no shadows.
-  if (plan.crowd.length > 0) {
-    const geo = spectator(theme.crowd);
-    const jackets = theme.crowdColors;
+  // --- Crowd: people move on the GPU; the other species stand still.
+  if (theme.crowd === 'people') {
+    group.add(...buildPeople(plan, tier, pulse, theme.crowdColors));
+    const props = staffProps(plan.staff);
+    if (props) group.add(props);
+  } else if (plan.crowd.length > 0) {
+    const all = [...plan.crowd, ...plan.fence];
+    const jackets = theme.crowdColors ?? [0xffffff];
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    const people = new THREE.InstancedMesh(geo, mat, plan.crowd.length);
-    plan.crowd.forEach((c, i) => {
+    const figures = new THREE.InstancedMesh(creature(theme.crowd), mat, all.length);
+    const up = new THREE.Vector3(0, 1, 0);
+    all.forEach((c, i) => {
       _pos.set(c.x, c.y, c.z);
       _scale.setScalar(c.s);
-      _m.compose(_pos, _q, _scale);
-      people.setMatrixAt(i, _m);
-      people.setColorAt(i, _color.setHex(jackets ? jackets[i % jackets.length]! : c.color));
+      figures.setMatrixAt(i, _m.compose(_pos, _q.setFromAxisAngle(up, c.yaw), _scale));
+      figures.setColorAt(i, _color.setHex(jackets[i % jackets.length]!));
     });
-    people.name = 'crowd';
-    group.add(people);
+    _q.identity();
+    figures.name = 'crowd';
+    group.add(figures);
   }
 
   // --- Floodlight masts with emissive panel heads.
