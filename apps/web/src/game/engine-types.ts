@@ -214,8 +214,8 @@ export interface StartGateView {
   max: number;
   /** A competition with a jury, as opposed to a free choice. */
   official: boolean;
-  /** Points the gate is worth, and how many of them need `reachM`. */
-  points: number;
+  /** Points for the gate of the jury, and for the one asked for, which need `reachM`. */
+  juryPoints: number;
   requestPoints: number;
   reachM: number;
   /** Headwind at even distances down the slope, and the corridor of the jury. */

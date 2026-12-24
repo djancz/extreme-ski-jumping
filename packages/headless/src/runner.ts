@@ -110,7 +110,7 @@ export interface RunOptions {
   assist?: 'off' | 'standard' | 'beginner';
   /** Traits of the jumper (zero-sum, `@esj/sim`). */
   abilities?: Abilities;
-  /** Start gate, wait and wind of the day (`@esj/sim` start.ts). */
+  /** Start gate and wait on the bar (`@esj/sim` start.ts). */
   start?: StartConditions;
   skill?: Partial<PolicySkill>;
   /** Emulate a binary-keyboard human (reaction delay, deadband) for tuning gates. */

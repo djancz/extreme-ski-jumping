@@ -1191,9 +1191,9 @@ Scope: stands full of people one can hear, and an announcer.
 
 Scope: a decision before every jump of a competition (ADR-0021).
 
-- [x] **WP42 — physics and points**: start gates below the top one, the wait on the bar and the wind of the
-      day as an optional part of a run; points measured on every hill.
-- [x] **WP43 — jury and coaches**: the gate follows the wind and the length of the jumps, the better rivals
+- [x] **WP42 — physics and points**: start gates below the top one and the wait on the bar as an optional
+      part of a run; points measured on every hill.
+- [x] **WP43 — jury and coaches**: the gate follows forejumpers and the length of the jumps, the better rivals
       ask for less inrun, the player can as well.
 - [x] **WP44 — the light**: yellow, green, red by the wind over the slope; the wind shown at five places.
 

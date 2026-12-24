@@ -24,6 +24,7 @@ import {
 } from './broadcast.ts';
 import type { ShowView } from './engine-types.ts';
 import { readPref, storePref } from './prefs.ts';
+import type { StartGates } from './start-gate.ts';
 import { humanIdx, startOf, type TourAthlete, type TourState } from './tournament.ts';
 
 /** What the broadcast needs from the game around it. */
@@ -207,7 +208,7 @@ export class Show {
           : seededLook(a.country, hashString(a.name)),
         nation: a.country,
         bib: bibs[item.idx]!,
-        start: [gate.gate + gate.request],
+        start: [gate.jury + gate.request],
       });
       const name = this.host.nameOf(a);
       this.host.audio.reset();
@@ -252,10 +253,13 @@ export class Show {
     if (leader === null) return null;
     const tour = this.host.tour()!;
     const s = startOf(tour, tour.stageIdx, item.idx);
-    return leadDistance(this.host.hill(), leader, this.broughtAlong(item.idx), item.score.windMs, {
-      jury: s.gate,
-      request: s.request,
-    });
+    return leadDistance(
+      this.host.hill(),
+      leader,
+      this.broughtAlong(item.idx),
+      item.score.windMs,
+      s,
+    );
   }
 
   /** The line for the player's own jump follows the wind until the takeoff. */
@@ -263,7 +267,7 @@ export class Show {
     phase: string;
     atStart: boolean;
     windMs: number;
-    gate: { jury: number; request: number };
+    gates: StartGates;
   }): void {
     const tour = this.host.tour();
     if (!tour || tour.cells[tour.stageIdx]?.[humanIdx(tour)]) {
@@ -281,7 +285,7 @@ export class Show {
             leader,
             this.broughtAlong(humanIdx(tour)),
             this.leadWind,
-            run.gate,
+            run.gates,
           );
     if (next !== this.leadM) this.host.scene.setLeadLine((this.leadM = next));
   }
@@ -442,7 +446,7 @@ export class Show {
               outcome: item.file.header.outcome ?? '',
             }
           : null,
-      gate: start.gate + start.request,
+      gate: start.jury + start.request,
       leadM: this.lead(),
     };
   }

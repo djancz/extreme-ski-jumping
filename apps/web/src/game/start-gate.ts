@@ -5,19 +5,18 @@
  */
 import { START_GATE_SLOPE, type HillDefinition } from '@esj/hills';
 import {
-  headWindFactor,
-  meterValue,
   REQUEST_REACH,
   START_GATE_SLOPE_DEFAULT,
   type HillScoreParams,
   type StartGateInput,
 } from '@esj/scoring';
-import { createNoise1D } from '@esj/shared';
-import { START_GATE_M, type StartConditions } from '@esj/sim';
+import { runJumpOnHill } from '@esj/headless';
+import { START_GATE_M, type ProfileId, type StartConditions } from '@esj/sim';
 
 /** Most gates the jury goes down, and most a coach may ask for on top. */
 export const JURY_MAX = 7;
 export const REQUEST_MAX = 5;
+const COACH_MAX = 3;
 /** Gates of the free choice outside competitions. */
 export const FREE_MAX = 12;
 /** Hills beyond every real one have no gates: their runs are not about metres. */
@@ -38,24 +37,23 @@ export function scoreParams(hill: HillDefinition): HillScoreParams {
   };
 }
 
-/** What the jury has decided for one start number. */
-export interface Slot {
-  gate: number;
-  /** Shift of the mean headwind at this point of the round (m/s). */
-  windMs: number;
+/** Gates below the top one: set by the jury, and asked for on top. */
+export interface StartGates {
+  jury: number;
+  request: number;
 }
+export const TOP_GATE: StartGates = { jury: 0, request: 0 };
 
-export const PLAIN_SLOT: Slot = { gate: 0, windMs: 0 };
-
-export function conditionsOf(slot: Slot, request: number, waitTicks = 0): StartConditions {
-  return { gate: slot.gate + request, waitTicks, windMs: slot.windMs };
-}
+export const conditionsOf = (s: StartGates, waitTicks = 0): StartConditions => ({
+  gate: s.jury + s.request,
+  waitTicks,
+});
 
 /** Start gate as the score takes it; absent from the top gate. */
-export function gateInput(slot: Slot, request: number): { startGate?: StartGateInput } {
-  return slot.gate + request === 0
+export function gateInput(s: StartGates): { startGate?: StartGateInput } {
+  return s.jury + s.request === 0
     ? {}
-    : { startGate: { juryM: slot.gate * START_GATE_M, requestedM: request * START_GATE_M } };
+    : { startGate: { juryM: s.jury * START_GATE_M, requestedM: s.request * START_GATE_M } };
 }
 
 /** Metres a gate is worth on this hill. */
@@ -65,65 +63,78 @@ export const metresPerGate = (hill: HillDefinition): number => slopeOf(hill) * S
 export const requestReachM = (hill: HillDefinition): number =>
   Math.ceil(REQUEST_REACH * hill.hsM * 2) / 2;
 
+/** Three good jumpers try the hill before the round: their mean distance (m). */
+export function forejumpersM(hill: HillDefinition, profileId: ProfileId, seed: number): number {
+  const n = 3;
+  let sum = 0;
+  for (let i = 0; i < n; i++)
+    sum += runJumpOnHill(hill, {
+      hillId: hill.id,
+      profileId,
+      telemetryEvery: 100_000,
+      seed: (seed + i * 7919) >>> 0,
+      windSeed: (seed + i * 104_729 + 1) >>> 0,
+      skill: { timingSigmaM: 0.9, alphaSigmaDeg: 1.2, telemarkSkipChance: 0 },
+    }).distanceM;
+  return sum / n;
+}
+
+/** Share of the hill size the forejumpers should reach from the gate of the jury. */
+const FORE_REACH = 0.97;
+/** A jump this long makes the jury think again, one at the hill size act at once. */
+const LONG_REACH = 0.985;
+
 /**
- * The jury of one round. The wind turns slowly from one start number to the next; the
- * gate follows a lasting headwind, a step at a time and not at every jumper, and
- * comes down at once when somebody lands at the hill size.
+ * The jury of one round. It opens with the gate the forejumpers' distances call for and
+ * goes down when the field gets too long; it goes back up only after a run of short
+ * jumps. The mean wind plays no part: in this physics it hardly moves the distances.
  */
 export class Jury {
-  private readonly hill: HillDefinition;
-  private readonly drift: (n: number) => number;
-  private n = 0;
-  private gate = 0;
-  private sinceChange = 99;
+  private readonly hsM: number;
+  private gate: number;
+  private long = 0;
+  private short = 0;
 
-  constructor(hill: HillDefinition, seed: number) {
-    this.hill = hill;
-    const noise = createNoise1D(seed >>> 0);
-    const amp = 0.7 + 0.5 * hill.environment.defaultWind.gustiness;
-    this.drift = (n) => Math.round(noise.sample(n * 0.09 + 11.3) * amp * 100) / 100 + 0;
+  /** `foreM`: mean distance of the forejumpers from the top gate. */
+  constructor(hill: HillDefinition, foreM: number) {
+    this.hsM = hill.hsM;
+    this.gate = clampGate(Math.round((foreM - FORE_REACH * hill.hsM) / metresPerGate(hill)));
   }
 
-  /** Gates that give back the metres a headwind adds; the jury takes most of them. */
-  private wanted(windMs: number): number {
-    const head = this.hill.scoring?.windFactorHeadMs ?? headWindFactor(this.hill.kM);
-    const metres = (Math.max(0, windMs) * head) / meterValue(this.hill.kM);
-    return Math.min(JURY_MAX, Math.round((0.6 * metres) / metresPerGate(this.hill)));
+  /** Gate for the next start number. */
+  get now(): number {
+    return this.gate;
   }
 
-  /** Conditions of the next start number. */
-  next(): Slot {
-    const windMs = this.drift(this.n++);
-    const off = this.wanted(windMs) - this.gate;
-    if (this.n === 1) this.gate = this.wanted(windMs);
-    else if (this.sinceChange >= 4 && Math.abs(off) >= 2) this.move(Math.sign(off) * 2);
-    this.sinceChange++;
-    return { gate: this.gate, windMs };
-  }
-
-  /** A jump has landed: at the hill size the next one starts lower. */
+  /** A jump has landed. */
   saw(distanceM: number): void {
-    if (distanceM >= this.hill.hsM && this.gate < JURY_MAX) this.move(2);
+    if (distanceM >= this.hsM) return this.move(2);
+    if (distanceM >= LONG_REACH * this.hsM && ++this.long >= 3) return this.move(1);
+    this.short = distanceM < 0.86 * this.hsM ? this.short + 1 : 0;
+    if (this.short >= 6 && this.gate > 0) this.move(-1);
   }
 
   private move(by: number): void {
-    this.gate = Math.min(JURY_MAX, Math.max(0, this.gate + by));
-    this.sinceChange = 0;
+    this.gate = clampGate(this.gate + by);
+    this.long = this.short = 0;
   }
 }
 
+const clampGate = (g: number): number => Math.min(JURY_MAX, Math.max(0, g));
+
 /**
  * What a rival's coach asks for after the trial jump: as many gates as still leave the
- * jumper a safe way past the 95 % mark.
+ * jumper a safe way past the mark. Nobody asks for much: the risk grows faster than the
+ * points.
  */
 export function coachRequest(hill: HillDefinition, trialM: number): number {
-  const spare = trialM - requestReachM(hill) - 3;
-  return Math.max(0, Math.min(REQUEST_MAX, Math.floor(spare / metresPerGate(hill))));
+  const spare = trialM - requestReachM(hill) - 0.025 * hill.hsM;
+  return Math.max(0, Math.min(COACH_MAX, Math.floor(spare / metresPerGate(hill))));
 }
 
 // ── traffic light ──────────────────────────────────────────────────────────
 
-/** Half width of the wind corridor around the wind of the day (m/s). */
+/** Half width of the wind corridor around the usual wind of the hill (m/s). */
 export function corridorMs(hill: HillDefinition): number {
   return 0.55 + 0.45 * hill.environment.defaultWind.gustiness;
 }

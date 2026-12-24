@@ -3,7 +3,7 @@ import type { HillDefinition } from '@esj/hills';
 import type { Abilities, ProfileId } from '@esj/sim';
 import { computeJumpScore, type JumpScore, type ScoredOutcome } from '@esj/scoring';
 import { scaleBots, type DifficultyTier } from './difficulty.ts';
-import { conditionsOf, gateInput, PLAIN_SLOT, scoreParams, type Slot } from './start-gate.ts';
+import { conditionsOf, gateInput, scoreParams, TOP_GATE, type StartGates } from './start-gate.ts';
 
 /**
  * Bot competition (Phase 2 M9): opponents jump the same hill under the same
@@ -87,12 +87,12 @@ export function scoreJumpResult(
   hill: HillDefinition,
   r: JumpResult,
   judgeSeed: number,
-  start: Slot & { request: number } = { ...PLAIN_SLOT, request: 0 },
+  start: StartGates = TOP_GATE,
 ): JumpScore {
   const land = r.events.find((e) => e.kind === 'landing');
   const teleQ = land && land.kind === 'landing' ? land.telemarkQuality : 0;
   return computeJumpScore(scoreParams(hill), {
-    ...gateInput(start, start.request),
+    ...gateInput(start),
     distanceM: r.distanceM,
     outcome: r.outcome as ScoredOutcome,
     telemarkQuality: teleQ,
@@ -115,8 +115,8 @@ export function buildMeet(
   /** Only the first (strongest) rivals; default the whole roster. */
   count = BOTS.length,
   bots: readonly BotDef[] = BOTS,
-  /** Gate and wind of the round, the same for everybody. */
-  slot: Slot = PLAIN_SLOT,
+  /** Gate of the round, the same for everybody. */
+  gates: StartGates = TOP_GATE,
 ): MeetResult[] {
   const roster = scaleBots(difficulty, bots.slice(0, count));
   return roster.map((b, i) => {
@@ -132,9 +132,9 @@ export function buildMeet(
         telemarkSkipChance: b.telemarkSkipChance,
       },
       abilities: b.abilities,
-      start: conditionsOf(slot, 0),
+      start: conditionsOf(gates),
     });
-    const score = scoreJumpResult(hill, r, 8000 + k, { ...slot, request: 0 });
+    const score = scoreJumpResult(hill, r, 8000 + k, gates);
     return {
       name: b.name,
       ...(b.athleteId ? { athleteId: b.athleteId } : {}),
@@ -196,8 +196,8 @@ export interface MeetState {
   fields: (MeetResult[] | undefined)[];
   playerPts: (number | null)[];
   playerDist: (number | null)[];
-  /** Gate and wind of the current round. */
-  slot: Slot;
+  /** Gate of the current round. */
+  gates: StartGates;
 }
 
 export function newMeetState(rounds: number, bots: readonly BotDef[] = BOTS): MeetState {
@@ -208,7 +208,7 @@ export function newMeetState(rounds: number, bots: readonly BotDef[] = BOTS): Me
     fields: [],
     playerPts: Array<number | null>(rounds).fill(null),
     playerDist: Array<number | null>(rounds).fill(null),
-    slot: PLAIN_SLOT,
+    gates: TOP_GATE,
   };
 }
 
@@ -220,10 +220,10 @@ export function jumpRound(
   roundIdx: number,
   difficulty: DifficultyTier,
   bots: readonly BotDef[] = BOTS,
-  slot: Slot = PLAIN_SLOT,
+  gates: StartGates = TOP_GATE,
 ): MeetResult[] {
   const k = jumpIndex + roundIdx * 991;
-  return buildMeet(hill, profileId, k, difficulty, bots.length, bots, slot);
+  return buildMeet(hill, profileId, k, difficulty, bots.length, bots, gates);
 }
 
 /** All competitors with per-round results (null = round not jumped yet). */

@@ -89,7 +89,7 @@ test.describe('start gate', () => {
     await page.getByTestId('hud-gate-raise').click();
     await page.keyboard.press('Space');
     const { header } = await finishJump(page);
-    expect(header['start']).toEqual([2, 0, 0]);
+    expect(header['start']).toEqual([2, 0]);
     const entry = await page.evaluate(() =>
       (JSON.parse(localStorage.getItem('esj.records.v1')!) as { gate?: number }[]).at(-1)!,
     );

@@ -42,7 +42,7 @@ export interface SimConfig {
   assist?: AssistLevel;
   /** Traits of the jumper; absent or all zero = the plain profile. */
   abilities?: Abilities;
-  /** Start gate, wait on the bar and wind of the day; absent = the top gate at once. */
+  /** Start gate and wait on the bar; absent = the top gate at once. */
   start?: StartConditions;
   tickRateHz?: number; // default 240
 }

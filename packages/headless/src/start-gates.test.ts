@@ -9,14 +9,13 @@ describe('start gates', () => {
   });
 
   it.each(['frenstat-106', 'liberec-136', 'planica-240'])(
-    '%s: the table is what the physics does, and a lower gate is a fair trade',
+    '%s: the table is what the physics does, and a gate of the jury is a fair trade',
     (id) => {
       const hill = getHill(id);
       expect(Math.abs(gateSlope(hill, 40) / START_GATE_SLOPE[id]! - 1)).toBeLessThan(0.06);
       for (const gate of [5, 12]) {
         const share = gateUnfairness(hill, gate, 40);
-        expect(share, `gate ${gate}`).toBeGreaterThan(-0.002);
-        expect(share, `gate ${gate}`).toBeLessThan(0.022);
+        expect(Math.abs(share), `gate ${gate}`).toBeLessThan(0.01);
       }
       const [top, low] = gateSamples(hill, [0, 12], 40);
       expect(low!.falls).toBeLessThanOrEqual(top!.falls + 1);

@@ -4,6 +4,7 @@ import {
   distancePoints,
   headWindFactor,
   meterValue,
+  requestedGatePoints,
   startGatePoints,
   sumAfterDropping,
   windPoints,
@@ -165,18 +166,21 @@ describe('start gate points', () => {
       startGate,
     });
 
-  it('counts the gate of the jury at any distance, a requested one from 95 % of HS', () => {
+  it('counts the gate of the jury at any distance, a requested one from 90 % of HS', () => {
     const plain = jump(130);
     expect(plain.gatePoints).toBe(0);
     const jury = jump(100, { juryM: 2, requestedM: 0 });
     expect(jury.gatePoints).toBe(startGatePoints(2, 120, 1.5));
     expect(jury.gateForfeited).toBe(0);
-    // 95 % of 136 m is 129.2 m, measured in half metres.
-    const reached = jump(129.5, { juryM: 2, requestedM: 1 });
-    expect(reached.gatePoints).toBe(startGatePoints(3, 120, 1.5));
-    const short = jump(129, { juryM: 2, requestedM: 1 });
-    expect(short.gatePoints).toBe(startGatePoints(2, 120, 1.5));
-    expect(short.gateForfeited).toBeCloseTo(reached.gatePoints - short.gatePoints, 6);
-    expect(reached.totalPoints - jump(129.5).totalPoints).toBeCloseTo(reached.gatePoints, 6);
+    // 90 % of 136 m is 122.4 m, measured in half metres.
+    const asked = requestedGatePoints(1, 120, 1.5);
+    expect(asked).toBeGreaterThan(startGatePoints(1, 120, 1.5));
+    const reached = jump(122.5, { juryM: 2, requestedM: 1 });
+    expect(reached.gatePoints).toBeCloseTo(jury.gatePoints + asked, 6);
+    expect(reached.gateForfeited).toBe(0);
+    const short = jump(122, { juryM: 2, requestedM: 1 });
+    expect(short.gatePoints).toBe(jury.gatePoints);
+    expect(short.gateForfeited).toBe(asked);
+    expect(reached.totalPoints - jump(122.5).totalPoints).toBeCloseTo(reached.gatePoints, 6);
   });
 });

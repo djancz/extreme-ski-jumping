@@ -47,8 +47,8 @@ export interface ReplayHeader {
   /** Traits the jump was flown with (push, glide, balance, landing); absent =
    *  the plain jumper. Part of the physics, so the config hash covers them. */
   abilities?: number[];
-  /** How the run began (gate, ticks waited, wind shift in m/s); absent = the top
-   *  gate at once. Part of the physics, covered by the config hash. */
+  /** How the run began (start gate, ticks waited); absent = the top gate at once.
+   *  Part of the physics, covered by the config hash. */
   start?: number[];
   /** Who is seen jumping: presentation only, never checked against anything. */
   nation?: string;
@@ -270,7 +270,7 @@ function jumperFields(h: Partial<ReplayHeader>): Partial<ReplayHeader> {
     h.abilities.every((v) => Number.isInteger(v) && Math.abs(v) <= 9)
   )
     out.abilities = h.abilities.map((v) => v + 0);
-  if (Array.isArray(h.start) && h.start.length === 3 && h.start.every((v) => Number.isFinite(v)))
+  if (Array.isArray(h.start) && h.start.length === 2 && h.start.every((v) => Number.isInteger(v)))
     out.start = h.start.map((v) => v + 0);
   if (typeof h.nation === 'string' && /^[A-Z]{3}$/.test(h.nation)) out.nation = h.nation;
   if (Number.isInteger(h.bib) && h.bib! > 0 && h.bib! < 1000) out.bib = h.bib!;

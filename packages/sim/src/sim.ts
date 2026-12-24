@@ -92,7 +92,7 @@ class WindField {
       this.time.sample(t * w.timeFreq) * amp * 0.6;
     const bal = this.profile.balance;
     if (bal) gustH += this.front(t, bal) * regime.gustiness * w.gustScale;
-    let along = regime.baseHeadwindMs + (this.cfg.start?.windMs ?? 0) + gustH;
+    let along = regime.baseHeadwindMs + gustH;
     const turbUp = gustH * w.verticalFraction * 0.5;
     let up = turbUp;
     let gust = gustH;

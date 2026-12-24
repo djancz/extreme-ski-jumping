@@ -64,14 +64,14 @@ Gate compensation: see below.
 
 ## Gate compensation
 
-A start gate below the top one earns `metres × slope × meter value × 1.12` points (Phase 18,
-ADR-0021). `slope` is how many metres of distance a metre of inrun is worth on that hill in this
-game's physics (`packages/hills/src/start-gates.ts`, provenance: measured in the game, not
-published); hills without a measurement use 1.6. The factor 1.12 is game design: a small reward for
-a risk. Points of a gate set by the jury always count, points of a gate asked for on top of it only
-when the measured distance reaches 95 % of the hill size (ICR 422.1). Published gate factors
-(about 7–8 points per metre on large hills) are not used, because skis in this game answer to a
-shorter inrun several times less than real ones.
+A start gate below the top one earns `metres × slope × meter value` points (Phase 18, ADR-0021).
+`slope` is how many metres of distance a metre of inrun is worth on that hill in this game's physics
+(`packages/hills/src/start-gates.ts`, provenance: measured in the game, not published); hills without
+a measurement use 1.6. Points of a gate set by the jury always count. A gate asked for on top of it
+earns 1.4 times as much, and only when the measured distance reaches 90 % of the hill size; both
+numbers are game design, FIS asks for 95 % (ICR 422.1). Published gate factors (about 7–8 points per
+metre on large hills) are not used, because skis in this game answer to a shorter inrun several times
+less than real ones.
 
 ## Extremes and non-compliant hills
 

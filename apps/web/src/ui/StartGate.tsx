@@ -75,7 +75,7 @@ function gateText(g: View): string {
     parts.push(
       t('The jury started from −{n}: +{pts} pts for everybody.', {
         n: g.jury,
-        pts: fx(g.points - g.requestPoints, 1),
+        pts: fx(g.juryPoints, 1),
       }),
     );
   if (g.request > 0)

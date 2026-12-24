@@ -16,9 +16,9 @@
  *   tailwind factor = 1.5 × headwind factor (2026 sheets). Hill factors are
  *   published per hill — ours interpolate real sheets [~] until the Phase-2
  *   measured-profile pass attaches real factors to real hills.
- * - Gate compensation (ICR 422.1 [V]): a lower start gate adds points, in the same
+ * - Gate compensation (after ICR 422.1): a lower start gate adds points, in the same
  *   proportion for everybody. A coach may ask for a lower gate than the jury set;
- *   those points count only from 95 % of the hill size. The points per metre are NOT
+ *   those points count only past a mark: 95 % of the hill size at FIS [V], 90 % here. The points per metre are NOT
  *   the published gate factors but this game's own response to a shorter inrun
  *   (docs/scoring.md): with real factors a lower gate would simply win here.
  */
@@ -53,7 +53,7 @@ export interface HillScoreParams {
 export interface StartGateInput {
   /** Set by the jury: counts in any case. */
   juryM: number;
-  /** Asked for on top of it: counts from 95 % of the hill size. */
+  /** Asked for on top of it: counts from `REQUEST_REACH` of the hill size. */
   requestedM: number;
 }
 
@@ -84,7 +84,7 @@ export interface JumpScore {
   windPoints: number; // signed: headwind negative, tailwind positive
   /** Points for a lower start gate; 0 from the top one. */
   gatePoints: number;
-  /** Points of a requested gate that were lost short of 95 % of the hill size. */
+  /** Points of a requested gate that were lost short of the mark. */
   gateForfeited: number;
   totalPoints: number;
 }
@@ -153,15 +153,22 @@ export function windPoints(
 
 /** Between the slopes measured on large hills (1.4–2.3 m per metre) [~]. */
 export const START_GATE_SLOPE_DEFAULT = 1.6;
-/** A lower gate pays a little more than it costs: with an even trade nobody would
- *  ever take the risk of the 95 % rule [game design]. */
-export const START_GATE_MARGIN = 1.12;
-/** Share of the hill size a requested gate must be paid for with. */
-export const REQUEST_REACH = 0.95;
+/** A requested gate pays more than it costs, because the points can be lost: with an
+ *  even trade nobody would ever ask [game design]. */
+export const REQUEST_MARGIN = 1.4;
+/** Share of the hill size a requested gate must be paid for with. FIS asks for 95 %;
+ *  good jumps of this game average 93 % where real winners reach the hill size, so
+ *  the same rule sits a little lower [game design]. */
+export const REQUEST_REACH = 0.9;
 
-/** Points for starting `metres` below the top gate. */
+/** Points that make up for starting `metres` below the top gate. */
 export function startGatePoints(metres: number, kM: number, slope?: number): number {
-  return round01(metres * (slope ?? START_GATE_SLOPE_DEFAULT) * meterValue(kM) * START_GATE_MARGIN);
+  return round01(metres * (slope ?? START_GATE_SLOPE_DEFAULT) * meterValue(kM));
+}
+
+/** Points a gate asked for on top of that is worth, if it is paid for. */
+export function requestedGatePoints(metres: number, kM: number, slope?: number): number {
+  return round01(startGatePoints(metres, kM, slope) * REQUEST_MARGIN);
 }
 
 /** Drop one highest and one lowest mark, sum the rest (ICR 433 [V]). */
@@ -237,9 +244,8 @@ export function computeJumpScore(hill: HillScoreParams, input: JumpScoreInput): 
   const wind = windPoints(input.avgWindMs, hill.kM, hill.windFactorHeadMs);
   const gate = input.startGate ?? { juryM: 0, requestedM: 0 };
   const byJury = startGatePoints(gate.juryM, hill.kM, hill.startGateSlope);
-  const both = startGatePoints(gate.juryM + gate.requestedM, hill.kM, hill.startGateSlope);
+  const asked = requestedGatePoints(gate.requestedM, hill.kM, hill.startGateSlope);
   const reached = measured >= REQUEST_REACH * hill.hsM;
-  const gatePoints = reached ? both : byJury;
 
   return {
     rulesetId: RULESET_FIS_V1,
@@ -252,8 +258,8 @@ export function computeJumpScore(hill: HillScoreParams, input: JumpScoreInput): 
     windMs: input.avgWindMs,
     windFactor: wind.factor,
     windPoints: wind.points,
-    gatePoints,
-    gateForfeited: round01(both - gatePoints),
-    totalPoints: round01(distPts + stylePoints + wind.points + gatePoints),
+    gatePoints: round01(byJury + (reached ? asked : 0)),
+    gateForfeited: reached ? 0 : asked,
+    totalPoints: round01(distPts + stylePoints + wind.points + byJury + (reached ? asked : 0)),
   };
 }

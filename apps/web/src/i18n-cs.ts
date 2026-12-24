@@ -46,8 +46,8 @@ export const CS: Record<string, string | readonly [string, string, string]> = {
   'Wait after all': 'Ještě počkat',
   '{key} — go on green': '{key} — vyrazit na zelenou',
   'GATE +{pts}': 'LAVICE +{pts}',
-  'Short of 95 % of the hill size: {pts} pts for your gate are gone.':
-    'Méně než 95 % velikosti můstku: {pts} b. za tvoji lavici propadlo.',
+  'Too short for the lower gate: its {pts} pts are gone.':
+    'Na nižší lavici příliš krátké: {pts} b. za ni propadlo.',
   'gate −{n}': 'lavice −{n}',
   'gate +{pts}': 'lavice +{pts}',
   Sound: 'Zvuk',

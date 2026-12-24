@@ -4,11 +4,12 @@ import { getHill, type HillDefinition } from '@esj/hills';
 import {
   distancePoints,
   meterValue,
+  requestedGatePoints,
   startGatePoints,
   windPoints,
   type JumpScore,
 } from '@esj/scoring';
-import { requestReachM, scoreParams } from './start-gate.ts';
+import { requestReachM, scoreParams, TOP_GATE, type StartGates } from './start-gate.ts';
 import { START_GATE_M, type ProfileId, type SimState } from '@esj/sim';
 import type { AirMode } from '../scene/camera.ts';
 import { scoreJumpResult } from './meet.ts';
@@ -123,7 +124,7 @@ export function recordRival(tour: TourState, idx: number): OnAir {
     kind: 'jump',
     file,
     idx,
-    score: scoreJumpResult(hill, r, run.judgeSeed, run.gate),
+    score: scoreJumpResult(hill, r, run.judgeSeed, run.gates),
     segments: [{ from: 0, to: Math.min(file.totalTicks, end), speed: 1, camera: null }],
   };
 }
@@ -228,20 +229,20 @@ export function leadDistance(
   leaderTotal: number,
   broughtAlong: number,
   windMs: number,
-  /** Gates below the top one: set by the jury, and asked for on top. */
-  gate: { jury: number; request: number } = { jury: 0, request: 0 },
+  gates: StartGates = TOP_GATE,
 ): number | null {
   const wind = windPoints(windMs, hill.kM, hill.scoring?.windFactorHeadMs).points;
   const { startGateSlope } = scoreParams(hill);
-  const metres = (gates: number): number => {
-    const extra = startGatePoints(gates * START_GATE_M, hill.kM, startGateSlope);
-    const need = leaderTotal - broughtAlong - LINE_STYLE - wind - extra;
+  const byJury = startGatePoints(gates.jury * START_GATE_M, hill.kM, startGateSlope);
+  const asked = requestedGatePoints(gates.request * START_GATE_M, hill.kM, startGateSlope);
+  const metres = (extra: number): number => {
+    const need = leaderTotal - broughtAlong - LINE_STYLE - wind - byJury - extra;
     const d = hill.kM + (need - distancePoints(hill.kM, hill.kM)) / meterValue(hill.kM);
     return Math.ceil(d * 2) / 2;
   };
   // A requested gate pays only past its mark; whichever way is shorter leads.
-  const half = gate.request
-    ? Math.min(metres(gate.jury), Math.max(requestReachM(hill), metres(gate.jury + gate.request)))
-    : metres(gate.jury);
+  const half = gates.request
+    ? Math.min(metres(0), Math.max(requestReachM(hill), metres(asked)))
+    : metres(0);
   return half < hill.kM * 0.55 || half > hill.hsM * 1.08 ? null : half;
 }

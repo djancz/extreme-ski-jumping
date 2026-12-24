@@ -41,6 +41,7 @@ import {
 } from '@esj/headless';
 import {
   computeJumpScore,
+  requestedGatePoints,
   startGatePoints,
   type JumpScore,
   type JumpScoreInput,
@@ -171,12 +172,13 @@ import {
   Jury,
   LIGHT,
   newLight,
-  PLAIN_SLOT,
+  forejumpersM,
   REQUEST_MAX,
   requestReachM,
   scoreParams,
   stepLight,
-  type Slot,
+  TOP_GATE,
+  type StartGates,
   type StartLight,
 } from './start-gate.ts';
 import { drillById, evaluateDrill, kBandM, type DrillId, type DrillVerdict } from './drills.ts';
@@ -388,8 +390,7 @@ export class GameEngine {
   private atStart = false;
   // Start gates and the traffic light (Phase 18, start-gate.ts).
   private gatesOn = readPref('esj-gates') !== 'off';
-  private slot: Slot = PLAIN_SLOT;
-  private request = 0;
+  private gates: StartGates = TOP_GATE;
   /** Stage the request was made for; the next one starts from the jury's gate. */
   private requestFor = '';
   private light: StartLight | null = null;
@@ -565,7 +566,7 @@ export class GameEngine {
       onToggleMute: () => this.toggleMute(),
       onToggleRibbon: () =>
         this.setGraphicsTweak('ribbon', this.tweaks.ribbon === 'off' ? 'auto' : 'off'),
-      onStartGate: (by) => this.setStartRequest(this.request + by),
+      onStartGate: (by) => this.setStartRequest(this.gates.request + by),
     });
     this.input.setTakeoffScheme(this.controlPrefs.takeoff);
     this.input.attach();
@@ -755,7 +756,7 @@ export class GameEngine {
     this.updateTour(roundDone);
     this.updateComp(roundDone); // the round decides about gate and wind as well
     this.dressJumper(); // a new start number
-    this.takeSlot();
+    this.takeGate();
     this.sim = this.createSim();
     this.newRecorder();
     this.parkOnBar(go);
@@ -816,7 +817,7 @@ export class GameEngine {
     this.mpParkedMs = null;
     this.goArmed = false;
     this.light = this.atStart && this.gatesHere() && this.competing() ? newLight() : null;
-    this.barWind = this.slot.windMs + this.hillDef().environment.defaultWind.baseHeadwindMs;
+    this.barWind = this.hillDef().environment.defaultWind.baseHeadwindMs;
     if (this.controlPrefs.startBar === 'off') this.joinInrun();
   }
 
@@ -834,27 +835,27 @@ export class GameEngine {
     );
   }
 
-  /** Gate and wind of the jump about to begin, as its round has them. */
-  private takeSlot(): void {
+  /** Gate of the jump about to begin, as its round has it. */
+  private takeGate(): void {
     this.barTicks = 0;
     const tour = this.tour;
-    this.slot = !this.gatesHere()
-      ? PLAIN_SLOT
-      : tour
-        ? startOf(tour, tour.stageIdx, humanIdx(tour))
-        : (this.comp?.slot ?? PLAIN_SLOT);
     const round = tour
       ? `${tour.seed}:${tour.stageIdx}`
       : this.comp
         ? `comp:${this.comp.roundIdx}`
         : 'free';
-    if (round !== this.requestFor) this.request = 0;
+    const { jury } = !this.gatesHere()
+      ? TOP_GATE
+      : tour
+        ? startOf(tour, tour.stageIdx, humanIdx(tour))
+        : (this.comp?.gates ?? TOP_GATE);
+    this.gates = { jury, request: round === this.requestFor ? this.gates.request : 0 };
     this.requestFor = round;
     this.scene.setStartGate(this.gateNow());
   }
 
   private gateNow(): number {
-    return this.gatesHere() ? this.slot.gate + this.request : 0;
+    return this.gatesHere() ? this.gates.jury + this.gates.request : 0;
   }
 
   /** Ask for a lower gate (competition), or choose one (everywhere else). */
@@ -862,8 +863,8 @@ export class GameEngine {
     const max = this.competing() ? REQUEST_MAX : FREE_MAX;
     const next = Math.max(0, Math.min(max, Math.round(gates)));
     if (!this.atStart || this.theater || this.show.onAir) return;
-    if (!this.gatesHere() || next === this.request) return;
-    this.request = next;
+    if (!this.gatesHere() || next === this.gates.request) return;
+    this.gates = { ...this.gates, request: next };
     // The run has not begun: the same attempt, from another bar.
     this.sim = this.createSim();
     this.sim.waitOnBar(this.barTicks);
@@ -880,7 +881,7 @@ export class GameEngine {
     storePref('esj-gates', on ? 'on' : 'off');
     this.comp = null;
     if (this.tour && !this.tour.cells[0]?.[humanIdx(this.tour)]) this.tour = null;
-    this.request = 0;
+    this.requestFor = '';
     this.restart();
   }
 
@@ -895,7 +896,7 @@ export class GameEngine {
     const mean = now.reduce((a, v) => a + v, 0) / now.length;
     this.barWind += (mean - this.barWind) * (1 - Math.exp(-dt / 1.5));
     const hill = this.hillDef();
-    const middle = hill.environment.defaultWind.baseHeadwindMs + this.slot.windMs;
+    const middle = hill.environment.defaultWind.baseHeadwindMs;
     const was = this.light.color;
     this.light = stepLight(
       this.light,
@@ -920,19 +921,19 @@ export class GameEngine {
     if (!this.gatesHere()) return null;
     const hill = this.hillDef();
     const { startGateSlope } = scoreParams(hill);
-    const pts = (gates: number): number =>
-      startGatePoints(gates * START_GATE_M, hill.kM, startGateSlope);
+    const { jury, request } = this.gates;
+    const byJury = startGatePoints(jury * START_GATE_M, hill.kM, startGateSlope);
     const official = this.competing();
-    const middle = hill.environment.defaultWind.baseHeadwindMs + this.slot.windMs;
+    const middle = hill.environment.defaultWind.baseHeadwindMs;
     const half = corridorMs(hill);
     const l = this.light;
     return {
-      jury: this.slot.gate,
-      request: this.request,
+      jury,
+      request,
       max: official ? REQUEST_MAX : FREE_MAX,
       official,
-      points: pts(this.gateNow()),
-      requestPoints: Math.round((pts(this.gateNow()) - pts(this.slot.gate)) * 10) / 10,
+      juryPoints: byJury,
+      requestPoints: requestedGatePoints(request * START_GATE_M, hill.kM, startGateSlope),
       reachM: requestReachM(hill),
       wind: this.atStart ? this.slopeWind() : [],
       corridor: [middle - half, middle + half],
@@ -1382,9 +1383,11 @@ export class GameEngine {
   }
 
   /** One decision of the jury for a whole round of the small meets. */
-  private roundSlot(round: number): Slot {
-    if (!this.gatesHere()) return PLAIN_SLOT;
-    return new Jury(this.hillDef(), 31_000 + (this.jumpIndex + round * 991) * 7919).next();
+  private roundGates(round: number): StartGates {
+    if (!this.gatesHere()) return TOP_GATE;
+    const hill = this.hillDef();
+    const seed = 31_000 + (this.jumpIndex + round * 991) * 7919;
+    return { jury: new Jury(hill, forejumpersM(hill, this.profileId, seed)).now, request: 0 };
   }
 
   /** Name of a competitor as this player wants to read it. */
@@ -1433,14 +1436,14 @@ export class GameEngine {
           cur.roundIdx,
           this.difficulty,
           cur.bots,
-          (cur.slot = this.roundSlot(cur.roundIdx)),
+          (cur.gates = this.roundGates(cur.roundIdx)),
         );
         return;
       }
     }
     const bots = meetField(this.fieldKind(), this.jumper.pick);
     this.comp = newMeetState(rounds, bots);
-    this.comp.slot = this.roundSlot(0);
+    this.comp.gates = this.roundGates(0);
     this.comp.fields[0] = jumpRound(
       hill,
       this.profileId,
@@ -1448,7 +1451,7 @@ export class GameEngine {
       0,
       this.difficulty,
       bots,
-      this.comp.slot,
+      this.comp.gates,
     );
   }
 
@@ -1760,7 +1763,7 @@ export class GameEngine {
 
   /** How the run begins, for the simulation, the replay and its hash. */
   private startNow(): StartConditions | undefined {
-    const s = conditionsOf(this.slot, this.request, this.barTicks);
+    const s = conditionsOf(this.gates, this.barTicks);
     return this.gatesHere() && !isPlainStart(s) ? s : undefined;
   }
 
@@ -1805,7 +1808,7 @@ export class GameEngine {
         ...(isPlain(this.traitsNow)
           ? {}
           : { abilities: ABILITY_KEYS.map((k) => this.traitsNow[k]) }),
-        ...(start ? { start: [start.gate, start.waitTicks, start.windMs] } : {}),
+        ...(start ? { start: [start.gate, start.waitTicks] } : {}),
         ...(who.name ? { player: who.name } : {}),
         ...(who.nation ? { nation: who.nation } : {}),
         ...(this.bibNumber() === null ? {} : { bib: this.bibNumber()! }),
@@ -2664,7 +2667,7 @@ export class GameEngine {
       .filter((f) => f.phase === 'flight')
       .map((f) => ({ alphaDeg: f.alphaDeg, wobble: f.wobble, vOpen: f.vOpen }));
     const input: JumpScoreInput = {
-      ...(this.gatesHere() ? gateInput(this.slot, this.request) : {}),
+      ...(this.gatesHere() ? gateInput(this.gates) : {}),
       distanceM: e.distanceM,
       outcome: e.outcome,
       telemarkQuality: e.telemarkQuality,
@@ -2809,7 +2812,7 @@ export class GameEngine {
       windSeed,
       windOverride: { baseHeadwindMs: 0, crosswindMs: 0, gustiness: 0 },
       abilities: this.traitsNow,
-      start: start && { ...start, windMs: 0 },
+      start,
     });
     this.attribution = buildAttribution(
       {
@@ -3413,7 +3416,7 @@ export class GameEngine {
         phase: this.curr.phase,
         atStart: this.atStart,
         windMs: this.atStart ? this.barWind : this.sim.sampleWind().alongMs,
-        gate: { jury: this.slot.gate, request: this.request },
+        gates: this.gates,
       });
       this.notify();
     }

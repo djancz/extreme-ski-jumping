@@ -61,30 +61,22 @@ describe('start conditions', () => {
     );
   });
 
-  it('the wind of the day is added to the headwind of the hill', () => {
-    const at = (windMs: number): number =>
-      createSimulation({ hill, windSeed: 3, start: { ...PLAIN_START, windMs } }).sampleWind()
-        .alongMs;
-    expect(at(1.5) - at(0)).toBeCloseTo(1.5, 9);
+  it('reads the wind at even distances down the slope', () => {
     const sim = createSimulation({ hill, windSeed: 3 });
     const poly = buildHill(hill).poly;
-    expect(sim.sampleHillWind(poly.atS(poly.marks.hsPointS).x, 5)).toHaveLength(5);
+    const wind = sim.sampleHillWind(poly.atS(poly.marks.hsPointS).x, 5);
+    expect(wind).toHaveLength(5);
+    expect(new Set(wind).size).toBe(5);
   });
 
   it('refuses what no jury would allow', () => {
-    expect(readStart({ gate: 3, waitTicks: 100, windMs: 0.123 })).toEqual({
-      gate: 3,
-      waitTicks: 100,
-      windMs: 0.12,
-    });
+    expect(readStart({ gate: 3, waitTicks: 100 })).toEqual({ gate: 3, waitTicks: 100 });
     for (const bad of [
-      { gate: -1, waitTicks: 0, windMs: 0 },
-      { gate: 1.5, waitTicks: 0, windMs: 0 },
-      { gate: 99, waitTicks: 0, windMs: 0 },
-      { gate: 0, waitTicks: -3, windMs: 0 },
-      { gate: 0, waitTicks: 1e9, windMs: 0 },
-      { gate: 0, waitTicks: 0, windMs: 12 },
-      { gate: 0, waitTicks: 0, windMs: Number.NaN },
+      { gate: -1, waitTicks: 0 },
+      { gate: 1.5, waitTicks: 0 },
+      { gate: 99, waitTicks: 0 },
+      { gate: 0, waitTicks: -3 },
+      { gate: 0, waitTicks: 1e9 },
       null,
       7,
     ])

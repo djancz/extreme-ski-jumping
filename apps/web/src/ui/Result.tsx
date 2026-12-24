@@ -62,7 +62,7 @@ export function Result({
           </div>
           {s.score.gateForfeited > 0 && (
             <div className="balance-note" data-testid="hud-gate-forfeited">
-              {t('Short of 95 % of the hill size: {pts} pts for your gate are gone.', {
+              {t('Too short for the lower gate: its {pts} pts are gone.', {
                 pts: fx(s.score.gateForfeited, 1),
               })}
             </div>

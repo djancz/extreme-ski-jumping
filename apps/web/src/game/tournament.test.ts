@@ -199,7 +199,7 @@ describe('with start gates', () => {
     expect(rivalRun(s, 0, 0).start).toBeUndefined();
   });
 
-  it('gives everybody a gate and a wind, and the best a coach', () => {
+  it('gives everybody a gate, and the best a coach', () => {
     const s = start(true);
     expect(JSON.stringify(start(true))).toBe(JSON.stringify(s));
     expect(s.starts[0]!.every((q) => q !== null)).toBe(true);
@@ -218,7 +218,7 @@ describe('with start gates', () => {
     const s = start(true);
     for (const idx of [0, 5, 30]) {
       const run = rivalRun(s, 0, idx);
-      expect(run.start!.gate).toBe(run.gate.gate + run.gate.request);
+      expect(run.start!.gate).toBe(run.gates.jury + run.gates.request);
       const again = recordRival(s, idx);
       expect(again.score!.totalPoints).toBe(s.cells[0]![idx]!.points);
       expect(again.file.header.distanceM).toBe(s.cells[0]![idx]!.distanceM);

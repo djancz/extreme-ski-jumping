@@ -8,10 +8,11 @@ import { cupField, type FieldKind } from './rivals.ts';
 import {
   coachRequest,
   conditionsOf,
+  forejumpersM,
   hasStartGates,
   Jury,
-  PLAIN_SLOT,
-  type Slot,
+  TOP_GATE,
+  type StartGates,
 } from './start-gate.ts';
 import { msg, t } from '../i18n.ts';
 
@@ -79,11 +80,6 @@ export interface TourCell {
   outcome: string;
 }
 
-/** How one athlete starts in a stage: what the jury set and what was asked for. */
-export interface TourStart extends Slot {
-  request: number;
-}
-
 export type TourPhase = 'playing' | 'eliminated' | 'final';
 
 export interface TourAthlete {
@@ -121,8 +117,8 @@ export interface TourState {
   /** bibs[stage][athleteIdx], 1-based, drawn per stage from the seed. */
   bibs: number[][];
   /** starts[stage][athleteIdx]; absent for a round without start gates. */
-  starts: (TourStart | null)[][];
-  /** Jury, coaches and the wind of the day are at work (Phase 18). */
+  starts: (StartGates | null)[][];
+  /** Jury and coaches are at work (Phase 18). */
   gates: boolean;
   /** Athlete indices advancing past qualification (you included); null until the cut. */
   qualified: number[] | null;
@@ -305,20 +301,21 @@ function prepareStage(s: TourState, stageIdx: number): void {
   const playerBib = bibs[you]!;
   const cells: (TourCell | null)[] = new Array(s.athletes.length).fill(null);
   const revealed: boolean[] = new Array(s.athletes.length).fill(false);
-  const starts: (TourStart | null)[] = new Array(s.athletes.length).fill(null);
+  const starts: (StartGates | null)[] = new Array(s.athletes.length).fill(null);
   s.starts[stageIdx] = starts;
   s.bibs[stageIdx] = bibs;
   const jury =
-    s.gates && hasStartGates(hill) ? new Jury(hill, stageSeed(s.seed, stageIdx, 977)) : null;
+    s.gates && hasStartGates(hill)
+      ? new Jury(hill, forejumpersM(hill, s.profileId, stageSeed(s.seed, stageIdx, 977)))
+      : null;
   // In start order: the jury decides on what it has seen so far.
   for (const idx of order) {
-    const slot = jury?.next() ?? PLAIN_SLOT;
+    if (jury) starts[idx] = { jury: jury.now, request: 0 };
     if (idx === you) {
-      if (jury) starts[idx] = { ...slot, request: 0 };
       continue;
     }
     const a = s.athletes[idx]!;
-    if (jury) starts[idx] = { ...slot, request: requestOf(s, stageIdx, idx, slot) };
+    if (jury) starts[idx]!.request = requestOf(s, stageIdx, idx);
     const r = flyRival(s, stageIdx, idx);
     jury?.saw(r.distanceM);
     const score = scoreJumpResult(
@@ -340,8 +337,8 @@ function prepareStage(s: TourState, stageIdx: number): void {
 }
 
 /** Start of an athlete in a stage; from the top gate where there are none. */
-export function startOf(s: TourState, stageIdx: number, idx: number): TourStart {
-  return s.starts[stageIdx]?.[idx] ?? { ...PLAIN_SLOT, request: 0 };
+export function startOf(s: TourState, stageIdx: number, idx: number): StartGates {
+  return s.starts[stageIdx]?.[idx] ?? TOP_GATE;
 }
 
 /** One jump of a rival, the same every time it is asked for. */
@@ -364,9 +361,8 @@ function flyRival(s: TourState, stageIdx: number, idx: number, trial = false): J
 }
 
 /** The better third have a coach who watches the trial jump and may ask for less inrun. */
-function requestOf(s: TourState, stageIdx: number, idx: number, slot: Slot): number {
+function requestOf(s: TourState, stageIdx: number, idx: number): number {
   if (idx >= s.athletes.length / 3) return 0;
-  s.starts[stageIdx]![idx] = { ...slot, request: 0 };
   const trial = flyRival(s, stageIdx, idx, true);
   return trial.outcome === 'fall' || trial.outcome === 'crash'
     ? 0
@@ -418,14 +414,14 @@ export function rivalRun(
   windSeed: number;
   judgeSeed: number;
   athlete: TourAthlete;
-  gate: TourStart;
+  gates: StartGates;
   start?: StartConditions;
 } {
   const bib = s.bibs[stageIdx]![idx]!;
-  const gate = startOf(s, stageIdx, idx);
+  const gates = startOf(s, stageIdx, idx);
   return {
-    gate,
-    ...(s.starts[stageIdx]?.[idx] ? { start: conditionsOf(gate, gate.request) } : {}),
+    gates,
+    ...(s.starts[stageIdx]?.[idx] ? { start: conditionsOf(gates) } : {}),
     hillId: s.format.stageHills[stageIdx]!,
     seed: stageSeed(s.seed, stageIdx, bib * 3),
     windSeed: stageSeed(s.seed, stageIdx, bib * 3 + 1),

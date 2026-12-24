@@ -32,7 +32,7 @@ export function gateSamples(
         seed: 100 + i,
         windSeed: 5000 + i,
         skill: { timingSigmaM: 1.2, alphaSigmaDeg: 1.4, telemarkSkipChance: 0 },
-        start: { gate, waitTicks: 0, windMs: 0 },
+        start: { gate, waitTicks: 0 },
       });
       d += r.distanceM / n;
       v += (r.exitSpeedMs ?? 0) / n;
@@ -48,8 +48,8 @@ export function gateSlope(hill: HillDefinition, n: number): number {
   return (top.meanM - low.meanM) / (8 * START_GATE_M);
 }
 
-/** Share of the total by which a lower gate changes the average score with its
- *  compensation counted: what `START_GATE_MARGIN` leaves on purpose, and errors. */
+/** Share of the total by which a gate of the jury changes the average score with its
+ *  compensation counted; it should not. */
 export function gateUnfairness(hill: HillDefinition, gate: number, n: number): number {
   const [top, low] = gateSamples(hill, [0, gate], n) as [GateSample, GateSample];
   const style = 54;
