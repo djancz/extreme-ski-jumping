@@ -23,6 +23,38 @@ uniform float uVisibility;
 vec3 inHaze(vec3 c, float d) { return mix(uHaze, c, exp(-d / uVisibility)); }
 `;
 
+/**
+ * Houses of the towns are plain boxes, one instance each. For the windows on their
+ * walls: where a point lies on its wall (m) and a number of the wall; landmarks
+ * bring windows of their own and have no number.
+ */
+const WALL = 'varying vec3 vWall;\n';
+const WALL_VERTEX = /* glsl */ `
+vWall = vec3(-1.0);
+#ifdef USE_INSTANCING
+vWall = vec3(
+  abs(normal.x) > 0.5
+    ? position.z * length(instanceMatrix[2].xyz)
+    : position.x * length(instanceMatrix[0].xyz),
+  position.y * length(instanceMatrix[1].xyz),
+  20.0 + floor(fract(dot(instanceMatrix[3].xz, vec2(0.137, 0.071))) * 91.0) + 7.0 * normal.x + 3.0 * normal.z
+);
+#endif
+`;
+/** How much of the wall shines: some windows are lit, from afar a faint mean. */
+const WINDOWS = /* glsl */ `
+float windows() {
+  if (vWall.z < 0.0) return 1.0;
+  vec2 w = vWall.xy / vec2(3.6, 3.2);
+  vec2 f = abs(fract(w) - 0.5);
+  vec2 cell = floor(w) + floor(vWall.z + 0.5);
+  float on = step(0.62, fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453));
+  float pane = 2.0 * on * step(f.x, 0.27) * step(f.y, 0.3);
+  vec2 px = fwidth(w);
+  return mix(pane, 0.16, smoothstep(0.4, 1.0, max(px.x, px.y)));
+}
+`;
+
 const LAND_VERTEX = /* glsl */ `
 attribute float aWater;
 varying vec3 vPos;
@@ -96,8 +128,23 @@ void main() {
     vec3 street = vec3(0.5, 0.53, 0.58);
     vec3 city = mix(vec3(0.54, 0.54, 0.57), mix(street, roof, house), detail);
     albedo = mix(albedo, city, town * 0.9);
-    float lamp = step(0.55, fract(r * 13.7)) * smoothstep(0.42, 0.1, length(f));
-    lights = vec3(1.0, 0.72, 0.38) * town * uNight * mix(0.2, lamp * 1.5, detail);
+    /* A street lamp at every other corner of the lots. Its distance is taken in
+       pixels, so it stays a round point however flat the ground is seen; the
+       pool of light around it lies on the ground. */
+    vec2 post = floor(g + 0.5);
+    vec2 to = post + 0.5 * vec2(hash(post + 3.0), hash(post + 29.0)) - 0.25 - g;
+    vec2 gx = dFdx(g);
+    vec2 gy = dFdy(g);
+    float det = gx.x * gy.y - gy.x * gx.y;
+    vec2 s = vec2(gy.y * to.x - gy.x * to.y, gx.x * to.y - gx.y * to.x);
+    float away = length(s) / max(abs(det), 1e-9);
+    float mPerPx = 21.0 * max(min(length(gx), length(gy)), 1e-4);
+    float radius = clamp(0.9 / mPerPx, 0.8, 3.0);
+    float kind = hash(post + 17.0);
+    float m = 21.0 * length(to);
+    float lamp = 1.7 * (1.0 - smoothstep(radius - 0.4, radius + 0.7, away)) + 0.13 * exp(-m * m / 40.0);
+    vec3 warm = mix(vec3(1.0, 0.6, 0.27), vec3(1.0, 0.86, 0.64), fract(kind * 9.0));
+    lights = warm * town * uNight * mix(0.13, lamp * step(0.45, kind), detail);
   }
 
   if (vWater > 0.5) {
@@ -164,17 +211,20 @@ export class Backdrop {
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
-          '#include <common>\nattribute float aLit;\nvarying float vLit;\nvarying float vDist;',
+          `#include <common>\nattribute float aLit;\nvarying float vLit;\nvarying float vDist;\n${WALL}`,
         )
-        .replace('#include <fog_vertex>', 'vLit = aLit;\nvDist = length(mvPosition.xyz);');
+        .replace(
+          '#include <fog_vertex>',
+          `vLit = aLit;\nvDist = length(mvPosition.xyz);\n${WALL_VERTEX}`,
+        );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\nvarying float vLit;\nvarying float vDist;\nuniform float uNight;\n${HAZE}`,
+          `#include <common>\nvarying float vLit;\nvarying float vDist;\nuniform float uNight;\n${WALL}${WINDOWS}${HAZE}`,
         )
         .replace(
           '#include <opaque_fragment>',
-          'outgoingLight += uNight * (max(vLit, 0.0) * vec3(1.6, 1.15, 0.62) + max(-vLit, 0.0) * diffuseColor.rgb * vec3(0.62, 0.56, 0.46));\n#include <opaque_fragment>',
+          'outgoingLight += uNight * (max(vLit, 0.0) * windows() * vec3(1.6, 1.15, 0.62) + max(-vLit, 0.0) * diffuseColor.rgb * vec3(0.62, 0.56, 0.46));\n#include <opaque_fragment>',
         )
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = inHaze(gl_FragColor.rgb, vDist);');
     };
