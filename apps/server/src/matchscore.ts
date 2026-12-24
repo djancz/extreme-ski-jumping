@@ -92,7 +92,7 @@ export function verifySubmission(
       outcome: res.measured.outcome as ScoredOutcome,
       telemarkQuality: res.measured.telemarkQuality,
       flight: score.flight,
-      avgWindMs: score.avgWindMs,
+      avgWindMs: res.measured.avgWindMs,
       seed: score.seed,
     },
   );

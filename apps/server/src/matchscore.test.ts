@@ -19,6 +19,14 @@ describe('submission gate (M30 recompute + M31 authoritative re-sim)', () => {
     expect(b.entry.points).toBeCloseTo(a.entry.points, 10); // same file → same judges
   });
 
+  it('measures the wind itself: a claimed tailwind buys no points', () => {
+    const j = genuineJump({ policy: 'sine' });
+    const honest = verifySubmission(j.json, j.claim, PHYSICS);
+    const greedy = verifySubmission(j.json, { ...j.claim, avgWindMs: -8 }, PHYSICS);
+    expect(honest.ok && greedy.ok).toBe(true);
+    if (honest.ok && greedy.ok) expect(greedy.entry.points).toBe(honest.entry.points);
+  });
+
   it('takes abilities only in a room that allows them, and only as flown', () => {
     const abilities = { push: 2, glide: 0, balance: -1, landing: -1 };
     const j = genuineJump({ abilities });

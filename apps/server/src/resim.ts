@@ -51,6 +51,8 @@ export interface ResimObservation {
   distanceM: number;
   outcome: string;
   telemarkQuality: number;
+  /** Tick average of the wind along the flight, as the score needs it. */
+  avgWindMs: number;
 }
 
 /** Largest per-channel divergences the re-sim observed (harness input). */
@@ -70,7 +72,13 @@ export type ResimResult =
 
 /** Outcome of the raw re-run (harness view): landing + per-channel deltas. */
 export type RunOutcome =
-  | { ok: true; landing: LandingEvent | null; deltas: ResimDeltas; recorded: LandingEvent | null }
+  | {
+      ok: true;
+      landing: LandingEvent | null;
+      deltas: ResimDeltas;
+      recorded: LandingEvent | null;
+      avgWindMs: number;
+    }
   | { ok: false; error: MpErrorCode; detail: string };
 
 // ── shipped tolerances: measured maxima with margin ────────────────────────
@@ -164,10 +172,16 @@ export function runResim(file: ReplayFile, physics: SubmitPhysics): RunOutcome {
     outcomeEqual: true,
   };
   let landing: LandingEvent | null = null;
+  let windSum = 0;
+  let windTicks = 0;
   const limitTicks = file.totalTicks + 30 * file.header.tickRateHz;
   while (sim.getState().tick < limitTicks) {
     sim.step(1);
     const st = sim.getState();
+    if (st.phase === 'flight') {
+      windSum += sim.sampleWind().alongMs;
+      windTicks++;
+    }
     const snap = snapshotByTick.get(st.tick);
     if (snap && st.tick < verdictTick && snap.phase !== 'stopped')
       accumulateSnapshotDeltas(st, snap, deltas);
@@ -179,7 +193,7 @@ export function runResim(file: ReplayFile, physics: SubmitPhysics): RunOutcome {
     deltas.telemarkQuality = Math.abs(landing.telemarkQuality - recorded.telemarkQuality);
     deltas.outcomeEqual = landing.outcome === recorded.outcome;
   }
-  return { ok: true, landing, deltas, recorded };
+  return { ok: true, landing, deltas, recorded, avgWindMs: windSum / Math.max(1, windTicks) };
 }
 
 function accumulateSnapshotDeltas(st: SimState, snap: SimState, d: ResimDeltas): void {
@@ -275,6 +289,7 @@ export function resimValidate(
       distanceM: landing.distanceM,
       outcome: landing.outcome as string,
       telemarkQuality: landing.telemarkQuality,
+      avgWindMs: run.avgWindMs,
     },
     deltas,
   };
