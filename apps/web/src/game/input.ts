@@ -57,6 +57,8 @@ export interface InputBindings {
   onToggleTheater(): void;
   onToggleMute(): void;
   onToggleRibbon(): void;
+  /** Start gate by one: +1 further down the inrun, −1 back up. */
+  onStartGate(by: number): void;
 }
 
 /** Keys a focused control must keep for its own operation (M42 rule 2–3). */
@@ -250,6 +252,12 @@ export class InputController {
         break;
       case 'ribbon':
         this.callbacks.onToggleRibbon();
+        break;
+      case 'gateLower':
+        this.callbacks.onStartGate(1);
+        break;
+      case 'gateRaise':
+        this.callbacks.onStartGate(-1);
         break;
     }
   }

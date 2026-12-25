@@ -124,6 +124,39 @@ one-handed, while mastery comes from _when_ and _how_ precisely, not from APM.
 Assists modify input interpretation and disturbance scaling — they never silently alter
 physics (ADR-0007). Records are tagged with assist level.
 
+### Daily challenge (Phase 20, ADR-0022)
+
+Every date has one hill, one wind, one start gate and one weather, the same for everybody. Three attempts,
+the best counts; an attempt is spent on leaving the bar. The panel keeps the attempts, a table with friends,
+the last two weeks and the days in a row. _Send my jump_ hands over a small file (or opens the share sheet
+of a phone), _Copy the message_ a few words for a chat. A friend's file is dropped anywhere or opened from
+the panel: the game flies the jump again, scores it itself and lets the player race it as a ghost. An older
+day can still be played, it just does not count in the row. `?daily=2026-12-24` in the address opens a day.
+
+### Teams and championships (Phase 19)
+
+A **team event** adds up the jumps of four team mates in two rounds, two women and two men in the mixed one,
+or of two in three rounds. Twelve nations start (sixteen pairs), eight reach the last round. One jumper of
+every nation jumps in a group; the first round goes by the strength of the nations, later ones in reverse
+order of the standing, drawn up again before every group. The player closes the team, or jumps for all of
+its members with their looks and abilities. Nations with too small a field are filled up with invented
+reserves (`packages/athletes/src/reserves.ts`), who start nowhere else. Groups without the player are shown
+like the rest of a broadcast and lead on by themselves; `R` goes straight to the player's next turn.
+
+**Championships** are stored after every event. The Ski Flying Championships take four rounds on one of the
+five flying hills (forty start, thirty go on), then the teams. The Winter Games hold the normal hill and the
+mixed event in Frenštát, the large hill and the pairs in Liberec. The three best stand on a podium with a
+fanfare, and a table counts medals by nation. The name avoids the protected one of the real Games.
+
+### The start gate (Phase 18, ADR-0021)
+
+In a competition the jury sets the start gate and the light decides when the way is free. `←` asks for a
+lower gate, up to five below the jury's, `→` takes it back: less speed, a shorter jump, more points, and
+the points of the request are lost short of 90 % of the hill size. The card shows the wind at five places
+down the slope and the corridor it has to stay in. Space during yellow or red is remembered and obeyed on
+green; ten seconds of green unused send the jumper off, unless the menu is open. Outside competitions the
+gate is a free choice without a light. The menu can switch all of it off.
+
 ## 4. Failure design
 
 Failure is content, not punishment: ski-tip catch → wobble cascade → crash tumble with
@@ -349,20 +382,28 @@ than fabricated; stand geometry scaling lands with crowd-size variety later. No 
 were needed — the CC0 path stayed unused (licensing non-issue). `audioState()` on the dev
 handle exposes the live graph; the E2E asserts layers spin up from real sim state.
 
+Implemented (Phase 17): **people one can hear**. A crowd baked from CC0 recordings murmurs before the
+jump, claps the player down in a competition, carries the flight with a rising call that grows
+towards the K-point, and takes the landing the way the picture does (`crowdCheer`): a gasp for a
+fall, polite applause for a short jump, a roar with horns and cowbells for a long one, louder still
+for the lead and for a jumper of the home country. It is close at the run-out and distant at the
+start. The **stadium announcer** calls number, name and country before a jump in a competition and
+distance, points and place after it. The voice is one installed on the player's own device; voices
+that work through a server are never used, and without one the announcer is silent. Speech cannot
+be routed through the game's mix, so it stays clean: a chime comes before it and the crowd steps
+back under it. Volume, crowd and announcer have their own sliders. Penguins and astronauts keep the
+synthesized swells.
+
 ## 12. Accessibility & platforms
 
-Target desktop browsers (evergreen two versions). Remappable keys, colorblind-safe UI,
-subtitles for crowd cues, difficulty spread as a feature. Mobile/tablet deferred; will not
-compromise desktop design. Audited (M43): touch playability is currently FAIL — the jump
-loop is keyboard-only and phone layouts strand controls offscreen — while tablet portrait
-HUD is finger-reachable and the flight-pointer gesture steal is one CSS declaration from
-release (`touch-action`, measured); a touch scheme is a scope decision, not a defect fix.
-Implemented (2026-12-21): honest desktop-only stance — touch-primary devices see a
-keyboard-required notice (dismissable, desktop never sees it), the settings panel is
-capped to the viewport and scrolls instead of stranding controls on phones or short
-windows, and the scene canvas captures touch gestures (`touch-action: none`) so pointer
-flight modes receive real touch streams. Touch PLAY is still not supported and does not
-promise to be.
+Target browsers: evergreen two versions, on computers, tablets and phones. Remappable keys,
+colorblind-safe UI, subtitles for crowd cues, difficulty spread as a feature.
+Implemented (Phase 21, ADR-0023): **touch play**. A finger anywhere on the hill leans the body, a tap or
+the big button takes off, the button lands; it stands on the right or on the left. Restart, camera, sound,
+boards and full screen have buttons, the record book opens from the menu. Phones jump sideways and are asked
+to turn when held upright; the menu, boards and results work either way. On a small screen the menu, the
+boards and the record book are pages of their own. Phones begin with the cheapest tier and let the frame
+rate of the jumps find a better one. The page can be put on the home screen once it is served over https.
 Implemented (M42): **remappable keys** — all bindings live in `game/bindings.ts` as data
 (defaults identical to the historical scheme); the HUD Controls panel rebinds by
 click-then-press, refuses conflicts verbatim instead of stealing keys, keeps Tab/Escape

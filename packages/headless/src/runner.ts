@@ -8,6 +8,7 @@ import {
   type ProfileId,
   type SimEvent,
   type SimState,
+  type StartConditions,
   type TuningProfile,
 } from '@esj/sim';
 
@@ -109,6 +110,8 @@ export interface RunOptions {
   assist?: 'off' | 'standard' | 'beginner';
   /** Traits of the jumper (zero-sum, `@esj/sim`). */
   abilities?: Abilities;
+  /** Start gate and wait on the bar (`@esj/sim` start.ts). */
+  start?: StartConditions;
   skill?: Partial<PolicySkill>;
   /** Emulate a binary-keyboard human (reaction delay, deadband) for tuning gates. */
   humanKeyboard?: Partial<HumanKeyboard>;
@@ -202,6 +205,7 @@ export function runJumpOnHill(hill: HillDefinition, opts: RunOptions): JumpResul
     physicsOverrides: opts.gravityScale ? { gravityScale: opts.gravityScale } : undefined,
     assist: opts.assist,
     abilities: opts.abilities,
+    start: opts.start,
   });
 
   const events: SimEvent[] = [];

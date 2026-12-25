@@ -20,7 +20,7 @@ import { computeJumpScore, type ScoredOutcome } from '@esj/scoring';
 import { decodeReplay } from '@esj/replay';
 import type { MpErrorCode, ScoreClaim, SubmitPhysics } from '@esj/net';
 import type { ScoredCell } from './matches.ts';
-import { resimValidate } from './resim.ts';
+import { resimValidate } from '@esj/resim';
 
 /** The scored cell carries `hillId` too: persistence files each verified jump
  *  under the hill it was actually jumped on (M34), and the match view strips
@@ -92,7 +92,7 @@ export function verifySubmission(
       outcome: res.measured.outcome as ScoredOutcome,
       telemarkQuality: res.measured.telemarkQuality,
       flight: score.flight,
-      avgWindMs: score.avgWindMs,
+      avgWindMs: res.measured.avgWindMs,
       seed: score.seed,
     },
   );

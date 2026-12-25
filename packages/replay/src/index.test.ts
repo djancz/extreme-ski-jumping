@@ -129,6 +129,7 @@ describe('@esj/replay esj-replay-v1 (ADR-0006)', () => {
       header: {
         ...file.header,
         abilities: [1, 0, 0, -1],
+        start: [3, 960],
         nation: 'NOR',
         bib: 31,
         look: { suit: 255, pattern: 'yoke' },
@@ -138,6 +139,7 @@ describe('@esj/replay esj-replay-v1 (ADR-0006)', () => {
     const back = decodeReplay(json);
     expect(back.header).toMatchObject({
       abilities: [1, 0, 0, -1],
+      start: [3, 960],
       nation: 'NOR',
       bib: 31,
       look: { suit: 255, pattern: 'yoke' },
@@ -146,12 +148,14 @@ describe('@esj/replay esj-replay-v1 (ADR-0006)', () => {
     const odd = JSON.parse(json) as { header: Record<string, unknown> };
     Object.assign(odd.header, {
       abilities: [1, 2],
+      start: ['low', 0],
       nation: '<b>',
       bib: -4,
       look: { suit: { r: 1 }, ok: 2 },
     });
     const kept = decodeReplay(JSON.stringify(odd)).header;
     expect(kept.abilities).toBeUndefined();
+    expect(kept.start).toBeUndefined();
     expect(kept.nation).toBeUndefined();
     expect(kept.bib).toBeUndefined();
     expect(kept.look).toEqual({ ok: 2 });
@@ -161,6 +165,8 @@ describe('@esj/replay esj-replay-v1 (ADR-0006)', () => {
     const base = { hillId: 'h', profileId: 'sport', tickRateHz: 240, windSeed: 1 };
     expect(configHashString({ ...base, abilities: '' })).toBe(configHashString(base));
     expect(configHashString({ ...base, abilities: '1,0,0,-1' })).not.toBe(configHashString(base));
+    expect(configHashString({ ...base, start: '' })).toBe(configHashString(base));
+    expect(configHashString({ ...base, start: '2,0' })).not.toBe(configHashString(base));
   });
 
   it('records a real jump: header, cadence, events, tail snapshot', () => {

@@ -5,7 +5,7 @@ import {
   resimValidate,
   TOL_FLIGHT_CORRIDOR_PAD,
   TOL_LANDING_DISTANCE_M,
-} from './resim.ts';
+} from './index.ts';
 
 const PHYSICS = { assist: 'off' };
 

@@ -103,7 +103,7 @@ test.describe('accessible HUD (M42)', () => {
     // Sandbox slider: arrows belong to the slider, not to the game pitch keys
     // (before M42 arrows were stolen, so sliders were keyboard-unreachable).
     await page.getByTestId('hud-mode-select').selectOption('sandbox');
-    const slider = page.locator('.hud-layer input[type="range"]').first();
+    const slider = page.locator('[data-testid="hud-sandbox"] input[type="range"]').first();
     await expect(slider).toBeVisible({ timeout: 15_000 });
     await slider.focus();
     const before = await slider.inputValue();

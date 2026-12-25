@@ -4,7 +4,7 @@
  * Drives genuine jumps through the PRODUCTION path — real sim + real
  * ReplayRecorder across hills, profiles, assist levels and pilot policies —
  * then runs `runResim` over every document and prints the largest observed
- * divergences. Those maxima (with margin) are what resim.ts ships as
+ * divergences. Those maxima (with margin) are what @esj/resim ships as
  * tolerances; changing physics means re-running this before touching them.
  *
  * Run: pnpm --filter @esj/server measure:resim
@@ -15,7 +15,7 @@ import { buildHill, getHill, HILL_CATALOG } from '@esj/hills';
 import { hashString } from '@esj/shared';
 import { configHashString, decodeReplay, encodeReplay, ReplayRecorder } from '@esj/replay';
 import { createSimulation, PROFILE_IDS, type PlayerCommand, type ProfileId } from '@esj/sim';
-import { RESIM_MAX_HS_M, runResim } from './resim.ts';
+import { RESIM_MAX_HS_M, runResim } from '@esj/resim';
 
 const HELIUM: PlayerCommand = { crouch: false, pitch: 0, vOpen: 0, telemark: false };
 

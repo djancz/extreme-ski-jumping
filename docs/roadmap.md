@@ -1170,6 +1170,61 @@ Scope: jump under floodlights, and with a gamepad in hand.
 - [x] **WP36 — controllers**: the browser's standard layout; one button goes, jumps and lands, the stick
       balances smoothly, the cross walks the menus; hints name the buttons in hand. No vibration.
 
+## Phase 16 — Groundwork (2026-12-24)
+
+Scope: room for the phases below, and the faults found on the way.
+
+- [x] **WP37 — modules**: the engine's view types, preferences, broadcast, event boards and dev hook, and
+      the parts of the HUD, live in files of their own.
+- [x] **WP38 — CI**: `pnpm verify` runs on every pull request.
+- [x] **WP39 — faults**: a recording from another hill no longer moves an event off its hill; a reverse
+      start order counts every round; the server measures the wind of a submitted jump itself.
+
+## Phase 17 — Sound and atmosphere (2026-12-24)
+
+Scope: stands full of people one can hear, and an announcer.
+
+- [x] **WP40 — the crowd**, baked from CC0 recordings, follows the flight and takes the landing.
+- [x] **WP41 — the announcer**, with the voice of the player's own device; volumes in the menu.
+
+## Phase 18 — Start gate and traffic light (2026-12-24)
+
+Scope: a decision before every jump of a competition (ADR-0021).
+
+- [x] **WP42 — physics and points**: start gates below the top one and the wait on the bar as an optional
+      part of a run; points measured on every hill.
+- [x] **WP43 — jury and coaches**: the gate follows forejumpers and the length of the jumps, the better rivals
+      ask for less inrun, the player can as well.
+- [x] **WP44 — the light**: yellow, green, red by the wind over the slope; the wind shown at five places.
+
+## Phase 19 — Teams and championships (2026-12-24)
+
+Scope: jump for a nation, and for medals.
+
+- [x] **WP45 — team events**: four jumpers in two rounds, mixed teams, pairs in three rounds; jumped as one
+      member or as all of them; invented reserves give every nation a team.
+- [x] **WP46 — on the air**: group after group, the board and the line to lead by nations.
+- [x] **WP47 — championships**: ski flying in four rounds and as a team, Winter Games with four events, medal
+      table, podium. Stored after every event, apart from the World Cup season.
+
+## Phase 20 — Daily challenge (2026-12-24)
+
+Scope: one jump a day against friends, without a server (ADR-0022).
+
+- [x] **WP48 — the day**: hill, wind, weather and gate from the date, three attempts, calendar and streak.
+- [x] **WP49 — friends**: a small file with the inputs of a jump, flown again and scored by whoever opens it;
+      their jump as a ghost.
+
+## Phase 21 — Phones and tablets (2026-12-24)
+
+Scope: the whole game without a keyboard (ADR-0023, replaces option A of M43).
+
+- [x] **WP50 — fingers**: lean by dragging, tap and button for takeoff and telemark, buttons for everything
+      that had only a key, hints for hands.
+- [x] **WP51 — small screens**: pages instead of panels, targets of 44 px, safe areas, the turn hint.
+- [x] **WP52 — the device**: quality that finds its level, full screen, wake lock, sound after a tap, a lost
+      graphics context, icon and manifest.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are
@@ -1209,3 +1264,5 @@ recorded as ADRs or dated notes at the bottom of this file.
 - 2026-12-23: **Phase 8 opened** (balance, start bar, new hills) after playtesting Phase
   7: one balance axis, a new default physics profile, HS1000 next to a repaired HS5000,
   fictional hills of the "other physics" and "crazy weather" kind.
+- 2026-12-24: **Phases 16–21 opened**: sound, start gates with a traffic light, team events and
+  championships, a daily challenge, and touch play (M43 option B and more). Hosting stays outside.

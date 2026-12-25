@@ -23,6 +23,7 @@ import {
   type BalanceParams,
   type TuningProfile,
 } from './tuning.ts';
+import { START_GATE_M } from './start.ts';
 import type { LandingOutcome, PlayerCommand, SimConfig, SimEvent, SimState } from './types.ts';
 
 const RAD2DEG = 180 / Math.PI;
@@ -75,8 +76,12 @@ class WindField {
     this.time = createNoise1D(cfg.windSeed ^ hashString('esj-gust'));
   }
 
+  /** Clock of the wind when the run begins (s). */
+  t0 = 0;
+
   /** Deterministic spatially+temporally varying wind. Positive along → headwind. */
-  at(x: number, t: number): WindSample {
+  at(x: number, runS: number): WindSample {
+    const t = runS + this.t0;
     const w = this.profile.wind;
     const regime = this.cfg.windOverride
       ? { ...this.cfg.hill.environment.defaultWind, ...this.cfg.windOverride }
@@ -212,11 +217,13 @@ export class Simulation {
     this.mass = cfg.massKg ?? 73;
     this.dt = 1 / (cfg.tickRateHz ?? 240);
     this.wind = new WindField(cfg, this.profile, 1.1, this.hill);
+    this.waitOnBar(cfg.start?.waitTicks ?? 0);
     const edge = this.hill.tableEdge;
-    // Before the first tick the jumper is where the run starts: at the top.
-    const top = this.hill.poly.atS(0);
-    this.x = top.x;
-    this.y = top.y;
+    // Before the first tick the jumper is where the run starts: on the bar of the gate.
+    this.s = (cfg.start?.gate ?? 0) * START_GATE_M;
+    const bar = this.hill.poly.atS(this.s);
+    this.x = bar.x;
+    this.y = bar.y;
     this.bandCenterDeg = this.profile.stability.bandStartCenterDeg;
     this.bandStartX = edge.x;
     this.bandFullX = this.hill.poly.atS(this.hill.poly.marks.hsPointS).x;
@@ -273,6 +280,24 @@ export class Simulation {
     const out = this.events;
     this.events = [];
     return out;
+  }
+
+  /**
+   * Time spent on the bar: the wind lives on while the run has not begun. Only
+   * before the first tick; what was waited belongs into the config of the run.
+   */
+  waitOnBar(ticks: number): void {
+    if (this.tick === 0) this.wind.t0 = ticks * this.dt;
+  }
+
+  /** Mean headwind along the flight right now, from the table to `toX`, sampled at
+   *  even distances; what the anemometers of a hill show the jury. */
+  sampleHillWind(toX: number, points: number): number[] {
+    const from = this.hill.tableEdge.x;
+    return Array.from({ length: points }, (_, i) => {
+      const w = this.wind.at(from + ((toX - from) * (i + 1)) / points, this.timeS);
+      return -w.x;
+    });
   }
 
   /**

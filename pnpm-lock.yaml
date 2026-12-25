@@ -224,6 +224,9 @@ importers:
       '@esj/replay':
         specifier: workspace:*
         version: link:../../packages/replay
+      '@esj/resim':
+        specifier: workspace:*
+        version: link:../../packages/resim
       '@esj/scoring':
         specifier: workspace:*
         version: link:../../packages/scoring
@@ -258,6 +261,9 @@ importers:
       '@esj/replay':
         specifier: workspace:*
         version: link:../../packages/replay
+      '@esj/resim':
+        specifier: workspace:*
+        version: link:../../packages/resim
       '@esj/scoring':
         specifier: workspace:*
         version: link:../../packages/scoring
@@ -337,6 +343,24 @@ importers:
       '@esj/hills':
         specifier: workspace:*
         version: link:../hills
+
+  packages/resim:
+    dependencies:
+      '@esj/hills':
+        specifier: workspace:*
+        version: link:../hills
+      '@esj/net':
+        specifier: workspace:*
+        version: link:../net
+      '@esj/replay':
+        specifier: workspace:*
+        version: link:../replay
+      '@esj/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@esj/sim':
+        specifier: workspace:*
+        version: link:../sim
 
   packages/scoring:
     dependencies:

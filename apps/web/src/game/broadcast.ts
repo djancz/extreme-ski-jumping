@@ -1,11 +1,19 @@
 import { ReplayRecorder, stateAtTick, type ReplayFile } from '@esj/replay';
 import { runJumpOnHill } from '@esj/headless';
 import { getHill, type HillDefinition } from '@esj/hills';
-import { distancePoints, meterValue, windPoints, type JumpScore } from '@esj/scoring';
-import type { ProfileId, SimState } from '@esj/sim';
+import {
+  distancePoints,
+  meterValue,
+  requestedGatePoints,
+  startGatePoints,
+  windPoints,
+  type JumpScore,
+} from '@esj/scoring';
+import { requestReachM, scoreParams, TOP_GATE, type StartGates } from './start-gate.ts';
+import { START_GATE_M, type ProfileId, type SimState } from '@esj/sim';
 import type { AirMode } from '../scene/camera.ts';
 import { scoreJumpResult } from './meet.ts';
-import { humanIdx, rivalRun, type TourState } from './tournament.ts';
+import { humanIdx, NOBODY, rivalRun, type TourState } from './tournament.ts';
 
 /**
  * An event as a broadcast (Phase 14). The rivals' jumps are computed with the
@@ -75,10 +83,11 @@ export function airtime(
 /** Rivals starting before (or after) the player in the current stage. */
 export function rivalsAround(tour: TourState, afterMe: boolean): number[] {
   const bibs = tour.bibs[tour.stageIdx]!;
-  const mine = bibs[humanIdx(tour)]!;
+  const you = humanIdx(tour);
+  const mine = you === NOBODY ? Infinity : bibs[you]!;
   return bibs
     .map((b, i) => ({ b, i }))
-    .filter(({ b, i }) => i !== humanIdx(tour) && b > 0 && (afterMe ? b > mine : b < mine))
+    .filter(({ b, i }) => i !== you && b > 0 && (afterMe ? b > mine : b < mine))
     .map(({ i }) => i);
 }
 
@@ -106,6 +115,7 @@ export function recordRival(tour: TourState, idx: number): OnAir {
       telemarkSkipChance: a.telemarkSkipChance,
     },
     abilities: a.abilities,
+    start: run.start,
     observer: rec,
   });
   const file = rec.finish({ distanceM: r.distanceM, outcome: r.outcome });
@@ -115,7 +125,7 @@ export function recordRival(tour: TourState, idx: number): OnAir {
     kind: 'jump',
     file,
     idx,
-    score: scoreJumpResult(hill, r, run.judgeSeed),
+    score: scoreJumpResult(hill, r, run.judgeSeed, run.gates),
     segments: [{ from: 0, to: Math.min(file.totalTicks, end), speed: 1, camera: null }],
   };
 }
@@ -220,10 +230,20 @@ export function leadDistance(
   leaderTotal: number,
   broughtAlong: number,
   windMs: number,
+  gates: StartGates = TOP_GATE,
 ): number | null {
   const wind = windPoints(windMs, hill.kM, hill.scoring?.windFactorHeadMs).points;
-  const need = leaderTotal - broughtAlong - LINE_STYLE - wind;
-  const d = hill.kM + (need - distancePoints(hill.kM, hill.kM)) / meterValue(hill.kM);
-  const half = Math.ceil(d * 2) / 2;
+  const { startGateSlope } = scoreParams(hill);
+  const byJury = startGatePoints(gates.jury * START_GATE_M, hill.kM, startGateSlope);
+  const asked = requestedGatePoints(gates.request * START_GATE_M, hill.kM, startGateSlope);
+  const metres = (extra: number): number => {
+    const need = leaderTotal - broughtAlong - LINE_STYLE - wind - byJury - extra;
+    const d = hill.kM + (need - distancePoints(hill.kM, hill.kM)) / meterValue(hill.kM);
+    return Math.ceil(d * 2) / 2;
+  };
+  // A requested gate pays only past its mark; whichever way is shorter leads.
+  const half = gates.request
+    ? Math.min(metres(0), Math.max(requestReachM(hill), metres(asked)))
+    : metres(0);
   return half < hill.kM * 0.55 || half > hill.hsM * 1.08 ? null : half;
 }

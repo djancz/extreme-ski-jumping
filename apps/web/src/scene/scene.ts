@@ -21,6 +21,7 @@ import { onStartBar } from './jumper-pose.ts';
 import { DebugOverlay } from './debug-overlay.ts';
 import { GustStreaks } from './gust-streaks.ts';
 import { SPINNER } from './theme-props.ts';
+import { gateShift, setStartLamp, type LightColor } from './start-light.ts';
 import { themeOf } from './themes.ts';
 import { Windsock } from './windsock.ts';
 import { planEnvironment, type EnvironmentPlan } from './environment.ts';
@@ -242,6 +243,8 @@ export class GameScene {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(mount.clientWidth, mount.clientHeight);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
     this.renderer.shadowMap.enabled = true;
     // PCFSoftShadowMap is gone from three r18x (it fell back with a warning on
     // every boot); PCF is what actually rendered.
@@ -482,6 +485,19 @@ export class GameScene {
     };
   }
 
+  /** The stands as the microphone hears them; `flownM` is passed through. */
+  audienceFor(flownM: number): { people: boolean; standsM: number; flownM: number } {
+    const cam = this.camera.position;
+    let d = Infinity;
+    for (const st of this.envPlan?.stands ?? [])
+      d = Math.min(d, Math.hypot(st.x - cam.x, st.y - cam.y, st.z - cam.z));
+    return {
+      people: Number.isFinite(d) && themeOf(this.built!.def.theme).crowd === 'people',
+      standsM: Number.isFinite(d) ? d : 400,
+      flownM,
+    };
+  }
+
   /** Snowfall state (E2E probe for M26 weather staging). */
   snowStats(): { points: number; visible: boolean; meanDist: number; inview: number } {
     const n = this.snowBase ? this.snowBase.length / 6 : 0;
@@ -522,6 +538,39 @@ export class GameScene {
     this.stageHill(built);
   }
 
+  private startGate = 0;
+  private startLight: LightColor | null = null;
+
+  /** Move the bar and the traffic light to a start gate below the top one. */
+  setStartGate(gate: number): void {
+    if (gate === this.startGate) return;
+    this.startGate = gate;
+    this.placeStart();
+    this.markShadowDirty();
+  }
+
+  /** Lamp of the traffic light; null takes the light away. */
+  setStartLight(color: LightColor | null): void {
+    this.startLight = color;
+    const g = this.hillGroup?.getObjectByName('start-light');
+    if (g) setStartLamp(g, color);
+  }
+
+  private placeStart(): void {
+    if (!this.built) return;
+    const d = gateShift(this.built, this.startGate);
+    for (const name of ['start-bar', 'start-light'])
+      this.hillGroup?.getObjectByName(name)?.position.set(d.x, d.y, 0);
+    this.setStartLight(this.startLight);
+  }
+
+  /** Phones take the graphics away from a page in the background. Saying so keeps the
+   *  browser willing to give them back; then everything is built once more. */
+  private readonly onContextLost = (e: Event): void => e.preventDefault();
+  private readonly onContextRestored = (): void => {
+    if (this.built) this.setHill(this.built);
+  };
+
   /** Slopes, buildings, people, mountains: everything that stands still. */
   private buildVenue(built: BuiltHill): void {
     this.markShadowDirty();
@@ -545,6 +594,7 @@ export class GameScene {
     this.hillGroup = buildHillGroup(built);
     applySnowDetail(this.hillGroup, this.gfx.envTier);
     this.scene.add(this.hillGroup);
+    this.placeStart();
     this.spinners = this.hillGroup.getObjectsByProperty('name', SPINNER);
 
     // K-point windsock — visual feedback for the wind field (side of track).

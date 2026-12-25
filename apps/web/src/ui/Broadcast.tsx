@@ -33,7 +33,9 @@ export function Broadcast({
             <li key={r.bib} className={r.isPlayer ? 'tv-me' : undefined}>
               <span className="tv-place">{r.rank}</span>
               <Flag nation={r.country} />
-              <span className="tv-who">{r.isPlayer ? s.active.name || t('YOU') : r.name}</span>
+              <span className="tv-who">
+                {r.isPlayer && !r.team ? s.active.name || t('YOU') : r.name}
+              </span>
               <span>{fx(totals ? r.total : (r.pts ?? 0), 1)}</span>
             </li>
           ))}
@@ -47,6 +49,9 @@ export function Broadcast({
             <Flag nation={show.nation} />
             <b>{show.name}</b>
             <span className="tv-nation">{show.nation}</span>
+            {show.gate > 0 && !slow && (
+              <span className="tv-gate">{t('gate −{n}', { n: show.gate })}</span>
+            )}
             {slow && <span className="tv-slow">{t('Slow motion')}</span>}
           </div>
           {res ? (
@@ -67,6 +72,9 @@ export function Broadcast({
                   pts: `${res.windPoints > 0 ? '+' : res.windPoints < 0 ? '−' : ''}${fx(Math.abs(res.windPoints), 1)}`,
                 })}
               </span>
+              {res.gatePoints > 0 && (
+                <span className="tv-wind">{t('gate +{pts}', { pts: fx(res.gatePoints, 1) })}</span>
+              )}
               <span className="tv-total">{fx(res.total, 1)}</span>
               <span className={`tv-rank${res.rank === 1 ? ' tv-first' : ''}`}>{res.rank}.</span>
             </div>
@@ -94,7 +102,7 @@ export function Broadcast({
                   className={`theater-btn ${show.speed === v ? 'active' : ''}`}
                   data-testid={`tv-speed-${v}`}
                   aria-pressed={show.speed === v}
-                  onClick={() => engine.setShowSpeed(v)}
+                  onClick={() => engine.show.setSpeed(v)}
                 >
                   {v}×
                 </button>
@@ -106,7 +114,7 @@ export function Broadcast({
               aria-label={t("Rivals' jumps")}
               data-testid="tv-level"
               value={s.showLevel}
-              onChange={(e) => engine.setShowLevel(e.target.value)}
+              onChange={(e) => engine.show.setLevel(e.target.value)}
             >
               <option value="all">{t('show all of them')}</option>
               <option value="key">{t('only the important ones')}</option>
@@ -117,18 +125,18 @@ export function Broadcast({
             type="button"
             className="theater-btn"
             data-testid="tv-skip"
-            onClick={() => engine.skipShown()}
+            onClick={() => engine.show.skipOne()}
           >
-            {t('Next jump')} <kbd>{skipKey}</kbd>
+            {t('Next jump')} {!s.touch && <kbd>{skipKey}</kbd>}
           </button>
           <button
             type="button"
             className="theater-btn"
             data-testid="tv-skip-all"
-            onClick={() => engine.skipShow()}
+            onClick={() => engine.show.skipAll()}
           >
             {s.score === null ? t('Straight to me') : t('Straight to the result')}{' '}
-            <kbd>{allKey}</kbd>
+            {!s.touch && <kbd>{allKey}</kbd>}
           </button>
         </div>
       </div>

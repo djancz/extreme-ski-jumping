@@ -6,3 +6,4 @@ export * from './generate.ts';
 export * from './catalog/index.ts';
 export * from './venues.ts';
 export * from './surroundings.ts';
+export * from './start-gates.ts';

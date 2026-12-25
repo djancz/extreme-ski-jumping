@@ -1,5 +1,7 @@
 /**
- * M31 re-simulation validation (ADR-0014, the trust story's final layer).
+ * @esj/resim — re-simulation of recorded jumps (M31, ADR-0014, the trust story's
+ * final layer). The multiplayer server validates submissions with it; the game
+ * itself checks the results friends send for the daily challenge (ADR-0022).
  *
  * M30 proved the server can recompute the FIS score from the submitted
  * observables without trusting any points claim. M31 answers the harder
@@ -34,9 +36,12 @@ import {
   createSimulation,
   PROFILE_IDS,
   readAbilities,
+  startTag,
+  type PlayerCommand,
   type SimConfig,
   type SimEvent,
   type SimState,
+  type StartConditions,
 } from '@esj/sim';
 import type { MpErrorCode, ScoreClaim, SubmitPhysics } from '@esj/net';
 
@@ -51,6 +56,8 @@ export interface ResimObservation {
   distanceM: number;
   outcome: string;
   telemarkQuality: number;
+  /** Tick average of the wind along the flight, as the score needs it. */
+  avgWindMs: number;
 }
 
 /** Largest per-channel divergences the re-sim observed (harness input). */
@@ -70,7 +77,15 @@ export type ResimResult =
 
 /** Outcome of the raw re-run (harness view): landing + per-channel deltas. */
 export type RunOutcome =
-  | { ok: true; landing: LandingEvent | null; deltas: ResimDeltas; recorded: LandingEvent | null }
+  | {
+      ok: true;
+      landing: LandingEvent | null;
+      deltas: ResimDeltas;
+      recorded: LandingEvent | null;
+      avgWindMs: number;
+      /** Style samples, when they were asked for. */
+      flight: { alphaDeg: number; wobble: number; vOpen: number }[];
+    }
   | { ok: false; error: MpErrorCode; detail: string };
 
 // ── shipped tolerances: measured maxima with margin ────────────────────────
@@ -88,6 +103,8 @@ export const TOL_SNAPSHOT_STYLE = 0.001;
  *  beyond it — or a forged sample stream — remains refused. */
 export const TOL_FLIGHT_CORRIDOR_PAD = { alphaDeg: 5, wobble: 0.05, vOpen: 0.05 };
 
+const RAD_TO_DEG = 180 / Math.PI;
+
 type LandingEvent = Extract<SimEvent, { kind: 'landing' }>;
 
 function refused(
@@ -97,13 +114,37 @@ function refused(
   return { ok: false, error, detail };
 }
 
+/** Conditions of a run. A room submission says nothing about the start, so that a run
+ *  from a lower gate or after a wait cannot be handed in there. */
+export interface RunPhysics extends SubmitPhysics {
+  start?: StartConditions;
+}
+
+/** What a caller may want from the run besides the verdict. */
+export interface RunWatch {
+  /** Sees every tick, for example to record the jump anew. */
+  observer?: {
+    command(applyTick: number, cmd: PlayerCommand): void;
+    tick(state: SimState): void;
+    event(e: SimEvent): void;
+  };
+  /** Go on after the landing until the skis stand still. */
+  toStop?: boolean;
+  /** Style samples of the flight at this cadence (ticks). */
+  sampleEvery?: number;
+}
+
 /**
  * Rebuild the claimed physics environment, verify the config anchor, and
  * re-run the replay's command stream. Shared by the validator and the
  * measurement harness so measured deltas always come from the production
  * path.
  */
-export function runResim(file: ReplayFile, physics: SubmitPhysics): RunOutcome {
+export function runResim(
+  file: Pick<ReplayFile, 'header' | 'commands' | 'totalTicks'> & Partial<ReplayFile>,
+  physics: RunPhysics,
+  watch: RunWatch = {},
+): RunOutcome {
   if (!RESIM_PROFILES.includes(file.header.profileId))
     return refused('bad-config', `profile ${file.header.profileId} is not replayable`);
   if (!RESIM_ASSISTS.includes(physics.assist)) return refused('bad-config', 'unknown assist level');
@@ -131,6 +172,7 @@ export function runResim(file: ReplayFile, physics: SubmitPhysics): RunOutcome {
       windSeed: file.header.windSeed,
       assist: physics.assist,
       abilities: abilityTag(abilities),
+      start: startTag(physics.start),
     }),
   );
   if (expectedHash !== file.header.configHash)
@@ -143,16 +185,20 @@ export function runResim(file: ReplayFile, physics: SubmitPhysics): RunOutcome {
     tickRateHz: file.header.tickRateHz,
     assist: physics.assist as SimConfig['assist'],
     abilities,
+    start: physics.start,
   });
-  for (const run of file.commands) sim.pushCommand(run.startTick, run.command);
+  for (const run of file.commands) {
+    sim.pushCommand(run.startTick, run.command);
+    watch.observer?.command(run.startTick, run.command);
+  }
 
-  const snapshotByTick = new Map(file.snapshots.map((s) => [s.tick, s]));
+  const snapshotByTick = new Map((file.snapshots ?? []).map((s) => [s.tick, s]));
   // The document's own landing mark (recorder captured it live). Trajectory
   // comparison covers only the pre-landing window: after the verdict the
   // branch state (landed vs crashed speed) legitimately diverges even
   // though both sims agree on WHERE contact happened — comparing post-judgment
   // frames would flag legal discrete-call differences as tampering.
-  const recorded = file.events.find((e): e is LandingEvent => e.kind === 'landing') ?? null;
+  const recorded = (file.events ?? []).find((e): e is LandingEvent => e.kind === 'landing') ?? null;
   const verdictTick = recorded ? recorded.tick : Infinity;
   const deltas: ResimDeltas = {
     landingDistanceM: 0,
@@ -164,22 +210,36 @@ export function runResim(file: ReplayFile, physics: SubmitPhysics): RunOutcome {
     outcomeEqual: true,
   };
   let landing: LandingEvent | null = null;
+  let windSum = 0;
+  let windTicks = 0;
+  const flight: { alphaDeg: number; wobble: number; vOpen: number }[] = [];
   const limitTicks = file.totalTicks + 30 * file.header.tickRateHz;
   while (sim.getState().tick < limitTicks) {
     sim.step(1);
     const st = sim.getState();
+    watch.observer?.tick(st);
+    if (st.phase === 'flight') {
+      windSum += sim.sampleWind().alongMs;
+      windTicks++;
+      if (watch.sampleEvery && st.tick % watch.sampleEvery === 0)
+        flight.push({ alphaDeg: st.alphaRad * RAD_TO_DEG, wobble: st.wobble, vOpen: st.vOpen });
+    }
     const snap = snapshotByTick.get(st.tick);
     if (snap && st.tick < verdictTick && snap.phase !== 'stopped')
       accumulateSnapshotDeltas(st, snap, deltas);
-    for (const e of sim.drainEvents()) if (e.kind === 'landing' && !landing) landing = e;
-    if (landing) break;
+    for (const e of sim.drainEvents()) {
+      watch.observer?.event(e);
+      if (e.kind === 'landing' && !landing) landing = e;
+    }
+    if (watch.toStop ? st.phase === 'stopped' : landing) break;
   }
   if (landing && recorded) {
     deltas.landingDistanceM = Math.abs(landing.distanceM - recorded.distanceM);
     deltas.telemarkQuality = Math.abs(landing.telemarkQuality - recorded.telemarkQuality);
     deltas.outcomeEqual = landing.outcome === recorded.outcome;
   }
-  return { ok: true, landing, deltas, recorded };
+  const avgWindMs = windSum / Math.max(1, windTicks);
+  return { ok: true, landing, deltas, recorded, avgWindMs, flight };
 }
 
 function accumulateSnapshotDeltas(st: SimState, snap: SimState, d: ResimDeltas): void {
@@ -192,8 +252,6 @@ function accumulateSnapshotDeltas(st: SimState, snap: SimState, d: ResimDeltas):
     Math.abs(st.vOpen - snap.vOpen),
   );
 }
-
-const RAD_TO_DEG = 180 / Math.PI;
 
 /** Style samples ride render-rate frames between snapshots: bound them to
  *  the flight corridor the re-simulated snapshots document, plus padding. */
@@ -275,6 +333,7 @@ export function resimValidate(
       distanceM: landing.distanceM,
       outcome: landing.outcome as string,
       telemarkQuality: landing.telemarkQuality,
+      avgWindMs: run.avgWindMs,
     },
     deltas,
   };

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_VOLUMES,
+  readVolumes,
   ambientWindGain,
   cheerGain,
   crowdGain,
@@ -120,5 +122,15 @@ describe('takeoff countdown ticks (Phase 7)', () => {
     expect(crossedTicks(null, 0.1)).toEqual([]);
     expect(crossedTicks(0.5, null)).toEqual([]);
     expect(crossedTicks(0.4, 0.3)).toEqual([]);
+  });
+});
+
+describe('volumes', () => {
+  it('come back from storage and survive damage', () => {
+    expect(readVolumes(null)).toEqual(DEFAULT_VOLUMES);
+    expect(readVolumes('{"crowd":0.3}')).toEqual({ ...DEFAULT_VOLUMES, crowd: 0.3 });
+    expect(readVolumes('{"crowd":7,"voice":"loud"}')).toEqual(DEFAULT_VOLUMES);
+    expect(readVolumes('nonsense')).toEqual(DEFAULT_VOLUMES);
+    expect(readVolumes('null')).toEqual(DEFAULT_VOLUMES);
   });
 });

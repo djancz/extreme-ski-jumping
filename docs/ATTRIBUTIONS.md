@@ -15,10 +15,11 @@ generation and CC0 / clearly-permitted content only** (ADR-0008).
 
 ## Assets
 
-| Asset                                                                | Source                                                             | License                                      | Used for                                    | Added      |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------- | ------------------------------------------- | ---------- |
-| Terrain around the real hills (`apps/web/public/terrain/*.bin`)      | Copernicus DEM GLO-30, https://copernicus-dem-30m.s3.amazonaws.com | Copernicus WorldDEM-30 licence, notice below | Mountains, lakes and slopes around 20 hills | 2026-12-23 |
-| Positions and bearings of the hills (`packages/hills/src/venues.ts`) | https://www.openstreetmap.org                                      | © OpenStreetMap contributors, ODbL           | Placing hills, landmarks and towns          | 2026-12-23 |
+| Asset                                                                    | Source                                                                                           | License                                          | Used for                                      | Added      |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------ | --------------------------------------------- | ---------- |
+| Terrain around the real hills (`apps/web/public/terrain/*.bin`)          | Copernicus DEM GLO-30, https://copernicus-dem-30m.s3.amazonaws.com                               | Copernicus WorldDEM-30 licence, notice below     | Mountains, lakes and slopes around 20 hills   | 2026-12-23 |
+| Positions and bearings of the hills (`packages/hills/src/venues.ts`)     | https://www.openstreetmap.org                                                                    | © OpenStreetMap contributors, ODbL               | Placing hills, landmarks and towns            | 2026-12-23 |
+| Crowd sounds (`apps/web/public/sounds/*.mp3`), mixed by `sounds/bake.ts` | BigSoundBank by Joseph Sardin, https://bigsoundbank.com, nos. 2968, 0021, 0236, 0237, 1049, 0316 | CC0 1.0 (https://bigsoundbank.com/licenses.html) | Murmur, applause, roar, calls, horns, rattles | 2026-12-24 |
 
 ### Notice for the terrain files
 

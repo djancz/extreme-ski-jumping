@@ -6,10 +6,11 @@ A modern, browser-based 3D ski jumping game combining research-grounded flight p
 competitive multiplayer and deliberately absurd extreme hills — from a 20-meter rookie
 training slope to a 5-kilometer leap into the abyss.
 
-> **Status: playable, Phases 7–15 done (2026-12-23)** — calibrated single-player jumping,
-> a World Cup season and other events shown as a broadcast, evening competitions, replays
-> and ghosts, and an authoritative multiplayer server. The real hills stand in their real
-> land. Keyboard, mouse or game controller; English and Czech. See
+> **Status: playable, Phases 7–21 done (2026-12-24)** — calibrated single-player jumping,
+> a World Cup season, team events and championships shown as a broadcast with a crowd one can
+> hear, a start gate to gamble with, a daily challenge for friends, replays and ghosts, and an
+> authoritative multiplayer server. The real hills stand in their real land. Keyboard, mouse,
+> game controller, phone or tablet; English and Czech. See
 > [docs/roadmap.md](docs/roadmap.md) for milestone history.
 >
 > Hill names and FIS-style scoring are factual references only; this project is not
@@ -30,7 +31,8 @@ pnpm dev                   # game client → http://localhost:5173
 the timing bar) · telemark on the LAND cue · jump again · `↑ ↓` trim the skis in flight ·
 `R` restart · `C`/`1`–`6` camera · `Esc` menu · `O` debug overlay. The inrun crouch and
 the V open automatically. A game controller works too (`A` = `SPACE`, stick = `↑ ↓`, menu
-button = `Esc`). The classic hold-and-release takeoff, manual V and direct
+button = `Esc`), and so do fingers (drag to balance, tap to jump, a button for the
+telemark). `←`/`→` on the start bar pick a lower gate. The classic hold-and-release takeoff, manual V and direct
 pitch keys are options under Controls. Hill, mode and physics profile live in the menu.
 
 ## Everyday commands

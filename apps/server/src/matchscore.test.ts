@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeReplay, encodeReplay } from '@esj/replay';
 import type { ScoreClaim } from '@esj/net';
-import { genuineJump } from './testjump.ts';
+import { genuineJump } from '@esj/resim/testjump';
 import { verifySubmission } from './matchscore.ts';
 
 const PHYSICS = { assist: 'off' };
@@ -17,6 +17,14 @@ describe('submission gate (M30 recompute + M31 authoritative re-sim)', () => {
     expect(a.entry.distanceM % 0.5).toBe(0);
     expect(a.entry.points).toBeGreaterThan(-200);
     expect(b.entry.points).toBeCloseTo(a.entry.points, 10); // same file → same judges
+  });
+
+  it('measures the wind itself: a claimed tailwind buys no points', () => {
+    const j = genuineJump({ policy: 'sine' });
+    const honest = verifySubmission(j.json, j.claim, PHYSICS);
+    const greedy = verifySubmission(j.json, { ...j.claim, avgWindMs: -8 }, PHYSICS);
+    expect(honest.ok && greedy.ok).toBe(true);
+    if (honest.ok && greedy.ok) expect(greedy.entry.points).toBe(honest.entry.points);
   });
 
   it('takes abilities only in a room that allows them, and only as flown', () => {

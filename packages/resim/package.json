@@ -1,0 +1,21 @@
+{
+  "name": "@esj/resim",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Re-simulation of recorded jumps: proves what a replay claims, for the server and the client.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testjump": "./src/testjump.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@esj/hills": "workspace:*",
+    "@esj/net": "workspace:*",
+    "@esj/replay": "workspace:*",
+    "@esj/shared": "workspace:*",
+    "@esj/sim": "workspace:*"
+  }
+}
