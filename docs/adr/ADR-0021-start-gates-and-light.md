@@ -31,7 +31,8 @@ while the wind is outside a corridor (FIS ICR 415.4, 422.1).
   of short jumps. It is a pure function of the event's seed and the rivals' jumps.
 - **The mean wind has no say.** A drift of the headwind over the start numbers was built and taken out
   again: 1 m/s of it moves a Sport jump by −0.0 to 1.2 m on large hills and by −2 to −6 m on flying hills,
-  while the published wind factors take 6–12 m worth of points for it. It would have been a lottery.
+  while the published wind factors, in use at the time (see ADR-0024), took 6–12 m worth of points
+  for it. It would have been a lottery.
 - **The light** runs yellow, green for ten seconds, and red while the wind over the slope is
   outside a corridor around the prevailing wind of that run; after half a minute the jury lets go
   in any case. Go pressed too early is remembered and obeyed on green. When the green
