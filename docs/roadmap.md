@@ -1225,6 +1225,13 @@ Scope: the whole game without a keyboard (ADR-0023, replaces option A of M43).
 - [x] **WP52 — the device**: quality that finds its level, full screen, wake lock, sound after a tap, a lost
       graphics context, icon and manifest.
 
+## Phase 22 — Fair wind points (2026-12-25)
+
+Scope: equal jumps in unequal winds score alike (ADR-0024).
+
+- [x] **WP53 — measured slopes** on every hill instead of the published factors; next to none on the flying hills.
+- [x] **WP54 — versions of the points**: older records kept apart, in the browser and on the server.
+
 ## Continuous re-evaluation
 
 Roadmap is revised whenever playtests or research invalidate assumptions — findings are

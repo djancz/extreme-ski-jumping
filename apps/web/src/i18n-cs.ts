@@ -129,6 +129,7 @@ export const CS: Record<string, string | readonly [string, string, string]> = {
   'Too short for the lower gate: its {pts} pts are gone.':
     'Na nižší lavici příliš krátké: {pts} b. za ni propadlo.',
   'gate −{n}': 'lavice −{n}',
+  'older points': 'starší bodování',
   'gate +{pts}': 'lavice +{pts}',
   Sound: 'Zvuk',
   'off|sound': 'vypnutý',

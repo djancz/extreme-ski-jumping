@@ -7,6 +7,7 @@
  *   node packages/headless/src/cli.ts fuzz --count 10000
  *   node packages/headless/src/cli.ts gen --count 100   # procedural-hill sweep (M39)
  *   node packages/headless/src/cli.ts gates        # what a lower start gate costs (--hills a,b)
+ *   node packages/headless/src/cli.ts wind         # what the wind of a flight is worth (--hills a,b)
  */
 import { writeFileSync } from 'node:fs';
 import { generateHill, HILL_CATALOG, getHill } from '@esj/hills';
@@ -16,6 +17,7 @@ import { calibrateGeneratedHill } from './generate.ts';
 import { runJump, runJumpOnHill, telemetryToCsv, type JumpResult } from './runner.ts';
 import { sportGateFailures } from './sport-gates.ts';
 import { gateSlope } from './start-gates.ts';
+import { windSamples, windSlope } from './wind-slopes.ts';
 
 function arg(name: string, fallback?: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -46,6 +48,16 @@ const CALIB_TARGETS = {
     flightMax: 8.6,
   },
 };
+
+/** The table of `packages/hills/src/wind-slopes.ts`: metres per m/s of headwind. */
+function cmdWind(): void {
+  const only = arg('hills')?.split(',');
+  for (const h of Object.values(HILL_CATALOG))
+    if ((!only || only.includes(h.id)) && h.hsM <= 260)
+      console.log(
+        `  '${h.id}': ${windSlope(windSamples(h, Number(arg('count', '400')))).toFixed(2)},`,
+      );
+}
 
 /** The table of `packages/hills/src/start-gates.ts`: metres of distance per metre of inrun. */
 function cmdStartGates(): void {
@@ -319,6 +331,9 @@ switch (command) {
     break;
   case 'fuzz':
     cmdFuzz();
+    break;
+  case 'wind':
+    cmdWind();
     break;
   case 'gates':
     cmdStartGates();

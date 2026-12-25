@@ -104,9 +104,9 @@ export interface HillGlide {
 }
 
 /**
- * Published competition-calculation data from FIS jury sheets, attached per hill
- * (M22 wind-factor pass). Until a hill carries this, scoring falls back to the
- * interpolated K-ladder in @esj/scoring and stays flagged [~].
+ * Published competition-calculation data from FIS jury sheets (M22 wind-factor pass),
+ * kept as a reference to the real hill. The game's own wind points go by what the wind
+ * does in its physics (`WIND_SLOPE`, ADR-0024).
  */
 export interface HillScoring {
   /** Published head-wind factor [pts per (m/s)] — the sheet's "Wind Factors: head". */

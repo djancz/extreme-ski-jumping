@@ -232,8 +232,8 @@ export function leadDistance(
   windMs: number,
   gates: StartGates = TOP_GATE,
 ): number | null {
-  const wind = windPoints(windMs, hill.kM, hill.scoring?.windFactorHeadMs).points;
-  const { startGateSlope } = scoreParams(hill);
+  const { startGateSlope, windSlope } = scoreParams(hill);
+  const wind = windPoints(windMs, hill.kM, windSlope).points;
   const byJury = startGatePoints(gates.jury * START_GATE_M, hill.kM, startGateSlope);
   const asked = requestedGatePoints(gates.request * START_GATE_M, hill.kM, startGateSlope);
   const metres = (extra: number): number => {

@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   computeJumpScore,
   distancePoints,
-  headWindFactor,
   meterValue,
   requestedGatePoints,
   startGatePoints,
   sumAfterDropping,
+  WIND_SLOPE_DEFAULT,
   windPoints,
 } from './index.ts';
 
@@ -31,39 +31,22 @@ describe('ICR 432 distance points [verified sheets]', () => {
   });
 });
 
-describe('wind compensation [FIS 2009+, current sheets]', () => {
-  it('headwind costs: Willingen 0.86 m/s × 11.70 → −10.1', () => {
-    const w = windPoints(0.86, 130);
-    expect(w.factor).toBeCloseTo(11.7, 10);
-    expect(w.points).toBeCloseTo(-10.1, 10);
+describe('wind compensation (ADR-0024)', () => {
+  it('takes what the headwind gave, and gives back what a tailwind took', () => {
+    const head = windPoints(1, 120, 2.8);
+    expect(head.factor).toBeCloseTo(5.04, 10);
+    expect(head.points).toBeCloseTo(-5, 10);
+    expect(windPoints(-1, 120, 2.8).points).toBeCloseTo(5, 10);
+    expect(Object.is(windPoints(0, 120, 2.8).points, 0)).toBe(true);
   });
 
-  it('tailwind earns at the 1.5× factor', () => {
-    const w = windPoints(-0.8, 130);
-    expect(w.factor).toBeCloseTo(17.55, 10);
-    expect(w.points).toBeCloseTo(14.0, 10); // sheet example: 0.8 tail = +14.0
+  it('has nothing to even out where a headwind carries nobody further', () => {
+    expect(windPoints(2, 200, -1.6)).toEqual({ points: 0, factor: 0 });
+    expect(windPoints(2, 200).points).toBe(0);
   });
 
-  it('normal-hill factor matches the K90 sheet (8.00)', () => {
-    expect(headWindFactor(90)).toBeCloseTo(8.0, 10);
-  });
-
-  it('per-hill published factor (M22) wins over the [~] ladder, both branches', () => {
-    // Vikersund/Planica/Kulm sheets: 14.40 head / 21.60 tail pts per m/s.
-    const head = windPoints(0.5, 200, 14.4);
-    expect(head.factor).toBeCloseTo(14.4, 10);
-    expect(head.points).toBeCloseTo(-7.2, 10);
-    const tail = windPoints(-0.5, 200, 14.4);
-    expect(tail.factor).toBeCloseTo(21.6, 10);
-    expect(tail.points).toBeCloseTo(10.8, 10);
-    // without the published factor the fallback ladder still answers
-    expect(windPoints(0.5, 200).factor).toBeCloseTo(14.4, 10);
-  });
-
-  it('the fallback ladder carries the verified K200 flying anchor beyond large hill', () => {
-    expect(headWindFactor(130)).toBeCloseTo(11.7, 10); // unchanged LH anchor
-    expect(headWindFactor(200)).toBeCloseTo(14.4, 10); // measured flying sheets
-    expect(headWindFactor(4200)).toBeCloseTo(14.4, 10); // abyss-5000 extrapolation [~]
+  it('uses the middle of the measured hills where there is no measurement', () => {
+    expect(windPoints(1, 90).factor).toBeCloseTo(WIND_SLOPE_DEFAULT * 2, 10);
   });
 });
 
@@ -118,11 +101,11 @@ describe('ICR 433 style judging', () => {
     expect(clean.judgeScores.every((s) => s === Math.round(s * 2) / 2)).toBe(true); // 0.5 steps
   });
 
-  it('computeJumpScore honors a published per-hill wind factor (M22)', () => {
+  it('computeJumpScore goes by the slope of the hill', () => {
     const s = computeJumpScore(
-      { kM: 200, hsM: 240, windFactorHeadMs: 14.4 },
+      { kM: 120, hsM: 136, windSlope: 2.5 },
       {
-        distanceM: 220,
+        distanceM: 128,
         outcome: 'telemark',
         telemarkQuality: 1,
         flight: Array.from({ length: 60 }, () => ({ alphaDeg: 32, wobble: 0.05, vOpen: 1 })),
@@ -130,8 +113,8 @@ describe('ICR 433 style judging', () => {
         seed: 5,
       },
     );
-    expect(s.windFactor).toBeCloseTo(14.4, 10);
-    expect(s.windPoints).toBeCloseTo(-7.2, 10);
+    expect(s.windFactor).toBeCloseTo(4.5, 10);
+    expect(s.windPoints).toBeCloseTo(-2.2, 10); // 2.25, sheets carry one decimal
   });
 
   it('a full score composes exactly: distance + style + wind', () => {
@@ -148,8 +131,8 @@ describe('ICR 433 style judging', () => {
     );
     expect(s.distanceM).toBe(100); // official 0.5 m measurement
     expect(s.distancePoints).toBe(80); // 60 + 10 × 2.0
-    expect(s.windPoints).toBeCloseTo(-8, 10);
-    expect(s.totalPoints).toBeCloseTo(80 + s.stylePoints - 8, 10);
+    expect(s.windPoints).toBeCloseTo(-4.6, 10);
+    expect(s.totalPoints).toBeCloseTo(80 + s.stylePoints - 4.6, 10);
   });
 });
 

@@ -42,6 +42,7 @@ import {
 import {
   computeJumpScore,
   requestedGatePoints,
+  SCORING_RULES,
   startGatePoints,
   type JumpScore,
   type JumpScoreInput,
@@ -3350,6 +3351,7 @@ export class GameEngine {
       points: this.score.totalPoints,
       outcome: e.outcome,
       tsMs: Date.now(),
+      rules: SCORING_RULES,
       assist: this.assist,
       mode: this.mode,
       ...(this.active().key === OWN_JUMPER ? {} : { jumper: this.active().key }),

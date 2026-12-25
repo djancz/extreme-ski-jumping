@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCORING_RULES } from '@esj/scoring';
 import { HILL_CATALOG } from '@esj/hills';
 import { countsOverall, fictionalLabels, HILL_GROUPS, hillGroup } from './hillgroups.ts';
 import { summarizeStats } from './stats.ts';
@@ -44,7 +45,13 @@ describe('hill groups (Phase 8)', () => {
   });
 
   it('made-up distances never headline the record book', () => {
-    const e = { profileId: 'sport', points: 100, outcome: 'telemark', tsMs: 0 };
+    const e = {
+      profileId: 'sport',
+      points: 100,
+      outcome: 'telemark',
+      tsMs: 0,
+      rules: SCORING_RULES,
+    };
     const s = summarizeStats([
       { ...e, hillId: 'oslo-134', distanceM: 130 },
       { ...e, hillId: 'abyss-5000', distanceM: 4900, points: 900 },

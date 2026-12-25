@@ -132,7 +132,7 @@ describe('attempts', () => {
     expect(bestOf(dayOf(back, old))!.points).toBe(100);
     expect(dayOf(back, old).best).toBeNull();
     expect(dayOf(back, old).friends[0]).toMatchObject({ name: 'Jana', shared: '' });
-    expect(decodeBook('{"v":1,"days":{"2026-12-24":{"attempts":[{}]},"x":1}}')).toEqual(
+    expect(decodeBook('{"v":2,"days":{"2026-12-24":{"attempts":[{}]},"x":1}}')).toEqual(
       emptyBook(),
     );
     expect(decodeBook('junk')).toEqual(emptyBook());

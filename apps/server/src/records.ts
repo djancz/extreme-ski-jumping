@@ -14,6 +14,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { MatchRecord, RecordCell } from '@esj/net';
+import { SCORING_RULES } from '@esj/scoring';
 
 export interface RecordedJump {
   pilot: string;
@@ -40,7 +41,8 @@ CREATE TABLE IF NOT EXISTS jumps (
   points      REAL NOT NULL,
   outcome     TEXT NOT NULL,
   match_code  TEXT NOT NULL,
-  finished_at TEXT NOT NULL
+  finished_at TEXT NOT NULL,
+  rules       INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS jumps_hill_points ON jumps(hill_id, points DESC);
 CREATE TABLE IF NOT EXISTS finished_matches (
@@ -58,6 +60,10 @@ export class RecordStore {
     mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     this.db.exec(SCHEMA);
+    // Stores from before the points had versions: everything in them is version 1.
+    const columns = this.db.prepare('PRAGMA table_info(jumps)').all() as { name: string }[];
+    if (!columns.some((c) => c.name === 'rules'))
+      this.db.exec('ALTER TABLE jumps ADD COLUMN rules INTEGER NOT NULL DEFAULT 1');
   }
 
   /** One atomic unit of history: a completed match and its scored jumps. */
@@ -70,10 +76,19 @@ export class RecordStore {
         )
         .run(m.code, m.rounds, JSON.stringify(m.standings), m.finishedAt);
       const jump = this.db.prepare(
-        'INSERT INTO jumps(hill_id, pilot, distance_m, points, outcome, match_code, finished_at) VALUES (?,?,?,?,?,?,?)',
+        'INSERT INTO jumps(hill_id, pilot, distance_m, points, outcome, match_code, finished_at, rules) VALUES (?,?,?,?,?,?,?,?)',
       );
       for (const j of m.jumps)
-        jump.run(j.hillId, j.pilot, j.distanceM, j.points, j.outcome, m.code, m.finishedAt);
+        jump.run(
+          j.hillId,
+          j.pilot,
+          j.distanceM,
+          j.points,
+          j.outcome,
+          m.code,
+          m.finishedAt,
+          SCORING_RULES,
+        );
       this.db.exec('COMMIT');
     } catch (e) {
       this.db.exec('ROLLBACK');
@@ -81,14 +96,15 @@ export class RecordStore {
     }
   }
 
-  /** All-time hill record, server-verified jumps only, best points first. */
+  /** All-time hill record, server-verified jumps only, best points first. Points given
+   *  by older scoring rules stay in the store and out of the list. */
   hillTop(hillId: string, limit = 10): RecordCell[] {
     return this.db
       .prepare(
         `SELECT pilot, distance_m, points, outcome, finished_at FROM jumps
-         WHERE hill_id = ? ORDER BY points DESC, finished_at ASC LIMIT ?`,
+         WHERE hill_id = ? AND rules = ? ORDER BY points DESC, finished_at ASC LIMIT ?`,
       )
-      .all(hillId, limit)
+      .all(hillId, SCORING_RULES, limit)
       .map((r) => {
         const row = r as Record<string, string | number>;
         return {

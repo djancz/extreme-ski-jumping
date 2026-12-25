@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getHill } from '@esj/hills';
+import { getHill, WIND_SLOPE } from '@esj/hills';
 import { distancePoints, windPoints } from '@esj/scoring';
 import {
   AirPlayer,
@@ -109,10 +109,7 @@ describe('the line to beat', () => {
     const wind = 0.8;
     const d = leadDistance(hill, 260, 130, wind)!;
     const total = (m: number): number =>
-      130 +
-      distancePoints(hill.kM, m) +
-      54 +
-      windPoints(wind, hill.kM, hill.scoring?.windFactorHeadMs).points;
+      130 + distancePoints(hill.kM, m) + 54 + windPoints(wind, hill.kM, WIND_SLOPE[hill.id]).points;
     expect(total(d)).toBeGreaterThanOrEqual(260);
     expect(total(d - 0.5)).toBeLessThan(260);
     // Headwind costs points, so it pushes the line down the hill.

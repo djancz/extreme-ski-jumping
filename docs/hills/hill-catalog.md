@@ -35,16 +35,15 @@ speed band (normal 24–25.5, large 25.5–27.5, flying 27.5–29.5 m/s).
 
 Corrections found during this pass (old v0.1 table was wrong): **Willingen is K130, not
 K145**; **Zakopane is K125, not K120**; Sapporo's large hill is **Ōkurayama HS137**
-(Ōyama is the old 70 m hill); **Lahti K116**, not K120. These matter: distance points and
-wind compensation both key off K.
+(Ōyama is the old 70 m hill); **Lahti K116**, not K120. These matter: the meter value,
+and with it distance and wind points, keys off K.
 
 ### Wind compensation factors
 
-`@esj/scoring` applies published sheet factors where verified (Willingen HS147 → 11.70,
-K120-class sheets → 11.70, K125 → 10.80, normal hills 8.00 [V]) and interpolates [~] in
-between; values beyond K130 are capped, not invented. Per-event jury sheets for the other
-hills are downloadable FIS PDFs — replacing the remaining interpolations is a tracked
-follow-up (roadmap Phase 2).
+The published head-wind factors of the FIS sheets are kept in the hill data
+(`HillDefinition.scoring`) as a reference to the real hills. The game's own wind points do not use
+them: they go by the metres a headwind is worth in this game's physics, measured on every hill
+(`packages/hills/src/wind-slopes.ts`, ADR-0024, `docs/scoring.md`).
 
 ### Phase 8 additions (2026-12-23)
 

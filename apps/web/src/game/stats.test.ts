@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCORING_RULES } from '@esj/scoring';
 import type { JumpRecordEntry } from './records.ts';
 import { buildStatsView, hillMedals, recordTags, recentJumps, summarizeStats } from './stats.ts';
 
@@ -9,6 +10,7 @@ const e = (o: Partial<JumpRecordEntry>): JumpRecordEntry => ({
   points: 120,
   outcome: 'telemark',
   tsMs: 0,
+  rules: SCORING_RULES,
   ...o,
 });
 
@@ -18,6 +20,18 @@ const HILLS = [
 ];
 
 describe('record book (M21)', () => {
+  it('shows the best of the older rules beside the medals, never among them', () => {
+    const old = e({ points: 300, distanceM: 101, profileId: 'sport', rules: undefined });
+    const now = e({ points: 140, distanceM: 96, profileId: 'sport' });
+    const [row] = hillMedals([old, now], HILLS);
+    expect(row!.bests).toEqual([now]);
+    expect(row!.older).toBe(old);
+    const s = summarizeStats([old, now]);
+    expect(s.bestRankedPoints).toBe(140);
+    expect(s.longestRankedM).toBe(101); // metres are metres
+    expect(recordTags(old)).toEqual(['older points']);
+  });
+
   it('summary counts outcomes and splits clean vs assisted honestly', () => {
     const entries = [
       e({ outcome: 'telemark', distanceM: 95, points: 130 }),

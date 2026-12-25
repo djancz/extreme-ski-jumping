@@ -15,7 +15,7 @@
  *  4. the FIS total is recomputed from the server's verdict + the replay's
  *     flight samples, wind and judge seed.
  */
-import { getHill } from '@esj/hills';
+import { getHill, WIND_SLOPE } from '@esj/hills';
 import { computeJumpScore, type ScoredOutcome } from '@esj/scoring';
 import { decodeReplay } from '@esj/replay';
 import type { MpErrorCode, ScoreClaim, SubmitPhysics } from '@esj/net';
@@ -86,7 +86,7 @@ export function verifySubmission(
   if (!OUTCOMES.includes(res.measured.outcome)) return bad('re-sim verdict not a real outcome');
 
   const js = computeJumpScore(
-    { kM: hill.kM, hsM: hill.hsM, windFactorHeadMs: hill.scoring?.windFactorHeadMs },
+    { kM: hill.kM, hsM: hill.hsM, windSlope: WIND_SLOPE[hill.id] },
     {
       distanceM: res.measured.distanceM,
       outcome: res.measured.outcome as ScoredOutcome,
